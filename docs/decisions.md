@@ -13713,3 +13713,93 @@ night light, and the board's power; and the skill's words of a display's picture
 - the inch tables held against the standards' own documents: they are from public reproductions of them;
 - the gain of a servo's loop beyond its band, which no data sheet of a hobby servo gives;
 - a display on a face that is no plane, drawn neither in the view nor in a picture.
+
+## D215 — The world view has two states, Arrange and Run, shows the ground, the axes, and near and far, and one handle moves and turns what is selected (NEW, 2026-12-03)
+
+**Decision.**
+- **Two states.** The view of a world that can run has a switch at its top, **Arrange** and **Run**, and opens in Arrange.
+  In Arrange the world stands still and a hand changes it. Run starts the run at once, and while the view is in Run no hand
+  changes the files: there is no handle, Delete removes nothing, no joint has Write, and the fields of the panel show the
+  numbers and take no text. Stop leaves the world where the run left it, and Run goes on from there. Arrange, or Escape
+  with nothing selected, ends the run and puts everything back where it stood when Run was chosen. A world that cannot run
+  has no switch.
+- **Near and far.** The view, and the picture on the card, draw what is nearer to the eye larger. In a fitted look the eye
+  stands three and a half radii from the middle of the bodies, at one place for the card and for a view of any
+  proportions. The pictures that the command makes for agents stay parallel. A look straight along an axis is parallel too.
+- **The axes at the corner.** A small figure shows how `x`, `y`, and `z` lie. Each of its six ends is a button that looks
+  straight along its axis, and from the other side at a second press.
+- **The ground.** In Arrange a grid lies on the plane `z = 0` and fades at the horizon, with the `x` axis red and the `y`
+  axis green through the origin. A cell is 1 mm or a power of ten of it. The grid shows where the file's zero is. It is
+  nothing of the world: nothing stands on it when the world runs, and a click passes it.
+- **One handle.** What is selected has one handle: three arrows that move it along an axis, three squares that move it in a
+  plane, and three rings that turn it about an axis through the middle of its box. A move goes by tenths of a millimetre
+  and a turn by 15 degrees, and with the zoom key held freely. Letting go writes the numbers of `at` and `rotate` that
+  changed. No handle changes a size.
+- **The look at one object.** A double-click on an object, in the view or on its row, fits the look to it. Fit goes back to
+  the whole world.
+- **Several objects.** With Shift, a click adds an object to what is selected or takes it out. The handle moves and turns
+  them together, and Delete removes them together, each as one step of undo. Agents are told the list, `objects`.
+- The skill is published at its version 25, which says what the record of the selection holds for several objects.
+
+[Worlds, "The world view"](specs/worlds.md#the-world-view) and ["Changing a world by
+hand"](specs/worlds.md#changing-a-world-by-hand) are the specification, with criteria 64 to 69; [running a world, "A run in
+the world view"](specs/world-running.md#a-run-in-the-world-view), with criteria 63 and 64; and [the selection agents can
+see](specs/selection-for-agents.md).
+
+**Why.** The owner, on 2026-12-02: "我现在不知道我们这个3D功能咋样了，我看人家的3D功能都有一个水平线，有XYZ轴，然后每一份3D资产它可以自己摆弄。
+我们要不要分成两个状态，一个是自己摆弄的状态，一个是物理状态，要这样吗？" On 2026-12-03, of a tool for planning a film in 3D: "我觉得我们是不是就可以学习它这里面的很多东西呢？", and, of
+the plan whose first part this is: "开始做吧。" The rest of this decision and its reasons are the author's:
+- The same drag means two things. Without physics it writes a number into a file. With physics it would be a push on a
+  machine. In one state nobody could tell which of the two a drag was, and a hand that moved a part of a running machine
+  would change the file under it. So each state has one meaning: Arrange is the file, and Run is the machine.
+- A run is tried many times and must leave nothing behind, so leaving it puts everything back. What a run taught is written
+  by hand or by an agent, in Arrange.
+- Near and far is how a person tells which of two parts is in front. A parallel picture cannot show it. Three and a half
+  radii is far enough that an upright edge at the rim of the view still looks upright, and near enough that depth is seen.
+- A drawing of one side of a thing needs the opposite: lengths that can be held against each other. Looking straight along
+  an axis is how a person asks for that, so it is parallel without another control.
+- A grid answers two questions a person asks first: where is zero, and how big is this. It is no floor, because the file
+  has none. A floor that is drawn and lets parts fall through it would show a thing that is not there. A ground that holds
+  things is a thing of the file, and is not done here.
+- One handle with everything on it needs no mode and no key to learn. Arrows, squares, and rings never lie over each other
+  where they can be pressed: of a ring only the half nearer to the eye is there, and the squares lie inside the rings on
+  that side.
+- No handle scales. A size of a part is a number of its steps, and a screw drawn 20% larger is no screw.
+- Several at once, because a lid with its four screws is moved as one thing. One undo, because it was one drag.
+
+**Found.**
+- The middle of a fitted look, worked out from the frame it is fitted to, moved with the frame's proportions, so the card
+  and the view did not match. The outline is now put in the middle by moving the eye sideways alone, a few rounds until it
+  stays, and the eye's place then depends on the bodies only.
+- A millimetre along an axis is more pixels the nearer it is, and an axis that points away ends in the view at the horizon.
+  A drag of an arrow is worked out along the axis itself, and stops short of the horizon, so the part under the pointer
+  stays there and no drag throws a part to infinity.
+- An object with a `turn` is placed before it is turned. A drag in the world is undone by that turn before it is written,
+  so a move along one axis may change more than one number of `at`.
+- A turn of an object goes about the middle of its box, and the file turns it about its origin. Letting go of a ring
+  therefore writes `at` too, where the origin went.
+- After a look at a small part, a turn about whatever body lay in the middle swung the whole machine away. A turn is now
+  about the middle of what the look was fitted to, until a hand moves or zooms the look.
+- In a narrow room the axes at the corner covered the switch. A room under 320 pixels now has no axes at its corner, and
+  one under 140 no switch. In high contrast nothing showed which state was chosen; the chosen one now has an outline.
+- A machine whose file has `z = 0` at the top of its belt has the grid through its middle. That is the file's truth: the
+  grid is where the file has zero, and not under the lowest part.
+
+**Measured**, on 2026-12-03 on one machine, in a window of the development build: from a press of Run to the first frame
+that the run has, five presses each, 61 to 95 ms for the sorter and 231 to 256 ms for the pan-tilt. Each drag of an arrow, a
+square, and a ring of one object and of two was taken back by one undo, the file the same byte for byte.
+
+**Tests.** New: `basehalfWorldEye.test.ts` (where the eye stands), `basehalfWorldPlaces.test.ts` (the place a hand's move
+and turn writes), `basehalfWorldViewEye.test.ts` (looking, the axes, the look at one object, the grid), and
+`basehalfWorldViewHandle.test.ts` (the handle, several objects). `basehalfWorldHandle.test.ts` takes the place of
+`basehalfWorldMove.test.ts`, and `basehalfWorldLook.test.ts` is written anew for near and far.
+`basehalfWorldViewRun.test.ts` has the two states. `basehalfWorldPicture.test.ts`, `basehalfWorldViewState.test.ts`,
+`basehalfAgentSelection.test.ts`, and `basehalfAgentSkill.test.ts` have what they gained. The smoke suite `worlds` goes
+through the switch, moves by an arrow, turns by a ring, moves and removes two objects at once, looks along an axis, looks
+at one object, and sees the grid in Arrange and not in Run.
+
+**Not done here**, and asked of the owner apart from this:
+- a ground in the file that holds what stands on it when the world runs;
+- a hand in Run that pushes and pulls a part with a person's force, which the command has (D210);
+- a run that is recorded, with time dragged back;
+- a part added to a world by dragging its file or its card in.

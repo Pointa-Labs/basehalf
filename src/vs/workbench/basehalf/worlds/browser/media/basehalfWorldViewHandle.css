@@ -1,0 +1,104 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* The handle that moves and turns what is selected, over the world. It takes
+ * no pointer: the world under it hears every press and finds the part that
+ * was pressed by its numbers (docs/specs/worlds.md, "Moving and turning an
+ * object"). */
+.monaco-workbench .basehalf-world-view-handle {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.monaco-workbench .basehalf-world-view-handle .x {
+	--bh-world-axis: var(--vscode-basehalf-worldAxisX);
+}
+
+.monaco-workbench .basehalf-world-view-handle .y {
+	--bh-world-axis: var(--vscode-basehalf-worldAxisY);
+}
+
+.monaco-workbench .basehalf-world-view-handle .z {
+	--bh-world-axis: var(--vscode-basehalf-worldAxisZ);
+}
+
+.monaco-workbench .basehalf-world-view-handle path {
+	fill: none;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+/* The rim is as much wider than the part on each side, and lies under it. */
+.monaco-workbench .basehalf-world-view-handle .rim {
+	stroke: var(--vscode-basehalf-worldAxisRim);
+	stroke-width: 5;
+}
+
+.monaco-workbench .basehalf-world-view-handle .mark {
+	stroke: var(--bh-world-axis);
+	stroke-width: 2.5;
+}
+
+.monaco-workbench .basehalf-world-view-handle .arrow .rim {
+	fill: var(--vscode-basehalf-worldAxisRim);
+}
+
+.monaco-workbench .basehalf-world-view-handle .arrow .mark {
+	fill: var(--bh-world-axis);
+}
+
+.monaco-workbench .basehalf-world-view-handle .square .rim {
+	stroke-width: 3.5;
+}
+
+.monaco-workbench .basehalf-world-view-handle .square .mark {
+	fill: color-mix(in srgb, var(--bh-world-axis) 55%, transparent);
+	stroke-width: 1.5;
+}
+
+/* What a press would take. */
+.monaco-workbench .basehalf-world-view-handle .pointed .rim {
+	stroke-width: 7;
+}
+
+.monaco-workbench .basehalf-world-view-handle .pointed .mark {
+	stroke-width: 4.5;
+}
+
+.monaco-workbench .basehalf-world-view-handle .square.pointed .rim {
+	stroke-width: 5;
+}
+
+.monaco-workbench .basehalf-world-view-handle .square.pointed .mark {
+	fill: color-mix(in srgb, var(--bh-world-axis) 85%, transparent);
+	stroke-width: 3;
+}
+
+/* What a drag of the handle did, beside the part that is dragged. */
+.monaco-workbench .basehalf-world-view-handle-label {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 1;
+	padding: 1px 6px;
+	color: var(--vscode-foreground);
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-small);
+	font-size: var(--vscode-bodyFontSize-small);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+@media (forced-colors: active) {
+	.monaco-workbench .basehalf-world-view-handle {
+		forced-color-adjust: none;
+	}
+}

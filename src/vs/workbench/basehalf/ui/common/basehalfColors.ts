@@ -198,11 +198,14 @@ export const BASEHALF_PAGE_SELECTION = register('pageSelection', ink(51, 136, 25
 // selected face and the stronger lines around it are the same under every kind.
 export const BASEHALF_WORLD_SELECTED_FACE = register('worldSelectedFace', ink(51, 136, 255, 0.45), ink(51, 136, 255, 0.45), localize('basehalf.color.worldSelectedFace', "The tint of a selected face in the view of a world."));
 export const BASEHALF_WORLD_SELECTED_EDGE = register('worldSelectedEdge', '#1f6fe0', '#1f6fe0', localize('basehalf.color.worldSelectedEdge', "The lines around a selected face or object in the view of a world."));
-// The arrows that move an object lie on the user's material too, and each axis has the colour it has by custom.
-export const BASEHALF_WORLD_AXIS_X = register('worldAxisX', '#e5484d', '#e5484d', localize('basehalf.color.worldAxisX', "The arrow that moves an object along x in the view of a world."));
-export const BASEHALF_WORLD_AXIS_Y = register('worldAxisY', '#2fa84f', '#2fa84f', localize('basehalf.color.worldAxisY', "The arrow that moves an object along y in the view of a world."));
-export const BASEHALF_WORLD_AXIS_Z = register('worldAxisZ', '#2f7de1', '#2f7de1', localize('basehalf.color.worldAxisZ', "The arrow that moves an object along z in the view of a world."));
-export const BASEHALF_WORLD_AXIS_RIM = register('worldAxisRim', '#ffffff', '#ffffff', localize('basehalf.color.worldAxisRim', "The rim around an arrow that moves an object in the view of a world, which keeps it apart from a body of its own colour."));
+// The handle that moves and turns an object lies on the user's material too, and each axis has the colour it has by
+// custom, on the handle as on the ground and at the corner of the view.
+export const BASEHALF_WORLD_AXIS_X = register('worldAxisX', '#e5484d', '#e5484d', localize('basehalf.color.worldAxisX', "The x axis in the view of a world, and what moves an object along it and turns an object about it."));
+export const BASEHALF_WORLD_AXIS_Y = register('worldAxisY', '#2fa84f', '#2fa84f', localize('basehalf.color.worldAxisY', "The y axis in the view of a world, and what moves an object along it and turns an object about it."));
+export const BASEHALF_WORLD_AXIS_Z = register('worldAxisZ', '#2f7de1', '#2f7de1', localize('basehalf.color.worldAxisZ', "The z axis in the view of a world, and what moves an object along it and turns an object about it."));
+export const BASEHALF_WORLD_AXIS_RIM = register('worldAxisRim', '#ffffff', '#ffffff', localize('basehalf.color.worldAxisRim', "The rim around what moves and turns an object in the view of a world, which keeps it apart from a body of its own colour."));
+// The grid on the ground lies on what is behind the world, so it follows the theme.
+export const BASEHALF_WORLD_GRID = register('worldGrid', '#8c8c8c', '#8c8c8c', localize('basehalf.color.worldGrid', "The grid on the ground in the view of a world."));
 
 // The view of a board (boards, "The board view"). The board, its copper, and its pads have the board's own colours
 // under every kind of theme, so the rim BaseHalf draws around what is selected lies on the user's material and is

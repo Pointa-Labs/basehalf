@@ -123,7 +123,7 @@ import { app, workspacePath } from './context.mts';
 import { assertCanvasShowsWhatFilesShows, assertCardComesToAChangeInView, assertCardEditorFollowsSettings, assertCardKeepsItsPlace, assertCardReadsItsFileInItsEncoding, assertCardStandsAtWhatWasRead, assertCodeCardFace, assertCodeCardWheel, assertEditingOnTheCard, assertExpandAndCommit, assertJsonHasItsLanguageService, assertLargeFileKeepsItsHead, assertSourceIsTheEditor, assertViewsOfANoteGoOn, prepareCodeCards } from './areas/workbench/codeCards.mts';
 import { commitFixtureChanges } from './fixture.mts';
 import { assertBoardCardFollowsItsFile, assertBoardCardFollowsItsFootprintFile, assertBoardEngineStartsWithTheFirstBoardCard, assertBoardPoursShowOnTheCardAndInTheView, assertBoardRunSaysWhatIsWrongOnItsBus, assertBoardRunsInItsView, assertBoardRunsLogicInItsView, assertBoardViewListsWhatIsNotRight, assertBoardViewRecordsThePartAndTheNet, assertCardsFollowTheSizesTheirFilesShare, assertWorldWithABoardShowsItOnItsCard } from './areas/boards/boards.mts';
-import { assertWorldArrowKeyChangesAStep, assertWorldArrowMovesAnObject, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter, assertWorldNumbersChangeASharedSize } from './areas/worlds/worldHand.mts';
+import { assertWorldArrowKeyChangesAStep, assertWorldHandleMovesAndTurnsObjects, assertWorldDrawsWhereObjectsShareSpace, assertWorldNumbersChangeAParameter, assertWorldNumbersChangeASharedSize } from './areas/worlds/worldHand.mts';
 import { assertWorldCardFollowsTheFileOfAPart, assertWorldOfPartsRecordsTheFileOfAPart, assertWorldViewFollowsTheFileOfAPart, assertWorldViewListsObjectsThatShareSpace } from './areas/worlds/worldParts.mts';
 import { assertWorldJointMovesInPreviewAndTheInsideIsSeen } from './areas/worlds/worldInside.mts';
 import { assertWorldRunsAndItsControlIsPressed } from './areas/worlds/worldRun.mts';
@@ -442,8 +442,9 @@ async function runNavigationSuite(page) {
  * Worlds: the world view of Card Detail, the face a click records for agents, a rewritten file built again where it
  * is seen, and a world of two files, whose view and card follow the file of the part and show the objects that
  * share space; then a world changed by hand: a number typed into the panel and undone, an arrow key in the field
- * of a step, the space two objects share drawn in the colour of a problem, an object moved by its arrow and
- * removed, and a size that the world shares with another file, changed by an agent and by a hand in that file;
+ * of a step, the space two objects share drawn in the colour of a problem, objects moved and turned by their handle,
+ * one and two at once, and removed, and a size that the world shares with another file, changed by an agent and by a
+ * hand in that file;
  * and a conveyor that runs its firmware in the view, its start button pressed in 3D and its lamp lit (D184); and a
  * printer that heats its hot end, whose temperature rises in the panel, and prints a square of two layers that is drawn
  * as it grows (D189).
@@ -459,7 +460,7 @@ async function runWorldsSuite(page) {
 	await step('world-numbers-change-a-parameter', () => assertWorldNumbersChangeAParameter(page));
 	await step('world-arrow-key-changes-a-step', () => assertWorldArrowKeyChangesAStep(page));
 	await step('world-draws-where-objects-share-space', () => assertWorldDrawsWhereObjectsShareSpace(page));
-	await step('world-arrow-moves-an-object', () => assertWorldArrowMovesAnObject(page));
+	await step('world-handle-moves-and-turns-objects', () => assertWorldHandleMovesAndTurnsObjects(page));
 	await step('world-numbers-change-a-shared-size', () => assertWorldNumbersChangeASharedSize(page));
 	await step('world-joint-moves-in-preview-and-the-inside-is-seen', () => assertWorldJointMovesInPreviewAndTheInsideIsSeen(page));
 	await step('world-runs-and-its-control-is-pressed', () => assertWorldRunsAndItsControlIsPressed(page));

@@ -7,15 +7,15 @@ import { IDisposable } from '../../../../base/common/lifecycle.js';
 import { BaseHalfWorldVec3 } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_PICTURE_EDGE } from '../../../../platform/basehalfWorlds/common/basehalfWorldMeshFiles.js';
 import { BASEHALF_WORLD_EDGE_WIDTH, BASEHALF_WORLD_LIGHT, BASEHALF_WORLD_TRAIL_LEAST_PIXELS, BASEHALF_WORLD_TRAIL_WIDTH, BaseHalfWorldColor, IBaseHalfWorldMesh } from '../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
-import type { BufferGeometry, DataTexture, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Object3D, OrthographicCamera, Plane, Scene, ShaderMaterial, WebGLRenderer } from 'three';
+import type { BufferGeometry, DataTexture, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Object3D, OrthographicCamera, PerspectiveCamera, Plane, Scene, ShaderMaterial, WebGLRenderer } from 'three';
 import type { IBaseHalfBoardShownDisplay } from '../../boards/common/basehalfBoardDisplays.js';
 import { BASEHALF_BOARD_DISPLAY_WHITE } from '../../../../platform/basehalfBoards/common/basehalfBoardDisplay.js';
 import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
+import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
 import { BaseHalfWorldBodyLook, baseHalfWorldSectionSide, IBaseHalfWorldBox } from '../common/basehalfWorldLooking.js';
-import { baseHalfWorldLookAxes, IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../common/basehalfWorldLook.js';
-import { BASEHALF_WORLD_AXES, BaseHalfWorldAxis, baseHalfWorldArrows } from '../common/basehalfWorldMove.js';
+import { BASEHALF_WORLD_NEAREST, baseHalfWorldEyeDistance, baseHalfWorldLookAxes, baseHalfWorldScaleAt, IBaseHalfWorldDepths, IBaseHalfWorldLook, IBaseHalfWorldViewSize, isBaseHalfWorldLookParallel } from '../common/basehalfWorldLook.js';
+import { BaseHalfWorldViewGround } from './basehalfWorldViewGround.js';
 import { IBaseHalfWorldViewVendor } from './basehalfWorldViewVendor.js';
 
 /** A body as the view draws it: its triangles and edges, and its colour as red, green, and blue from 0 to 255. */
@@ -44,10 +44,12 @@ export interface IBaseHalfWorldSceneColors {
 	readonly strongEdge: readonly [number, number, number];
 	/** The space two objects share: its lines, and its faces half as strong. */
 	readonly problem: readonly [number, number, number];
-	/** The arrows that move an object, along `x`, `y`, and `z`. */
+	/** The axes on the ground, along `x`, `y`, and `z`. */
 	readonly axes: readonly [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
-	/** The rim around an arrow, which keeps it apart from a body or a tint of its own colour. */
-	readonly axisRim: readonly [number, number, number];
+	/** The lines of the grid on the ground. */
+	readonly grid: readonly [number, number, number];
+	/** The rim around the line of a least gap, which keeps it apart from a body of its own colour. */
+	readonly rim: readonly [number, number, number];
 }
 
 /** A section of the world (docs/specs/worlds.md, "Looking inside"): the plane, and the bodies whose cut is filled. */
@@ -102,14 +104,6 @@ export interface IBaseHalfWorldSceneHeat {
 	readonly share: number;
 }
 
-/** The arrows of the selected object. */
-export interface IBaseHalfWorldSceneArrows {
-	/** Where the arrows begin: the middle of the object's box, in millimetres. */
-	readonly origin: BaseHalfWorldVec3;
-	/** The one arrow that is drawn while it is dragged; all three otherwise. */
-	readonly only?: BaseHalfWorldAxis;
-}
-
 /**
  * A display's panel on a face of a body while a world runs
  * (docs/specs/world-running.md, "A run in the world view", D207): its top
@@ -134,31 +128,26 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 	readonly element: HTMLCanvasElement;
 	/** The bodies, in the order of the objects; an object without a body keeps its place. */
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void;
-	setMark(mark: IBaseHalfWorldSceneMark | undefined): void;
+	/** What is drawn as selected: a body each, in place of those before. */
+	setMarks(marks: readonly IBaseHalfWorldSceneMark[]): void;
 	/**
 	 * The spaces that pairs of objects share (worlds, "Where objects share
 	 * space"): each is drawn in the colour of a problem, half transparent,
 	 * over the bodies and through them, with its edges.
 	 */
 	setSharedSpaces(spaces: readonly IBaseHalfWorldMesh[]): void;
+	/** Whether the grid on the ground and the axes through the origin are drawn (D215). */
+	setGround(shown: boolean): void;
 	/**
-	 * Draws a body away from where it was built, with the lines around it,
-	 * while a hand moves it; nothing puts it back. New bodies stand where
-	 * they were built.
-	 */
-	setBodyOffset(body: number, offset: BaseHalfWorldVec3 | undefined): void;
-	/** The arrows that move the selected object, over everything else and as large at every zoom; nothing for none. */
-	setArrows(arrows: IBaseHalfWorldSceneArrows | undefined): void;
-	/**
-	 * How each body is moved from where it was built, by its place, for a
-	 * pose of the joints (docs/specs/worlds.md, "Joints in the view"): its
-	 * triangles and its lines are drawn turned and moved so, and nothing is
+	 * How each body is moved from where it was built, by its place: by a pose
+	 * of the joints (docs/specs/worlds.md, "Joints in the view"), or by a hand.
+	 * Its triangles and its lines are drawn turned and moved so, and nothing is
 	 * built. New bodies stand where they were built.
 	 */
 	setBodyMoves(moves: readonly (BaseHalfWorldMatrix | undefined)[]): void;
 	/** How each body is drawn, by its place: as it is, seen through, or not at all (docs/specs/worlds.md, "Looking inside"). New bodies are drawn as they are. */
 	setBodyLooks(looks: readonly BaseHalfWorldBodyLook[]): void;
-	/** The section that cuts every body, or nothing. The side of the plane towards the eye is taken away, whichever side that is when the world is drawn. */
+	/** The section that cuts every body, or nothing. The side of the plane where the eye is is taken away, whichever side that is when the world is drawn. */
 	setSection(section: IBaseHalfWorldSceneSection | undefined): void;
 	/** The line of a least gap, between its two points, over the bodies; nothing for none. */
 	setGapLine(line: { readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3 } | undefined): void;
@@ -183,8 +172,8 @@ export interface IBaseHalfWorldViewScene extends IDisposable {
 	setColors(colors: IBaseHalfWorldSceneColors): void;
 	/** The size of the view in its own pixels, and how many pixels of the device one of them is. */
 	setSize(size: IBaseHalfWorldViewSize, pixelRatio: number): void;
-	/** Draws the bodies as a look sees them. `reach` is how far a body can be from the middle of the view. */
-	draw(look: IBaseHalfWorldLook, reach: number): void;
+	/** Draws the bodies as a look sees them. `depths` is how far the bodies, where they are shown, reach to the eye and away from it. */
+	draw(look: IBaseHalfWorldLook, depths: IBaseHalfWorldDepths): void;
 }
 
 /**
@@ -215,7 +204,7 @@ const TRAIL_ORDER = 3;
 // picture on the card, which follows the eye, and light from everywhere under it, so that no
 // face is black. The mesh gives a direction for each corner and shares no corner between two
 // faces, so a round face is lit smoothly and the line between two faces is sharp.
-// A body is cut by the plane of a section where there is one: what lies on the side towards the eye is not drawn.
+// A body is cut by the plane of a section where there is one: what lies on the side where the eye is is not drawn.
 // A corner of a light's face that a run lights is the light's own colour at the light's strength, and not shaded, since it
 // gives light; a body of a control that is held is drawn darker.
 const BODY_VERTEX_SHADER = `
@@ -224,6 +213,7 @@ attribute float marked;
 attribute float glow;
 attribute vec3 paint;
 varying vec3 vNormal;
+varying vec3 vToEye;
 varying vec3 vPaint;
 varying float vMarked;
 varying float vGlow;
@@ -233,6 +223,7 @@ void main() {
 	vMarked = marked;
 	vGlow = glow;
 	vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+	vToEye = isOrthographic ? vec3(0.0, 0.0, 1.0) : -mvPosition.xyz;
 	gl_Position = projectionMatrix * mvPosition;
 	#include <clipping_planes_vertex>
 }`;
@@ -248,6 +239,7 @@ uniform float pressed;
 uniform float heat;
 uniform vec3 heatColor;
 varying vec3 vNormal;
+varying vec3 vToEye;
 varying vec3 vPaint;
 varying float vMarked;
 varying float vGlow;
@@ -255,7 +247,7 @@ void main() {
 	#include <clipping_planes_fragment>
 	vec3 normal = normalize(vNormal);
 	// A face seen from behind, of an open or a cut body, is lit as its other side.
-	if (normal.z < 0.0) {
+	if (dot(normal, vToEye) < 0.0) {
 		normal = -normal;
 	}
 	float lit = ambient + (1.0 - ambient) * max(0.0, dot(normal, light));
@@ -316,20 +308,24 @@ void main() {
 	gl_FragColor = vec4(glowColor, a * strength);
 }`;
 
-// A trail that a run draws (D189): each piece of its polylines is a square that faces the eye, over the piece and as wide as
-// the tube, and the tube, a cylinder with a ball at each end, is found in it where the eye's line meets it: in a parallel
-// view every line of the eye runs along -z of the view. Its depth is written where the line meets it, so that a body
-// before it hides it and its layers stand out of one another; it is lit as a body is. A point that begins a polyline ends
-// the piece before it: a polyline of one point is a ball.
+// A trail that a run draws (D189): each piece of its polylines is a square that faces the eye, before the piece and over it,
+// and the tube, a cylinder with a ball at each end, is found in it where the eye's line meets it. In a parallel view every
+// line of the eye runs along -z of the view, and with near and far from the eye, which is at the view's origin: there the
+// two ends are taken to the plane of the square, and as much larger as they look there. Where the piece passes the eye it
+// begins as near as anything is drawn. Its depth is written where the line meets it, so that a body before it hides it and
+// its layers stand out of one another; it is lit as a body is. A point that begins a polyline ends the piece before it: a
+// polyline of one point is a ball.
 const TRAIL_VERTEX_SHADER = `
 #include <clipping_planes_pars_vertex>
 attribute vec4 instanceStart;
 attribute vec4 instanceEnd;
-uniform float radius;
+uniform float width;
+uniform float least;
+uniform float nearest;
 varying vec3 vFrom;
 varying vec3 vTo;
-varying vec2 vAt;
-varying float vTop;
+varying vec3 vAt;
+varying float vRadius;
 void main() {
 	vec3 from = (modelViewMatrix * vec4(instanceStart.xyz, 1.0)).xyz;
 	vec3 to = (modelViewMatrix * vec4(instanceEnd.xyz, 1.0)).xyz;
@@ -340,45 +336,71 @@ void main() {
 		}
 		to = from;
 	}
-	vec2 way = to.xy - from.xy;
+	float far = isOrthographic ? 1.0 : max(nearest, -(from.z + to.z) * 0.5);
+	float radius = max(width, least * far) * 0.5;
+	vec2 first = from.xy;
+	vec2 second = to.xy;
+	float reach = radius;
+	float plane = max(from.z, to.z) + radius;
+	if (!isOrthographic) {
+		float front = nearest + radius * 1.01;
+		if (-from.z < front && -to.z < front) {
+			gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+			return;
+		}
+		if (-from.z < front) {
+			from = mix(to, from, (-to.z - front) / (from.z - to.z));
+		}
+		if (-to.z < front) {
+			to = mix(from, to, (-from.z - front) / (to.z - from.z));
+		}
+		plane = max(from.z, to.z) + radius;
+		first = from.xy * plane / from.z;
+		second = to.xy * plane / to.z;
+		reach = radius * max(plane / (from.z + radius) * (1.0 + length(from.xy) / -from.z), plane / (to.z + radius) * (1.0 + length(to.xy) / -to.z));
+	}
+	vec2 way = second - first;
 	float length2 = dot(way, way);
 	vec2 along = length2 > 1e-12 ? way * inversesqrt(length2) : vec2(1.0, 0.0);
 	vec2 across = vec2(-along.y, along.x);
-	vec2 at = (position.x < 0.0 ? from.xy : to.xy) + (along * position.x + across * position.y) * radius;
 	vFrom = from;
 	vTo = to;
-	vAt = at;
-	vTop = max(from.z, to.z) + radius;
-	vec4 mvPosition = vec4(at, vTop, 1.0);
+	vRadius = radius;
+	vAt = vec3((position.x < 0.0 ? first : second) + (along * position.x + across * position.y) * reach, plane);
+	vec4 mvPosition = vec4(vAt, 1.0);
 	gl_Position = projectionMatrix * mvPosition;
+	// The square's own depth is not drawn: a wide one that lies before the nearest plane is drawn all the same.
+	gl_Position.z = 0.0;
 	#include <clipping_planes_vertex>
 }`;
 const TRAIL_FRAGMENT_SHADER = `
 #include <clipping_planes_pars_fragment>
 uniform mat4 projectionMatrix;
-uniform float radius;
 uniform vec3 paint;
 uniform vec3 light;
 uniform float ambient;
 varying vec3 vFrom;
 varying vec3 vTo;
-varying vec2 vAt;
-varying float vTop;
+varying vec3 vAt;
+varying float vRadius;
 // How far along the eye's line, from where it starts, it meets a ball about a point; -1 where it does not.
-float ball(vec3 eye, vec3 center) {
+float ball(vec3 eye, vec3 way, vec3 center) {
 	vec3 oc = eye - center;
-	float b = -oc.z;
-	float h = b * b - (dot(oc, oc) - radius * radius);
+	float b = dot(oc, way);
+	float h = b * b - (dot(oc, oc) - vRadius * vRadius);
 	return h < 0.0 ? -1.0 : -b - sqrt(h);
 }
 void main() {
-	vec3 eye = vec3(vAt, vTop + radius);
+	vec3 way = isOrthographic ? vec3(0.0, 0.0, -1.0) : normalize(vAt);
+	// The line starts a little before the square, which the balls touch.
+	vec3 eye = vAt - way * vRadius;
+	float radius = vRadius;
 	float t = 1e30;
-	float at = ball(eye, vFrom);
+	float at = ball(eye, way, vFrom);
 	if (at >= 0.0) {
 		t = at;
 	}
-	at = ball(eye, vTo);
+	at = ball(eye, way, vTo);
 	if (at >= 0.0) {
 		t = min(t, at);
 	}
@@ -387,11 +409,11 @@ void main() {
 	float baba = dot(ba, ba);
 	if (baba > 1e-12) {
 		vec3 oa = eye - vFrom;
-		float bard = -ba.z;
+		float bard = dot(ba, way);
 		float baoa = dot(ba, oa);
 		float a = baba - bard * bard;
 		if (a > 1e-9 * baba) {
-			float b = baba * -oa.z - baoa * bard;
+			float b = baba * dot(oa, way) - baoa * bard;
 			float c = baba * dot(oa, oa) - baoa * baoa - radius * radius * baba;
 			float h = b * b - a * c;
 			if (h >= 0.0) {
@@ -406,8 +428,8 @@ void main() {
 	if (t > 1e29) {
 		discard;
 	}
-	vec3 hit = eye - vec3(0.0, 0.0, t);
-	// The side of the plane of a section towards the eye is taken away, where the tube is met.
+	vec3 hit = eye + way * t;
+	// The side of the plane of a section where the eye is is taken away, where the tube is met.
 	#if NUM_CLIPPING_PLANES > 0
 	for (int i = 0; i < NUM_CLIPPING_PLANES; i++) {
 		if (dot(-hit, clippingPlanes[i].xyz) > clippingPlanes[i].w) {
@@ -423,7 +445,6 @@ void main() {
 	gl_FragDepth = clip.z / clip.w * 0.5 + 0.5;
 }`;
 
-// What BaseHalf draws over a world in one colour: the space two objects share, and the head of an arrow.
 /** A display's panel: its picture, a texel for each pixel, cut by a section as the bodies are (D207). */
 const DISPLAY_VERTEX_SHADER = `
 #include <clipping_planes_pars_vertex>
@@ -443,6 +464,7 @@ void main() {
 	gl_FragColor = texture2D(panel, vUv);
 }`;
 
+// What BaseHalf draws over a world in one colour: the space two objects share.
 const FLAT_VERTEX_SHADER = `
 void main() {
 	gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -467,9 +489,6 @@ const GAP_WIDTH = 2;
 const GAP_RIM = 1.25;
 /** Where the stencil passes and the fills of a section are drawn: after the bodies and their lines, one body after another. */
 const SECTION_ORDER = 10;
-/** How wide the line of an arrow is, in pixels of the view, and how wide the rim on each side of it. */
-const ARROW_WIDTH = 2.5;
-const ARROW_RIM = 1.25;
 
 /** How much wider than an edge the lines around what is selected are. */
 const STRONG_EDGE_WIDTH = BASEHALF_WORLD_EDGE_WIDTH * 2;
@@ -482,16 +501,6 @@ interface IDrawnSpace {
 	readonly depth: Mesh<BufferGeometry, ShaderMaterial>;
 	readonly faces: Mesh<BufferGeometry, ShaderMaterial>;
 	readonly edges: LineSegments2 | undefined;
-}
-
-/** An arrow as it is drawn: its line and its head, which are placed anew for each look. */
-interface IDrawnArrow {
-	/** The rim: the line and the three sides of the head, wider and under them. */
-	readonly rim: LineSegments2;
-	readonly line: LineSegments2;
-	readonly lineMaterial: LineMaterial;
-	readonly head: Mesh<BufferGeometry, ShaderMaterial>;
-	readonly corners: Float32Array;
 }
 
 interface IDrawnBody {
@@ -536,16 +545,18 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	readonly element: HTMLCanvasElement;
 	private readonly renderer: WebGLRenderer;
 	private readonly scene: Scene;
-	private readonly camera: OrthographicCamera;
+	/** The cameras of a look with near and far and of a parallel one. */
+	private readonly camera: PerspectiveCamera;
+	private readonly parallelCamera: OrthographicCamera;
+	private readonly ground: BaseHalfWorldViewGround;
 	private readonly edgeMaterial: LineMaterial;
 	private readonly strongEdgeMaterial: LineMaterial;
 	/** What is drawn after the bodies, each with nothing of what was drawn before hiding it. */
 	private readonly sharedScene: Scene;
-	private readonly arrowScene: Scene;
+	private readonly overScene: Scene;
 	private readonly sharedEdgeMaterial: LineMaterial;
 	private readonly sharedDepthMaterial: ShaderMaterial;
 	private readonly sharedFaceMaterial: ShaderMaterial;
-	private readonly arrowRimMaterial: LineMaterial;
 	private readonly throughEdgeMaterial: LineMaterial;
 	private readonly countMaterial: ShaderMaterial;
 	private readonly gapMaterial: LineMaterial;
@@ -555,9 +566,6 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	private readonly plane: Plane;
 	private bodies: (IDrawnBody | undefined)[] = [];
 	private spaces: IDrawnSpace[] = [];
-	private drawnArrows: IDrawnArrow[] | undefined;
-	private arrows: IBaseHalfWorldSceneArrows | undefined;
-	private readonly offsets = new Map<number, BaseHalfWorldVec3>();
 	private moves: readonly (BaseHalfWorldMatrix | undefined)[] = [];
 	private section: IBaseHalfWorldSceneSection | undefined;
 	private fills: IDrawnFill[] = [];
@@ -572,10 +580,11 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	private heats = new Map<number, number>();
 	private trails: IDrawnTrail[] = [];
 	private displays: IDrawnDisplay[] = [];
-	private strongEdges: LineSegments2 | undefined;
-	private mark: IBaseHalfWorldSceneMark | undefined;
-	private colors: IBaseHalfWorldSceneColors = { tint: [0, 0, 0, 0], strongEdge: [0, 0, 0], problem: [0, 0, 0], axes: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], axisRim: [0, 0, 0] };
+	private strongEdges: { readonly body: number; readonly lines: LineSegments2 }[] = [];
+	private marks: readonly IBaseHalfWorldSceneMark[] = [];
+	private tint: readonly [number, number, number, number] = [0, 0, 0, 0];
 	private size: IBaseHalfWorldViewSize = { width: 0, height: 0 };
+	private pixelRatio = 1;
 
 	constructor(private readonly three: IBaseHalfWorldViewVendor) {
 		// What is behind the world is Card Detail's own background: the picture is clear there. The stencil finds where
@@ -590,8 +599,10 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		this.element = this.renderer.domElement;
 		this.scene = new three.Scene();
 		this.sharedScene = new three.Scene();
-		this.arrowScene = new three.Scene();
-		this.camera = new three.OrthographicCamera();
+		this.overScene = new three.Scene();
+		this.camera = new three.PerspectiveCamera();
+		this.parallelCamera = new three.OrthographicCamera();
+		this.ground = new BaseHalfWorldViewGround(three, this.scene);
 		// The light in the eye's own directions: to the right, up, and towards the eye.
 		const size = Math.hypot(BASEHALF_WORLD_LIGHT.right, BASEHALF_WORLD_LIGHT.up, 1);
 		this.light = [BASEHALF_WORLD_LIGHT.right / size, BASEHALF_WORLD_LIGHT.up / size, 1 / size];
@@ -617,16 +628,13 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		this.sharedDepthMaterial = new three.ShaderMaterial({ vertexShader: FLAT_VERTEX_SHADER, fragmentShader: FLAT_FRAGMENT_SHADER, uniforms: { paint: { value: [0, 0, 0, 0] } }, colorWrite: false, ...back });
 		this.sharedFaceMaterial = new three.ShaderMaterial({ vertexShader: FLAT_VERTEX_SHADER, fragmentShader: FLAT_FRAGMENT_SHADER, uniforms: { paint: { value: [0, 0, 0, SHARED_SPACE_COVER] } }, transparent: true, depthWrite: false, ...back });
 		this.sharedEdgeMaterial = new three.LineMaterial({ linewidth: STRONG_EDGE_WIDTH, transparent: true, clippingPlanes: [this.plane] });
-		// Nothing hides an arrow: it is drawn over the bodies, the shared space, and the lines.
-		this.arrowRimMaterial = new three.LineMaterial({ linewidth: ARROW_WIDTH + 2 * ARROW_RIM, depthTest: false, transparent: true });
 	}
 
 	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void {
 		this.clearBodies();
-		this.offsets.clear();
 		this.moves = [];
 		this.bodies = bodies.map(body => body ? this.drawnBody(body) : undefined);
-		this.applyMark();
+		this.applyMarks();
 		this.applyFills();
 		this.applyLights();
 		this.applyPressed();
@@ -746,7 +754,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 
 	setBodyMoves(moves: readonly (BaseHalfWorldMatrix | undefined)[]): void {
 		this.moves = moves;
-		this.applyOffsets();
+		this.applyPlaces();
 	}
 
 	setBodyLooks(looks: readonly BaseHalfWorldBodyLook[]): void {
@@ -767,7 +775,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 				body.edges.material = look === 'through' ? this.throughEdgeMaterial : this.edgeMaterial;
 			}
 		});
-		this.applyMark();
+		this.applyMarks();
 		this.applyFills();
 	}
 
@@ -784,8 +792,8 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			return;
 		}
 		this.gapLine ??= {
-			rim: this.lines(new Float32Array(6), this.gapRimMaterial, 0, this.arrowScene),
-			line: this.lines(new Float32Array(6), this.gapMaterial, 1, this.arrowScene)
+			rim: this.lines(new Float32Array(6), this.gapRimMaterial, 0, this.overScene),
+			line: this.lines(new Float32Array(6), this.gapMaterial, 1, this.overScene)
 		};
 		const pieces = [...line.from, ...line.to];
 		this.moveLines(this.gapLine.rim, pieces);
@@ -810,67 +818,46 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		});
 	}
 
-	setBodyOffset(body: number, offset: BaseHalfWorldVec3 | undefined): void {
-		if (offset) {
-			this.offsets.set(body, offset);
-		} else {
-			this.offsets.delete(body);
-		}
-		this.applyOffsets();
+	setGround(shown: boolean): void {
+		this.ground.setVisible(shown);
 	}
 
-	setArrows(arrows: IBaseHalfWorldSceneArrows | undefined): void {
-		this.arrows = arrows;
-	}
-
-	setMark(mark: IBaseHalfWorldSceneMark | undefined): void {
-		this.mark = mark;
-		this.applyMark();
+	setMarks(marks: readonly IBaseHalfWorldSceneMark[]): void {
+		this.marks = marks;
+		this.applyMarks();
 	}
 
 	setColors(colors: IBaseHalfWorldSceneColors): void {
-		this.colors = colors;
+		this.tint = colors.tint;
+		this.ground.setColors(colors.grid, colors.axes);
 		this.strongEdgeMaterial.color.setRGB(colors.strongEdge[0], colors.strongEdge[1], colors.strongEdge[2], SRGB);
 		this.gapMaterial.color.setRGB(colors.strongEdge[0], colors.strongEdge[1], colors.strongEdge[2], SRGB);
 		this.sharedEdgeMaterial.color.setRGB(colors.problem[0], colors.problem[1], colors.problem[2], SRGB);
 		this.sharedFaceMaterial.uniforms.paint.value.splice(0, 3, ...colors.problem);
-		this.arrowRimMaterial.color.setRGB(colors.axisRim[0], colors.axisRim[1], colors.axisRim[2], SRGB);
-		this.gapRimMaterial.color.setRGB(colors.axisRim[0], colors.axisRim[1], colors.axisRim[2], SRGB);
+		this.gapRimMaterial.color.setRGB(colors.rim[0], colors.rim[1], colors.rim[2], SRGB);
 		for (const body of this.bodies) {
 			body?.mesh.material.uniforms.tint.value.splice(0, 4, ...colors.tint);
 		}
-		this.drawnArrows?.forEach((arrow, axis) => this.paintArrow(arrow, colors.axes[axis]));
 	}
 
 	setSize(size: IBaseHalfWorldViewSize, pixelRatio: number): void {
 		this.size = size;
+		this.pixelRatio = pixelRatio;
 		this.renderer.setPixelRatio(pixelRatio);
 		// The stylesheet sizes the element; this sizes what is drawn on it.
 		this.renderer.setSize(size.width, size.height, false);
 	}
 
-	draw(look: IBaseHalfWorldLook, reach: number): void {
+	draw(look: IBaseHalfWorldLook, depths: IBaseHalfWorldDepths): void {
 		if (!(this.size.width > 0) || !(this.size.height > 0)) {
 			return;
 		}
-		const { up, toEye } = baseHalfWorldLookAxes(look);
-		// The eye stands beyond every body, and sees as far behind the middle of the view as before it.
-		const distance = reach * 1.01 + 1;
-		const camera = this.camera;
-		camera.left = -this.size.width / 2 / look.scale;
-		camera.right = this.size.width / 2 / look.scale;
-		camera.top = this.size.height / 2 / look.scale;
-		camera.bottom = -this.size.height / 2 / look.scale;
-		camera.near = 0;
-		camera.far = distance * 2;
-		camera.position.set(look.center[0] + toEye[0] * distance, look.center[1] + toEye[1] * distance, look.center[2] + toEye[2] * distance);
-		camera.up.set(up[0], up[1], up[2]);
-		camera.lookAt(look.center[0], look.center[1], look.center[2]);
-		camera.updateProjectionMatrix();
-		// Of every body the side of the plane towards the eye is taken away: what is kept is where the plane's distance is not below 0.
+		const camera = this.placeCamera(look, depths);
+		this.ground.place(look, [camera.position.x, camera.position.y, camera.position.z], this.size, this.pixelRatio);
+		// Of every body the side of the plane where the eye is is taken away: what is kept is where the plane's distance is not below 0.
 		const section = this.section;
 		if (section) {
-			const side = baseHalfWorldSectionSide(look, section.axis);
+			const side = baseHalfWorldSectionSide(look, section);
 			this.plane.normal.set(section.axis === 0 ? -side : 0, section.axis === 1 ? -side : 0, section.axis === 2 ? -side : 0);
 			this.plane.constant = side * section.at;
 		} else {
@@ -878,10 +865,11 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			this.plane.constant = NO_SECTION;
 		}
 		this.placeGlows(look);
-		// A trail is as wide as the bore of a nozzle, and never thinner than so many pixels at the look's zoom.
-		const radius = Math.max(BASEHALF_WORLD_TRAIL_WIDTH, BASEHALF_WORLD_TRAIL_LEAST_PIXELS / look.scale) / 2;
+		// A trail is as wide as the bore of a nozzle, and never thinner than so many pixels where it is.
+		const parallel = isBaseHalfWorldLookParallel(look);
 		for (const trail of this.trails) {
-			trail.mesh.material.uniforms.radius.value = radius;
+			trail.mesh.material.uniforms.least.value = BASEHALF_WORLD_TRAIL_LEAST_PIXELS / (parallel ? look.scale : look.focal);
+			trail.mesh.material.uniforms.nearest.value = parallel ? 0 : baseHalfWorldEyeDistance(look) * BASEHALF_WORLD_NEAREST;
 		}
 		this.renderer.clear();
 		this.renderer.render(this.scene, camera);
@@ -890,23 +878,48 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			this.renderer.clearDepth();
 			this.renderer.render(this.sharedScene, camera);
 		}
-		const arrows = this.placeArrows(look);
-		if (arrows || this.gapLine?.line.visible) {
-			this.renderer.render(this.arrowScene, camera);
+		if (this.gapLine?.line.visible) {
+			this.renderer.render(this.overScene, camera);
 		}
+	}
+
+	/**
+	 * The camera of a look, with the bodies between its nearest and its
+	 * farthest plane: with near and far it stands where the eye is, and draws
+	 * nothing nearer than that share of the way to the middle which the look
+	 * gives; in a parallel look it stands before every body.
+	 */
+	private placeCamera(look: IBaseHalfWorldLook, depths: IBaseHalfWorldDepths): PerspectiveCamera | OrthographicCamera {
+		const { up, toEye } = baseHalfWorldLookAxes(look);
+		const towards = depths.towards * 1.01 + 1, away = depths.away * 1.01 + 1;
+		const parallel = isBaseHalfWorldLookParallel(look);
+		const distance = parallel ? towards : baseHalfWorldEyeDistance(look);
+		if (parallel) {
+			const camera = this.parallelCamera;
+			camera.left = -this.size.width / 2 / look.scale;
+			camera.right = this.size.width / 2 / look.scale;
+			camera.top = this.size.height / 2 / look.scale;
+			camera.bottom = -this.size.height / 2 / look.scale;
+			camera.near = 0;
+		} else {
+			const camera = this.camera;
+			camera.fov = 2 * Math.atan(this.size.height / 2 / look.focal) * 180 / Math.PI;
+			camera.aspect = this.size.width / this.size.height;
+			camera.near = Math.max(distance - towards, distance * BASEHALF_WORLD_NEAREST);
+		}
+		const camera = parallel ? this.parallelCamera : this.camera;
+		camera.far = distance + away;
+		camera.position.set(look.center[0] + toEye[0] * distance, look.center[1] + toEye[1] * distance, look.center[2] + toEye[2] * distance);
+		camera.up.set(up[0], up[1], up[2]);
+		camera.lookAt(look.center[0], look.center[1], look.center[2]);
+		camera.updateProjectionMatrix();
+		return camera;
 	}
 
 	dispose(): void {
 		this.clearBodies();
 		this.clearSpaces();
-		for (const arrow of this.drawnArrows ?? []) {
-			arrow.rim.geometry.dispose();
-			arrow.line.geometry.dispose();
-			arrow.lineMaterial.dispose();
-			arrow.head.geometry.dispose();
-			arrow.head.material.dispose();
-		}
-		this.drawnArrows = undefined;
+		this.ground.dispose();
 		this.clearFills();
 		if (this.gapLine) {
 			this.gapLine.rim.geometry.dispose();
@@ -929,7 +942,6 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		this.sharedEdgeMaterial.dispose();
 		this.sharedDepthMaterial.dispose();
 		this.sharedFaceMaterial.dispose();
-		this.arrowRimMaterial.dispose();
 		this.renderer.dispose();
 		// A window keeps few graphics contexts, and the terminal draws with them too: this one is given back now, not when memory is collected.
 		this.renderer.forceContextLoss();
@@ -967,7 +979,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			vertexShader: BODY_VERTEX_SHADER,
 			fragmentShader: BODY_FRAGMENT_SHADER,
 			uniforms: {
-				tint: { value: [...this.colors.tint] },
+				tint: { value: [...this.tint] },
 				light: { value: [...this.light] },
 				ambient: { value: BASEHALF_WORLD_LIGHT.ambient },
 				strength: { value: 1 },
@@ -1004,7 +1016,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		this.clearFills();
 		const section = this.section;
 		if (!section) {
-			this.applyOffsets();
+			this.applyPlaces();
 			return;
 		}
 		const three = this.three;
@@ -1053,7 +1065,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			this.scene.add(count, fill);
 			this.fills.push({ body: index, count, fill });
 		});
-		this.applyOffsets();
+		this.applyPlaces();
 	}
 
 	private clearFills(): void {
@@ -1076,11 +1088,8 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		return lines;
 	}
 
-	/**
-	 * Each body where a pose of the joints and a hand have moved it, with the
-	 * lines around it when it is the one selected, and the count of its cut.
-	 */
-	private applyOffsets(): void {
+	/** Each body where it is moved to, with the lines around it when it is selected, and the count of its cut. */
+	private applyPlaces(): void {
 		// A display's panel moves with its body (D207).
 		for (const display of this.displays) {
 			this.place(display.mesh, display.body);
@@ -1093,94 +1102,33 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 				}
 			}
 		});
-		if (this.strongEdges) {
-			this.place(this.strongEdges, this.mark?.body ?? -1);
+		for (const { body, lines } of this.strongEdges) {
+			this.place(lines, body);
 		}
 		for (const { body, count } of this.fills) {
 			this.place(count, body);
 		}
 	}
 
-	/** Puts what is drawn of a body where its body is shown: turned and moved by its pose, then moved by a hand. */
+	/** Puts what is drawn of a body where its body is shown. */
 	private place(drawn: Object3D, body: number): void {
-		const [x, y, z] = this.offsets.get(body) ?? [0, 0, 0];
 		const m = this.moves[body] ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 		drawn.matrixAutoUpdate = false;
-		drawn.matrix.set(m[0], m[1], m[2], m[3] + x, m[4], m[5], m[6], m[7] + y, m[8], m[9], m[10], m[11] + z, 0, 0, 0, 1);
+		drawn.matrix.set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], 0, 0, 0, 1);
 		drawn.matrixWorldNeedsUpdate = true;
 	}
 
 	/**
-	 * Places the arrows for a look: their length in the world is the one that
-	 * gives them their size in the view at the look's zoom. Answers whether
-	 * there is an arrow to draw.
-	 */
-	private placeArrows(look: IBaseHalfWorldLook): boolean {
-		const wanted = this.arrows;
-		if (!wanted) {
-			// The arrows drawn before are not drawn with the line of a gap.
-			this.drawnArrows?.forEach(arrow => arrow.rim.visible = arrow.line.visible = arrow.head.visible = false);
-			return false;
-		}
-		const drawn = this.drawnArrows ??= BASEHALF_WORLD_AXES.map(axis => this.drawnArrow(this.colors.axes[axis]));
-		const placed = baseHalfWorldArrows(look, wanted.origin);
-		let any = false;
-		drawn.forEach((arrow, axis) => {
-			const place = wanted.only === undefined || wanted.only === axis ? placed.find(candidate => candidate.axis === axis) : undefined;
-			arrow.rim.visible = arrow.line.visible = arrow.head.visible = !!place;
-			if (!place) {
-				return;
-			}
-			any = true;
-			// The line ends inside the head, whose point is the end of the arrow.
-			const neck = [(place.head[0][0] + place.head[1][0]) / 2, (place.head[0][1] + place.head[1][1]) / 2, (place.head[0][2] + place.head[1][2]) / 2];
-			this.moveLines(arrow.line, [...place.from, ...neck]);
-			this.moveLines(arrow.rim, [...place.from, ...neck, ...place.to, ...place.head[0], ...place.head[0], ...place.head[1], ...place.head[1], ...place.to]);
-			arrow.corners.set([...place.to, ...place.head[0], ...place.head[1]]);
-			arrow.head.geometry.getAttribute('position').needsUpdate = true;
-		});
-		return any;
-	}
-
-	/**
 	 * Puts line pieces that are drawn already at other places, in the numbers
-	 * they have: an arrow is placed anew for every picture, and new numbers
-	 * each time would be kept by the graphics card until the view closes.
+	 * they have: the line of a gap follows the joint that moves, and new
+	 * numbers each time would be kept by the graphics card until the view
+	 * closes.
 	 */
 	private moveLines(lines: LineSegments2, pieces: readonly number[]): void {
 		// Both ends of every piece are read from one list of numbers.
 		const ends = (lines.geometry.getAttribute('instanceStart') as InterleavedBufferAttribute).data;
 		ends.array.set(pieces);
 		ends.needsUpdate = true;
-	}
-
-	private drawnArrow(color: readonly [number, number, number]): IDrawnArrow {
-		const three = this.three;
-		const rim = this.lines(new Float32Array(24), this.arrowRimMaterial, 0, this.arrowScene);
-		const lineMaterial = new three.LineMaterial({ linewidth: ARROW_WIDTH, depthTest: false, transparent: true });
-		const line = this.lines(new Float32Array(6), lineMaterial, 1, this.arrowScene);
-		const corners = new Float32Array(9);
-		const geometry = new three.BufferGeometry();
-		geometry.setAttribute('position', new three.BufferAttribute(corners, 3));
-		const head = new three.Mesh(geometry, new three.ShaderMaterial({
-			vertexShader: FLAT_VERTEX_SHADER,
-			fragmentShader: FLAT_FRAGMENT_SHADER,
-			uniforms: { paint: { value: [0, 0, 0, 1] } },
-			side: three.DoubleSide,
-			depthTest: false,
-			transparent: true
-		}));
-		head.frustumCulled = false;
-		head.renderOrder = 2;
-		this.arrowScene.add(head);
-		const arrow = { rim, line, lineMaterial, head, corners };
-		this.paintArrow(arrow, color);
-		return arrow;
-	}
-
-	private paintArrow(arrow: IDrawnArrow, color: readonly [number, number, number]): void {
-		arrow.lineMaterial.color.setRGB(color[0], color[1], color[2], SRGB);
-		arrow.head.material.uniforms.paint.value.splice(0, 3, ...color);
 	}
 
 	/** The faces of each light at its strength, and the others at none. */
@@ -1247,7 +1195,7 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		const mesh = new three.Mesh(geometry, new three.ShaderMaterial({
 			vertexShader: TRAIL_VERTEX_SHADER,
 			fragmentShader: TRAIL_FRAGMENT_SHADER,
-			uniforms: { radius: { value: BASEHALF_WORLD_TRAIL_WIDTH / 2 }, paint: { value: [1, 1, 1] }, light: { value: [...this.light] }, ambient: { value: BASEHALF_WORLD_LIGHT.ambient } },
+			uniforms: { width: { value: BASEHALF_WORLD_TRAIL_WIDTH }, least: { value: 0 }, nearest: { value: 0 }, paint: { value: [1, 1, 1] }, light: { value: [...this.light] }, ambient: { value: BASEHALF_WORLD_LIGHT.ambient } },
 			clipping: true,
 			clippingPlanes: [this.plane]
 		}));
@@ -1260,8 +1208,8 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 	/**
 	 * Places the glow of each light for a look: about the middle of its part
 	 * where its body is shown, as large as twice the part's reach and never
-	 * smaller than its least pixels at the look's zoom. A light of a hidden
-	 * body has none, and neither has one whose middle is not seen.
+	 * smaller than its least pixels where it is. A light of a hidden body has
+	 * none, and neither has one whose middle is not seen.
 	 */
 	private placeGlows(look: IBaseHalfWorldLook): void {
 		const three = this.three;
@@ -1295,16 +1243,16 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			if (!light || !glow.visible) {
 				return;
 			}
-			const m = this.moves[light.body] ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-			const [x, y, z] = this.offsets.get(light.body) ?? [0, 0, 0];
-			const [px, py, pz] = light.middle;
+			const move = this.moves[light.body];
+			const middle = move ? applyBaseHalfWorldMatrix(move, light.middle) : light.middle;
+			const scale = baseHalfWorldScaleAt(look, middle);
+			if (scale === undefined) {
+				glow.visible = false;
+				return;
+			}
 			const uniforms = glow.material.uniforms;
-			uniforms.center.value.set(
-				m[0] * px + m[1] * py + m[2] * pz + m[3] + x,
-				m[4] * px + m[5] * py + m[6] * pz + m[7] + y,
-				m[8] * px + m[9] * py + m[10] * pz + m[11] + z
-			);
-			const radius = Math.max(GLOW_REACH * light.reach, GLOW_MIN_PIXELS / look.scale);
+			uniforms.center.value.set(middle[0], middle[1], middle[2]);
+			const radius = Math.max(GLOW_REACH * light.reach, GLOW_MIN_PIXELS / scale);
 			uniforms.radius.value = radius;
 			uniforms.ratio.value = Math.min(1, light.reach / radius);
 			uniforms.strength.value = light.strength;
@@ -1314,21 +1262,20 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 		});
 	}
 
-	private applyMark(): void {
-		if (this.strongEdges) {
-			this.scene.remove(this.strongEdges);
-			this.strongEdges.geometry.dispose();
-			this.strongEdges = undefined;
+	private applyMarks(): void {
+		for (const { lines } of this.strongEdges) {
+			this.scene.remove(lines);
+			lines.geometry.dispose();
 		}
-		const mark = this.mark;
+		this.strongEdges = [];
 		this.bodies.forEach((body, index) => {
 			if (!body) {
 				return;
 			}
-			const faces = mark && mark.body === index ? new Set(mark.faces) : undefined;
+			const faces = new Set(this.marks.find(mark => mark.body === index)?.faces);
 			const { triangles, triangleFaces } = body.source;
 			body.marked.fill(0);
-			if (faces && faces.size > 0) {
+			if (faces.size > 0) {
 				for (let t = 0; t + 2 < triangles.length; t += 3) {
 					if (faces.has(triangleFaces[t / 3])) {
 						body.marked[triangles[t]] = body.marked[triangles[t + 1]] = body.marked[triangles[t + 2]] = 1;
@@ -1338,10 +1285,12 @@ export class BaseHalfWorldThreeScene implements IBaseHalfWorldViewScene {
 			body.mesh.geometry.getAttribute('marked').needsUpdate = true;
 		});
 		// After the edges, which lie in the same places: the stronger line is the one that shows. A hidden body has none.
-		if (mark && mark.lines.length >= 6 && this.bodies[mark.body]?.look !== 'hidden') {
-			this.strongEdges = this.lines(mark.lines, this.strongEdgeMaterial, 2);
+		for (const mark of this.marks) {
+			if (mark.lines.length >= 6 && this.bodies[mark.body] && this.bodies[mark.body]?.look !== 'hidden') {
+				this.strongEdges.push({ body: mark.body, lines: this.lines(mark.lines, this.strongEdgeMaterial, 2) });
+			}
 		}
-		this.applyOffsets();
+		this.applyPlaces();
 	}
 
 	private clearSpaces(): void {

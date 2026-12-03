@@ -3,14 +3,15 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { fitBaseHalfWorldEye } from './basehalfWorldEye.js';
 import { drawBaseHalfWorldLegend } from './basehalfWorldPictureLegend.js';
 
 /**
  * Draws a picture of built bodies without a graphics card, so that the
  * command for agents and the card of a world make the same picture anywhere
  * (docs/specs/worlds.md, "The command for agents" and "The card"). The view
- * is parallel, as a drawing's is: equal lengths look equal wherever they are.
- * This module imports nothing.
+ * is parallel, as a drawing's is: equal lengths look equal wherever they are;
+ * or, on the card, it has near and far as the world view opens with them.
  */
 
 /** The triangles and the edges of one body. */
@@ -94,6 +95,12 @@ export interface IBaseHalfWorldPictureOptions {
 	/** What is behind the bodies, or nothing for a picture that is clear there. */
 	readonly background: BaseHalfWorldColor | undefined;
 	readonly edgeColor: BaseHalfWorldColor;
+	/**
+	 * Whether what is nearer is drawn larger, from the eye the world view
+	 * opens with (D215): the picture on the card. Such a picture has no legend
+	 * and draws nothing a run made: those are of a parallel view.
+	 */
+	readonly nearAndFar?: boolean;
 	/**
 	 * What is drawn over the picture, through whatever hides it: each as a tint
 	 * of its colour over what is there, with its edges in that colour. The
@@ -231,6 +238,9 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 			minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
 		}
 	}
+	// The eye of a picture with near and far, and the point it is at.
+	const eye = options.nearAndFar ? fitBaseHalfWorldEye({ right, up, toEye }, bodies.map(body => body.mesh.positions), { width: w, height: h }, BASEHALF_WORLD_PICTURE_FILL) : undefined;
+	const eyeAt = eye && [0, 1, 2].map(axis => eye.center[axis] + toEye[axis] * eye.distance) as [number, number, number];
 	const color = new Float32Array(w * h * 3);
 	const cover = new Uint8Array(w * h);
 	const depth = new Float32Array(w * h).fill(-Infinity);
@@ -243,7 +253,14 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 		samplesPerMillimetre = scale;
 		const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
 		const depthSpan = Math.max(maxZ - minZ, 1e-9);
-		const project = (x: number, y: number, z: number): Vec3 => {
+		const project = eye ? (x: number, y: number, z: number): Vec3 => {
+			// What is nearer is larger; the depth is drawn out by as much, which keeps a straight line straight and a flat face flat.
+			const point: Vec3 = [x - eye.center[0], y - eye.center[1], z - eye.center[2]];
+			const towards = dot(point, toEye);
+			const larger = eye.distance / (eye.distance - towards);
+			const scaled = larger * eye.focal / eye.distance;
+			return [w / 2 + dot(point, right) * scaled, h / 2 - dot(point, up) * scaled, towards * larger];
+		} : (x: number, y: number, z: number): Vec3 => {
 			const point: Vec3 = [x, y, z];
 			return [w / 2 + (dot(point, right) - centerX) * scale, h / 2 - (dot(point, up) - centerY) * scale, dot(point, toEye)];
 		};
@@ -251,7 +268,7 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 		const { right: lightRight, up: lightUp } = BASEHALF_WORLD_LIGHT;
 		const light = normalize([right[0] * lightRight + up[0] * lightUp + toEye[0], right[1] * lightRight + up[1] * lightUp + toEye[1], right[2] * lightRight + up[2] * lightUp + toEye[2]]);
 		for (const body of bodies) {
-			drawTriangles(body, project, light, toEye, color, cover, depth, w, h);
+			drawTriangles(body, project, light, toEye, eyeAt, color, cover, depth, w, h);
 		}
 		const lift = depthSpan * 2e-3 + 1e-6;
 		const half = BASEHALF_WORLD_EDGE_WIDTH * SAMPLES / 2;
@@ -264,10 +281,10 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 		// What a run made by the picture's moment, as the world view draws it while the world runs (D214): its trails, and its
 		// displays' panels, each where a body before it does not hide it.
 		const view = { w, h, scale, centerX, centerY, right, up, toEye };
-		for (const trail of options.trails ?? []) {
+		for (const trail of eye ? [] : options.trails ?? []) {
 			drawTrail(trail, view, color, cover, depth);
 		}
-		for (const panel of options.panels ?? []) {
+		for (const panel of eye ? [] : options.panels ?? []) {
 			drawPanel(panel, project, color, cover, depth, w, h);
 		}
 		// A mark is drawn after everything and through it: nothing is in front of it.
@@ -343,20 +360,21 @@ export function drawBaseHalfWorldPicture(bodies: readonly IBaseHalfWorldPictureB
 			}
 		}
 	}
-	if (options.legend && samplesPerMillimetre !== undefined) {
+	if (options.legend && !eye && samplesPerMillimetre !== undefined) {
 		drawBaseHalfWorldLegend({ width, height, pixels }, samplesPerMillimetre / SAMPLES, right, up);
 	}
 	return { width, height, pixels, covered: covered / (width * height) };
 }
 
-function drawTriangles(body: IBaseHalfWorldPictureBody, project: (x: number, y: number, z: number) => Vec3, light: Vec3, toEye: Vec3,
+function drawTriangles(body: IBaseHalfWorldPictureBody, project: (x: number, y: number, z: number) => Vec3, light: Vec3, toEye: Vec3, eyeAt: Vec3 | undefined,
 	color: Float32Array, cover: Uint8Array, depth: Float32Array, w: number, h: number): void {
 	const { positions, normals, triangles } = body.mesh;
 	const base = body.color;
 	const shade = (index: number): number => {
 		let normal: Vec3 = [normals[index * 3], normals[index * 3 + 1], normals[index * 3 + 2]];
 		// A face seen from behind (an open or a cut body) is lit as its other side.
-		if (dot(normal, toEye) < 0) {
+		const toTheEye: Vec3 = eyeAt ? [eyeAt[0] - positions[index * 3], eyeAt[1] - positions[index * 3 + 1], eyeAt[2] - positions[index * 3 + 2]] : toEye;
+		if (dot(normal, toTheEye) < 0) {
 			normal = [-normal[0], -normal[1], -normal[2]];
 		}
 		return BASEHALF_WORLD_LIGHT.ambient + (1 - BASEHALF_WORLD_LIGHT.ambient) * Math.max(0, dot(normal, light));

@@ -338,9 +338,11 @@ the other half of the screen writes files; BaseHalf's own engines build,
 check, picture, and run them from a command; and a person sees the same on a
 card and in its view. A part is a solid, a board is a board with its copper,
 and a board with a microcontroller runs its firmware.
-The owning specifications are [worlds](specs/worlds.md) (D161, D172, D174,
-D176), [boards](specs/boards.md) (D162, D166, D176, D177), and
-[running a board](specs/board-running.md) (D163, D164, D165, D168, D170).
+The owning specifications are [worlds](specs/worlds.md),
+[boards](specs/boards.md), [running a board](specs/board-running.md),
+[running a world](specs/world-running.md), [world
+physics](specs/world-physics.md), and [the schematic](specs/schematic.md),
+each of which names its decisions.
 
 Done means:
 
@@ -392,13 +394,32 @@ that meets another object, and the leads of a through-hole part stand out
 under the board (D176). A pour may carry its net in place of traces: the
 router leaves the net out, and each of its pads reaches the plane by its
 hole, the plane's copper, or a via laid beside it before routing (D177).
-Not started, each with its own part of a specification first: the lines
-of a bus moved bit by bit and a part on the SPI bus, the traffic of a bus
-and text and voltages given in the board view, the currents of a run in
-the board view beyond its findings, what changes in time within a state
-and alternating signals, a second family of microcontrollers, logic
-as a bit file and as silicon, joints and motion over time in a world, and
-files of other tools brought in.
+
+Since then (2026-12-03, on the branch `vibe-engineering`, not on `main`):
+
+- Parts: holes and fasteners by their standards (D178), and gears (D198,
+  D199). A person looks inside a world and moves its joints without writing
+  its file (D181).
+- A world runs. Its boards run their firmware, their actuators move its
+  joints, and their sensors read it back (D182), in the command and in the
+  world view (D184, D189, D190). The bodies have mass, touch, slide, and are
+  carried (D193, D195 to D197, D201, D203, D205, D209). A person's hand acts
+  on a running world with a person's force (D210).
+- Boards: heat (D185), an ATmega2560 (D183) and an RP2040 (D208), sensor
+  chips on I2C and SPI and an SSD1306's pixels (D207), capacitors and
+  windings in the circuit (D204, D206), reports held to each part's own
+  figures (D191, D196, D211 to D213), and a schematic that shows the circuit
+  working (D194).
+- A picture of a run shows what the run made (D214). The world view has two
+  states, Arrange and Run, the ground, the axes, near and far, and one
+  handle that moves and turns one object or several (D215).
+
+Not started, each with its own part of a specification first: a ground that
+holds what stands on it, a hand in the view that pushes a running machine, a
+recorded run whose time is dragged back, and a part added by dragging its
+card into a world; the lines of a bus moved bit by bit; alternating signals;
+a chip with a radio; logic as a bit file and as silicon; and files of other
+tools brought in.
 
 ## Current Execution Order
 

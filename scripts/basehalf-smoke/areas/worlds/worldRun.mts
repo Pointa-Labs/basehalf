@@ -3,15 +3,17 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-// A world that runs in its view (docs/specs/world-running.md, "A run in the world view", D184): a conveyor whose
-// board runs firmware that the Arduino command line built is run; its start button, a control of the world, is pressed
-// in 3D; the belt's joint moves and carries the parcel to the end switch, which closes; the firmware brakes the motor
-// and lights its lamp, which a lamp of the world shows; and no file changes.
+// A world that runs in its view (docs/specs/world-running.md, "A run in the world view", D184, D215): a conveyor whose
+// board runs firmware that the Arduino command line built goes from Arrange to Run; its start button, a control of the
+// world, is pressed in 3D; the belt's joint moves and carries the parcel to the end switch, which closes; the firmware
+// brakes the motor and lights its lamp, which a lamp of the world shows; Arrange puts everything back; and no file
+// changes.
 
 import fs from 'fs';
 import path from 'path';
 import { workspacePath } from '../../context.mts';
 import { assertCardDetail } from '../../lib/cardDetail.mts';
+import { decodePng } from '../../lib/png.mts';
 import { quickOpen } from '../../lib/quickInput.mts';
 import { waitForReading } from '../../lib/steps.mts';
 
@@ -354,8 +356,13 @@ const readRun = page => view(page).evaluate(element => ({
 	state: element.getAttribute('data-world-state'),
 	run: element.getAttribute('data-world-run'),
 	time: element.getAttribute('data-world-run-time'),
-	control: element.querySelector('[data-testid="world-run"]')?.textContent ?? null,
-	runShown: !element.querySelector('[data-testid="world-run"]')?.classList.contains('hidden'),
+	// The state of the view, as it says it and as its switch shows it, or nothing where the world has no switch.
+	mode: element.getAttribute('data-world-mode'),
+	chosen: [...element.querySelectorAll('[data-testid="world-states"]:not(.hidden) [aria-checked="true"]')].map(word => word.textContent).join(' '),
+	control: element.querySelector('[data-testid="world-run"]:not(.hidden)')?.textContent ?? null,
+	fields: element.querySelectorAll('[data-testid="world-numbers"] input[data-place]').length,
+	typed: [...element.querySelectorAll('[data-testid="world-numbers"] input[data-place]')].filter(field => !field.readOnly).length,
+	handle: element.hasAttribute('data-world-handle'),
 	preview: element.getAttribute('data-world-preview'),
 	travel: Number(/(?:^| )travel=([0-9.]+)/.exec(element.getAttribute('data-world-preview') ?? '')?.[1] ?? 0),
 	lights: (element.getAttribute('data-world-lights') ?? '').split(' ').filter(Boolean),
@@ -385,9 +392,23 @@ async function controlPlace(page) {
 	});
 }
 
+/** Whether anything is drawn beside the world: at the left of its room, where the grid of the ground lies in Arrange and no body does. */
+async function isGroundDrawn(page) {
+	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))));
+	const box = await view(page).locator('.basehalf-world-view-stage').boundingBox();
+	const shot = decodePng(await page.screenshot({ clip: { x: Math.round(box.x) + 4, y: Math.round(box.y + box.height * 0.35), width: 24, height: Math.round(box.height * 0.3) } }));
+	for (let index = 0; index < shot.width * shot.height * shot.channels; index += shot.channels) {
+		if (Math.abs(shot.pixels[index] - shot.pixels[0]) + Math.abs(shot.pixels[index + 1] - shot.pixels[1]) + Math.abs(shot.pixels[index + 2] - shot.pixels[2]) > 6) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
- * Criterion 12 of running a world: the conveyor runs in its view, its start button pressed in 3D starts the belt, the
- * parcel closes the end switch, the firmware brakes the motor and lights its lamp, and every file keeps its bytes.
+ * Criterion 12 of running a world, and 63 and 64 (D215): the conveyor opens in Arrange with the ground and goes to Run,
+ * which runs it; its start button pressed in 3D starts the belt, the parcel closes the end switch, the firmware brakes
+ * the motor and lights its lamp; Arrange puts the parcel back; and every file keeps its bytes.
  */
 export async function assertWorldRunsAndItsControlIsPressed(page) {
 	fs.mkdirSync(path.join(workspacePath, FOLDER), { recursive: true });
@@ -398,12 +419,21 @@ export async function assertWorldRunsAndItsControlIsPressed(page) {
 	await quickOpen(page, WORLD_PATH);
 	await assertCardDetail(page, WORLD_PATH);
 	const opened = await waitForReading(() => readRun(page), read => read.state === 'built', 'the conveyor to be built', 120_000);
-	if (!opened.runShown || opened.control !== 'Run' || opened.run !== null) {
-		throw new Error(`A world whose board runs a firmware has Run, and nothing runs before it is pressed: ${JSON.stringify(opened)}`);
+	if (opened.mode !== 'arrange' || opened.chosen !== 'Arrange' || opened.control !== null || opened.run !== null || opened.fields === 0 || opened.typed !== opened.fields) {
+		throw new Error(`A world whose board runs a firmware opens in Arrange, where a hand changes it, and nothing runs before Run is chosen: ${JSON.stringify(opened)}`);
+	}
+	if (!(await isGroundDrawn(page))) {
+		throw new Error('In Arrange the grid of the ground is drawn beside the world');
 	}
 
-	await view(page).locator('[data-testid="world-run"]').click();
-	await waitForReading(() => readRun(page), read => read.run === 'running' && read.serial.includes('ready'), 'the conveyor to run and its board to say it is ready', 30_000);
+	await view(page).locator('[data-testid="world-state-run"]').click();
+	const running = await waitForReading(() => readRun(page), read => read.run === 'running' && read.serial.includes('ready'), 'the conveyor to run and its board to say it is ready', 30_000);
+	if (running.mode !== 'run' || running.chosen !== 'Run' || running.control !== 'Stop' || running.fields === 0 || running.typed !== 0) {
+		throw new Error(`In Run the world runs, Stop is at its controls, and no field of the panel takes text: ${JSON.stringify(running)}`);
+	}
+	if (await isGroundDrawn(page)) {
+		throw new Error('In Run the grid of the ground is not drawn');
+	}
 	// The press in 3D: the pointer going down on the start button's body presses the board's button, and selects nothing.
 	const place = await controlPlace(page);
 	if (!place) {
@@ -432,15 +462,18 @@ export async function assertWorldRunsAndItsControlIsPressed(page) {
 		throw new Error(`The board says ready, start, and end: ${JSON.stringify(after.serial)}`);
 	}
 
-	// Stop leaves the parcel where the run left it; Escape puts it back, and a second Escape closes Card Detail.
+	// Stop leaves the parcel where the run left it, in Run; Escape goes to Arrange, which puts it back, and a second Escape closes Card Detail.
 	await view(page).locator('[data-testid="world-run"]').click();
 	const stopped = await waitForReading(() => readRun(page), read => read.run === 'off' && read.lights.length === 0, 'Stop to end the run');
-	if (Math.abs(stopped.travel - after.travel) > 0.05) {
-		throw new Error(`Stop leaves the parcel where the run left it: ${JSON.stringify({ after, stopped })}`);
+	if (Math.abs(stopped.travel - after.travel) > 0.05 || stopped.mode !== 'run' || stopped.control !== 'Run' || stopped.handle) {
+		throw new Error(`Stop leaves the parcel where the run left it, and the view in Run: ${JSON.stringify({ after, stopped })}`);
 	}
 	await view(page).locator('.basehalf-world-view-stage').focus();
 	await page.keyboard.press('Escape');
-	await waitForReading(() => readRun(page), read => read.preview === null, 'Escape to put the world back as the file has it');
+	const arranged = await waitForReading(() => readRun(page), read => read.mode === 'arrange' && read.preview === null, 'Escape to go to Arrange, which puts the world back');
+	if (arranged.chosen !== 'Arrange' || arranged.control !== null || arranged.serial !== '' || arranged.numbers.length > 0 || arranged.typed !== arranged.fields || !(await isGroundDrawn(page))) {
+		throw new Error(`Arrange has the world as it was before the run, with the ground, and nothing of the run: ${JSON.stringify(arranged)}`);
+	}
 	await page.keyboard.press('Escape');
 	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
 	for (const { file, bytes } of files) {

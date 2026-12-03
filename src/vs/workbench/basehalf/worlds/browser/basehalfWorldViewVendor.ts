@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { FileAccess } from '../../../../base/common/network.js';
-import type { AlwaysStencilFunc, BufferAttribute, BufferGeometry, DataTexture, DoubleSide, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, InvertStencilOp, KeepStencilOp, LinearMipmapLinearFilter, Mesh, NearestFilter, NotEqualStencilFunc, OrthographicCamera, Plane, ReplaceStencilOp, Scene, ShaderMaterial, Vector3, WebGLRenderer } from 'three';
+import type { AlwaysStencilFunc, BufferAttribute, BufferGeometry, DataTexture, DoubleSide, DynamicDrawUsage, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, InvertStencilOp, KeepStencilOp, LinearMipmapLinearFilter, Mesh, NearestFilter, NotEqualStencilFunc, OrthographicCamera, PerspectiveCamera, Plane, ReplaceStencilOp, Scene, ShaderMaterial, Vector3, WebGLRenderer } from 'three';
 import type { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import type { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -36,6 +36,7 @@ export interface IBaseHalfWorldViewVendor {
 	readonly NearestFilter: typeof NearestFilter;
 	readonly NotEqualStencilFunc: typeof NotEqualStencilFunc;
 	readonly OrthographicCamera: typeof OrthographicCamera;
+	readonly PerspectiveCamera: typeof PerspectiveCamera;
 	readonly Plane: typeof Plane;
 	readonly ReplaceStencilOp: typeof ReplaceStencilOp;
 	readonly Scene: typeof Scene;

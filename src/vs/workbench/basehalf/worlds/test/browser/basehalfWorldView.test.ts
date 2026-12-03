@@ -12,7 +12,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BASEHALF_HOVER_ATTRIBUTE } from '../../../ui/common/basehalfHover.js';
 import { baseHalfWorldOpeningDirection, fitBaseHalfWorldLook } from '../../common/basehalfWorldLook.js';
-import { createWorldView, deviceText, lidText, WORLD_RESOURCE, worldText } from './basehalfWorldViewHarness.js';
+import { createWorldView, deviceText, inView, lidText, WORLD_RESOURCE, worldText } from './basehalfWorldViewHarness.js';
 
 suite('BaseHalf: the world view of Card Detail', () => {
 	const store = ensureNoDisposablesAreLeakedInTestSuite();
@@ -42,11 +42,13 @@ suite('BaseHalf: the world view of Card Detail', () => {
 	test('a press and release on a face selects it for agents, and Escape clears it before it closes Card Detail', async () => {
 		const { view, root, scene, told, state, press, key, interactions } = await createView(worldText('body', [50, 35, 30]));
 		await view.open(state);
-		// The middle of the opening view lies on the top of the box.
+		// The middle of the opening view lies on the top of the box: the point told is the one of the top under the press.
 		press(400, 300);
 		const selected = told.at(-1) as { path: string; world: { object: string; step: string; face: string; point: readonly number[] } };
 		assert.deepStrictEqual({ path: selected.path, object: selected.world.object, step: selected.world.step, face: selected.world.face }, { path: 'enclosure.world.json', object: 'shell', step: 'body', face: 'body.+z' });
-		selected.world.point.forEach((value, index) => assert.ok(Math.abs(value - [15, -15, 30][index]) < 1e-3, `point ${selected.world.point}`));
+		const [x, y, z] = selected.world.point;
+		const there = inView(scene.look!, [x, y, z]);
+		assert.ok(Math.abs(z - 30) < 1e-3 && Math.hypot(there.x - 400, there.y - 300) < 0.02, `point ${selected.world.point} is shown at ${there.x}, ${there.y}`);
 		assert.deepStrictEqual([scene.mark?.body, scene.mark?.faces, scene.mark!.lines.length / 6], [0, [5], 4]);
 		assert.strictEqual(root.querySelector('[data-testid="world-selected"]')!.textContent, 'shellbody.+z');
 		assert.strictEqual(interactions(), 1);

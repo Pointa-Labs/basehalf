@@ -9,10 +9,11 @@ import { getErrorMessage } from '../../../../base/common/errors.js';
 import { basename } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { baseHalfWorldDraggedNumber, baseHalfWorldNumberText, checkBaseHalfWorldTyped, removeBaseHalfWorldObject, setBaseHalfWorldValue } from '../../../../platform/basehalfWorlds/common/basehalfWorldEdits.js';
+import { baseHalfWorldNumberText, checkBaseHalfWorldTyped, removeBaseHalfWorldObject } from '../../../../platform/basehalfWorlds/common/basehalfWorldEdits.js';
 import { readBaseHalfWorld } from '../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { IBaseHalfWorldSharedFiles } from '../../../../platform/basehalfWorlds/common/basehalfWorldShared.js';
-import { BaseHalfWorldAxis } from '../common/basehalfWorldMove.js';
+import { BaseHalfWorldMatrix } from '../common/basehalfWorldJoints.js';
+import { moveBaseHalfWorldObject } from '../common/basehalfWorldPlaces.js';
 import { BaseHalfWorldFileReads, baseHalfWorldFileText, baseHalfWorldPathFrom } from '../common/basehalfWorldUsedFiles.js';
 import type { BaseHalfWorldView } from './basehalfWorldView.js';
 import { BaseHalfWorldNumberWritten } from './basehalfWorldViewNumbers.js';
@@ -87,25 +88,47 @@ export class BaseHalfWorldViewWriting {
 	}
 
 	/**
-	 * Writes where an object of the world stands after a drag moved it along
-	 * an axis: the number of its `at` there, as a number. Answers why it was
-	 * not written, or nothing.
+	 * Writes where objects of the world stand after the handle moved or turned
+	 * them in it, as one step: the numbers of each one's `at` and `rotate` that
+	 * change. Answers why nothing was written, or nothing.
 	 */
-	moved(resource: URI, object: string, axis: BaseHalfWorldAxis, distance: number): Promise<string | undefined> {
-		return this.change(resource, localize('basehalf.world.moveStep', "Move {0}", object), (text, shared) => {
-			const found = readBaseHalfWorld(text, { shared }).world?.objects.find(candidate => candidate.name === object);
-			const next = found ? setBaseHalfWorldValue(text, `${found.path}.at[${axis}]`, baseHalfWorldDraggedNumber(found.at[axis] + distance)) : undefined;
-			return next !== undefined ? { next } : { problem: localize('basehalf.world.objectGone', "'{0}' has no object {1} any more.", basename(resource), object) };
+	placed(resource: URI, objects: readonly string[], change: BaseHalfWorldMatrix, turned: boolean): Promise<string | undefined> {
+		const label = objects.length > 1
+			? turned ? localize('basehalf.world.turnObjectsStep', "Turn {0} objects", objects.length) : localize('basehalf.world.moveObjectsStep', "Move {0} objects", objects.length)
+			: turned ? localize('basehalf.world.turnStep', "Turn {0}", objects[0]) : localize('basehalf.world.moveStep', "Move {0}", objects[0]);
+		return this.change(resource, label, (text, shared) => {
+			const world = readBaseHalfWorld(text, { shared }).world;
+			let next = text;
+			for (const name of objects) {
+				// The places of the other objects in the file stay as they are: only numbers change.
+				const found = world?.objects.find(candidate => candidate.name === name);
+				const changed = found && moveBaseHalfWorldObject(next, found, change);
+				if (changed === undefined) {
+					return { problem: this.gone(resource, name) };
+				}
+				next = changed;
+			}
+			return { next };
 		});
 	}
 
-	/** Takes an object out of the world's file. Answers why it was not, or nothing. */
-	removed(resource: URI, object: string): Promise<string | undefined> {
-		return this.change(resource, localize('basehalf.world.removeStep', "Remove {0}", object), (text, shared) => {
-			const found = readBaseHalfWorld(text, { shared }).world?.objects.find(candidate => candidate.name === object);
-			const next = found ? removeBaseHalfWorldObject(text, found.path) : undefined;
-			return next !== undefined ? { next } : { problem: localize('basehalf.world.objectGone', "'{0}' has no object {1} any more.", basename(resource), object) };
+	/** Takes objects out of the world's file, as one step. Answers why nothing was, or nothing. */
+	removed(resource: URI, objects: readonly string[]): Promise<string | undefined> {
+		const label = objects.length > 1 ? localize('basehalf.world.removeObjectsStep', "Remove {0} objects", objects.length) : localize('basehalf.world.removeStep', "Remove {0}", objects[0]);
+		return this.change(resource, label, (text, shared) => {
+			const all = readBaseHalfWorld(text, { shared }).world?.objects ?? [];
+			const missing = objects.find(name => !all.some(candidate => candidate.name === name));
+			let next: string | undefined = missing === undefined ? text : undefined;
+			// From the last in the file to the first, so that those before one stay where they are.
+			for (const found of all.filter(candidate => objects.includes(candidate.name)).reverse()) {
+				next = next !== undefined ? removeBaseHalfWorldObject(next, found.path) : undefined;
+			}
+			return next !== undefined ? { next } : { problem: this.gone(resource, missing ?? objects[0]) };
 		});
+	}
+
+	private gone(resource: URI, object: string): string {
+		return localize('basehalf.world.objectGone', "'{0}' has no object {1} any more.", basename(resource), object);
 	}
 
 	/** Changes a file as one step of undo. Answers why it was not changed, in words, or nothing when it was or needed no change. */

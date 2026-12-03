@@ -13,7 +13,7 @@ import { installAgentSkill, readSelectionRecord, SELECTION_RECORD_HEADER, select
 import { assertCardDetail } from '../../lib/cardDetail.mts';
 import { decodePng } from '../../lib/png.mts';
 import { quickOpen } from '../../lib/quickInput.mts';
-import { waitUntil } from '../../lib/steps.mts';
+import { waitForReading, waitUntil } from '../../lib/steps.mts';
 
 export const WORLD_PATH = 'enclosure.world.json';
 
@@ -94,10 +94,13 @@ export async function assertWorldOpensInItsView(page) {
 	if (opened.builds !== 1 || opened.problems.length > 0 || opened.zoom !== '100%' || opened.selected.length > 0) {
 		throw new Error(`The world view must open on the built world, fitted, with nothing selected: ${JSON.stringify(opened)}`);
 	}
-	// From the front, the right, and above: the direction of the card's picture.
-	const [turn, tilt] = opened.look.split(' ').map(Number);
-	if (Math.abs(turn + Math.PI / 4) > 1e-3 || Math.abs(tilt - Math.asin(1 / Math.sqrt(3))) > 1e-3) {
+	// From the front, the right, and above, with near and far: the look of the card's picture. A world that cannot run has no states.
+	const [turn, tilt, , , , , focal] = opened.look.split(' ').map(Number);
+	if (Math.abs(turn + Math.PI / 4) > 1e-3 || Math.abs(tilt - Math.asin(1 / Math.sqrt(3))) > 1e-3 || !(focal > 0 && focal < Infinity)) {
 		throw new Error(`The world view must open on the look of the card's picture: ${opened.look}`);
+	}
+	if (await view(page).locator('[data-testid="world-states"]').isVisible()) {
+		throw new Error('The view of a world that cannot run has no switch of its states');
 	}
 	const share = await drawnShareOfTheMiddle(page);
 	if (share < 0.6) {
@@ -171,6 +174,25 @@ export async function assertWorldViewFollowsItsFile(page) {
 	await waitUntil(() => /\nface: "hollow\.inside\.body\.-z"\npoint: \[-?[\d.]+, -?[\d.]+, 2\.5\]\n$/.test(readSelectionRecord() ?? ''), 'a click on the floor of the rebuilt world to be recorded', 10_000).catch(error => {
 		throw new Error(`A click in the rebuilt world records the new floor: the record is ${JSON.stringify(readSelectionRecord())}`, { cause: error });
 	});
+
+	// Criterion 65: the end of the z axis at the corner looks straight down, in a parallel look; a second press looks from
+	// below; a turn goes back to near and far; and Fit has the whole world, whose direction it keeps.
+	const numbersOf = read => read.look.split(' ').map(Number);
+	const end = view(page).locator('[data-testid="world-axes"] [data-axis="+z"]');
+	await end.click();
+	await waitForReading(() => readView(page), read => numbersOf(read)[6] === Infinity && Math.abs(numbersOf(read)[1] - Math.PI / 2) < 1e-3, 'an end of the axes to look straight along its axis');
+	await end.click();
+	await waitForReading(() => readView(page), read => numbersOf(read)[6] === Infinity && Math.abs(numbersOf(read)[1] + Math.PI / 2) < 1e-3, 'a second press to look from the other side');
+	await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.25);
+	await page.mouse.down();
+	await page.mouse.move(box.x + box.width * 0.25 + 30, box.y + box.height * 0.25 + 60, { steps: 4 });
+	await page.mouse.up();
+	await waitForReading(() => readView(page), read => numbersOf(read)[6] < Infinity && numbersOf(read)[1] > -1.4, 'a turn to go back to near and far');
+	await view(page).locator('[data-testid="world-fit"]').click();
+	await waitForReading(() => readView(page), read => read.zoom === '100%', 'Fit to show the whole world');
+	if (!(await page.evaluate(() => document.activeElement?.classList.contains('basehalf-world-view-stage')))) {
+		throw new Error('A press on the axes and on Fit must leave the keyboard with the world');
+	}
 
 	// Escape clears the selection first, and closes Card Detail when nothing is selected.
 	await page.keyboard.press('Escape');

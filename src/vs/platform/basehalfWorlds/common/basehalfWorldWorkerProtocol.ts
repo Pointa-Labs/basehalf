@@ -37,6 +37,8 @@ export interface IBaseHalfWorldPictureRequest {
 	readonly width: number;
 	readonly height: number;
 	readonly view: BaseHalfWorldView;
+	/** Whether what is nearer is drawn larger, as on the card (D215). */
+	readonly nearAndFar?: boolean;
 	/** The colour of a body whose object gives none. */
 	readonly bodyColor: BaseHalfWorldColor;
 	readonly edgeColor: BaseHalfWorldColor;

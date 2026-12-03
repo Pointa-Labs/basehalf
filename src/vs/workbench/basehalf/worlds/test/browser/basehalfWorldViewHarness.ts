@@ -10,6 +10,8 @@ import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { DisposableStore, IDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
+import { TestAccessibilityService } from '../../../../../platform/accessibility/test/common/testAccessibilityService.js';
 import { baseHalfWorldUsedPath } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFiles.js';
 import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoxStep } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { IBaseHalfWorldMesh } from '../../../../../platform/basehalfWorlds/common/basehalfWorldPicture.js';
@@ -34,32 +36,41 @@ import { TestColorTheme, TestThemeService } from '../../../../../platform/theme/
 import { BaseHalfAgentSelectionDetail } from '../../../agentArea/common/basehalfAgentSelection.js';
 import { IBaseHalfCardDetailFileChange, IBaseHalfCardDetailHost } from '../../../cardDetail/browser/basehalfCardDetailSurface.js';
 import { IBaseHalfCardDetailState } from '../../../navigation/common/basehalfCanvasNavigation.js';
-import { BASEHALF_WORLD_AXIS_RIM, BASEHALF_WORLD_AXIS_X, BASEHALF_WORLD_AXIS_Y, BASEHALF_WORLD_AXIS_Z, BASEHALF_WORLD_SELECTED_EDGE, BASEHALF_WORLD_SELECTED_FACE } from '../../../ui/common/basehalfColors.js';
+import { BASEHALF_WORLD_AXIS_RIM, BASEHALF_WORLD_AXIS_X, BASEHALF_WORLD_AXIS_Y, BASEHALF_WORLD_AXIS_Z, BASEHALF_WORLD_GRID, BASEHALF_WORLD_SELECTED_EDGE, BASEHALF_WORLD_SELECTED_FACE } from '../../../ui/common/basehalfColors.js';
 import { IBaseHalfWorldBuilt, IBaseHalfWorldCheckInput, IBaseHalfWorldEngineService, IBaseHalfWorldWanted } from '../../browser/basehalfWorldEngineService.js';
 import { IBaseHalfWorldRunFiles } from '../../common/basehalfWorldRunData.js';
 import { IBaseHalfWorldRun, IBaseHalfWorldRunEvents, IBaseHalfWorldRunService } from '../../common/basehalfWorldRunService.js';
 import { BaseHalfWorldView } from '../../browser/basehalfWorldView.js';
-import { IBaseHalfWorldSceneArrows, IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneDisplay, IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight, IBaseHalfWorldSceneMark, IBaseHalfWorldSceneSection, IBaseHalfWorldSceneTrail, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
-import { BaseHalfWorldMatrix } from '../../common/basehalfWorldJoints.js';
+import { IBaseHalfWorldSceneBody, IBaseHalfWorldSceneColors, IBaseHalfWorldSceneDisplay, IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight, IBaseHalfWorldSceneMark, IBaseHalfWorldSceneSection, IBaseHalfWorldSceneTrail, IBaseHalfWorldViewScene } from '../../browser/basehalfWorldViewScene.js';
+import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix } from '../../common/basehalfWorldJoints.js';
 import { BaseHalfWorldBodyLook } from '../../common/basehalfWorldLooking.js';
-import { IBaseHalfWorldLook, IBaseHalfWorldViewSize } from '../../common/basehalfWorldLook.js';
+import { BASEHALF_WORLD_ARROW, BASEHALF_WORLD_RING, BASEHALF_WORLD_SQUARE, IBaseHalfWorldHandlePart } from '../../common/basehalfWorldHandle.js';
+import { baseHalfWorldLookAxes, baseHalfWorldPointInView, baseHalfWorldToEyeFrom, IBaseHalfWorldDepths, IBaseHalfWorldLook, IBaseHalfWorldPointInView, IBaseHalfWorldViewPoint, IBaseHalfWorldViewSize } from '../../common/basehalfWorldLook.js';
 
 /** What draws the world, without a graphics context: it keeps what it was told. */
 export class TestScene implements IBaseHalfWorldViewScene {
 	readonly element = mainWindow.document.createElement('canvas');
 	bodies: readonly (IBaseHalfWorldSceneBody | undefined)[] = [];
-	mark: IBaseHalfWorldSceneMark | undefined;
+	marks: readonly IBaseHalfWorldSceneMark[] = [];
+	/** What is drawn as selected, while that is one body. */
+	get mark(): IBaseHalfWorldSceneMark | undefined { return this.marks.length === 1 ? this.marks[0] : undefined; }
+	/** Whether the grid on the ground and the axes are drawn (D215). */
+	ground: boolean | undefined;
 	colors: IBaseHalfWorldSceneColors | undefined;
 	size: IBaseHalfWorldViewSize | undefined;
 	looks: IBaseHalfWorldLook[] = [];
+	depths: IBaseHalfWorldDepths | undefined;
 	bodiesSet = 0;
 	disposed = false;
 	sharedSpaces: readonly IBaseHalfWorldMesh[] = [];
-	/** Where a hand has moved each body, by the body's place. */
-	offsets = new Map<number, BaseHalfWorldVec3>();
-	arrows: IBaseHalfWorldSceneArrows | undefined;
-	/** How a pose of the joints moves each body, by its place. */
+	/** How a pose of the joints, or a hand, moves each body, by its place. */
 	moves: readonly (BaseHalfWorldMatrix | undefined)[] = [];
+	/** Where a point of a body is drawn. */
+	at(body: number, point: BaseHalfWorldVec3): BaseHalfWorldVec3 {
+		const move = this.moves[body];
+		const drawn = move ? applyBaseHalfWorldMatrix(move, point) : point;
+		return [0, 1, 2].map(axis => Math.round(drawn[axis] * 1e6) / 1e6 || 0) as [number, number, number];
+	}
 	/** How each body is drawn, by its place. */
 	bodyLooks: readonly BaseHalfWorldBodyLook[] = [];
 	section: IBaseHalfWorldSceneSection | undefined;
@@ -103,24 +114,17 @@ export class TestScene implements IBaseHalfWorldViewScene {
 		}
 		return polylines;
 	}
-	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void { this.bodies = bodies; this.bodiesSet++; this.offsets.clear(); this.moves = []; this.bodyLooks = []; }
+	setBodies(bodies: readonly (IBaseHalfWorldSceneBody | undefined)[]): void { this.bodies = bodies; this.bodiesSet++; this.moves = []; this.bodyLooks = []; }
 	setBodyMoves(moves: readonly (BaseHalfWorldMatrix | undefined)[]): void { this.moves = moves; }
 	setBodyLooks(looks: readonly BaseHalfWorldBodyLook[]): void { this.bodyLooks = looks; }
 	setSection(section: IBaseHalfWorldSceneSection | undefined): void { this.section = section; }
 	setGapLine(line: { readonly from: BaseHalfWorldVec3; readonly to: BaseHalfWorldVec3 } | undefined): void { this.gapLine = line; }
-	setMark(mark: IBaseHalfWorldSceneMark | undefined): void { this.mark = mark; }
+	setMarks(marks: readonly IBaseHalfWorldSceneMark[]): void { this.marks = marks; }
+	setGround(shown: boolean): void { this.ground = shown; }
 	setSharedSpaces(spaces: readonly IBaseHalfWorldMesh[]): void { this.sharedSpaces = spaces; }
-	setBodyOffset(body: number, offset: BaseHalfWorldVec3 | undefined): void {
-		if (offset) {
-			this.offsets.set(body, offset);
-		} else {
-			this.offsets.delete(body);
-		}
-	}
-	setArrows(arrows: IBaseHalfWorldSceneArrows | undefined): void { this.arrows = arrows; }
 	setColors(colors: IBaseHalfWorldSceneColors): void { this.colors = colors; }
 	setSize(size: IBaseHalfWorldViewSize): void { this.size = size; }
-	draw(look: IBaseHalfWorldLook): void { this.looks.push(look); }
+	draw(look: IBaseHalfWorldLook, depths: IBaseHalfWorldDepths): void { this.looks.push(look); this.depths = depths; }
 	dispose(): void { this.disposed = true; this.element.remove(); }
 	get look(): IBaseHalfWorldLook | undefined { return this.looks.at(-1); }
 }
@@ -286,6 +290,49 @@ export const worldText = (step: string, to: readonly number[], more = ''): strin
 export const WORLD_RESOURCE = URI.from({ scheme: Schemas.inMemory, path: '/device/enclosure.world.json' });
 export const LID_RESOURCE = URI.from({ scheme: Schemas.inMemory, path: '/device/parts/lid.world.json' });
 
+/** The size of the view the world is drawn in. */
+export const VIEW_SIZE: IBaseHalfWorldViewSize = { width: 800, height: 600 };
+
+/** Where a point of the world is in the view of a look. */
+export function inView(look: IBaseHalfWorldLook, point: BaseHalfWorldVec3): IBaseHalfWorldPointInView {
+	const place = baseHalfWorldPointInView(look, VIEW_SIZE, point);
+	assert.ok(place, `${point} is not before the eye`);
+	return place;
+}
+
+/** The axes of a square or a ring of the handle, in the order in which a turn goes. */
+const PLANE = [[1, 2], [2, 0], [0, 1]] as const;
+
+/**
+ * Where a person takes a part of the handle whose middle is at a point of the
+ * world: the middle of an arrow's line, the middle of a square, and the
+ * middle of the half of a ring that is nearer to the eye, whose angle is then
+ * counted on by `degrees`.
+ */
+export function onHandle(look: IBaseHalfWorldLook, origin: BaseHalfWorldVec3, part: IBaseHalfWorldHandlePart, degrees = 0): IBaseHalfWorldViewPoint {
+	const middle = inView(look, origin);
+	const { right, up, toEye } = baseHalfWorldLookAxes(look);
+	// The handle is as large at every zoom, along the axes of the world as they are seen where it stands.
+	const aslant = (pixels: number) => look.focal === Infinity ? 0 : pixels / look.focal;
+	const across = (axis: number, pixels: number) => ({
+		x: (right[axis] + aslant(middle.x - VIEW_SIZE.width / 2) * toEye[axis]) * pixels,
+		y: -(up[axis] + aslant(VIEW_SIZE.height / 2 - middle.y) * toEye[axis]) * pixels
+	});
+	const of = (first: number, a: number, second: number, b: number): IBaseHalfWorldViewPoint => ({ x: middle.x + across(first, a).x + across(second, b).x, y: middle.y + across(first, a).y + across(second, b).y });
+	if (part.kind === 'arrow') {
+		return of(part.axis, (BASEHALF_WORLD_ARROW.from + BASEHALF_WORLD_ARROW.to) / 2, part.axis, 0);
+	}
+	const [first, second] = PLANE[part.axis];
+	const eye = baseHalfWorldToEyeFrom(look, origin);
+	if (part.kind === 'square') {
+		// On the side of the middle that is nearer to the eye.
+		const half = (BASEHALF_WORLD_SQUARE.from + BASEHALF_WORLD_SQUARE.to) / 2;
+		return of(first, eye[first] < 0 ? -half : half, second, eye[second] < 0 ? -half : half);
+	}
+	const angle = Math.atan2(eye[second], eye[first]) + degrees * Math.PI / 180;
+	return of(first, BASEHALF_WORLD_RING * Math.cos(angle), second, BASEHALF_WORLD_RING * Math.sin(angle));
+}
+
 /** A step that the view made through Card Detail: what it changed, and what the file held before. */
 export interface ITestStep {
 	readonly label: string;
@@ -302,7 +349,7 @@ export interface ITestStep {
  * (`beside`, 1088 pixels with the panel), or in one that is not, where the
  * panel lies over it (`over`, D181).
  */
-export async function createWorldView(store: Pick<DisposableStore, 'add'>, text: string, lidFile?: string, sameTime = false, panel: 'beside' | 'over' = 'beside') {
+export async function createWorldView(store: Pick<DisposableStore, 'add'>, text: string, lidFile?: string, sameTime = false, panel: 'beside' | 'over' = 'beside', motionReduced = true) {
 	const fileService = store.add(sameTime ? new SameTimeFileService(new NullLogService()) : new TickingFileService(new NullLogService()));
 	store.add(fileService.registerProvider(Schemas.inMemory, store.add(new InMemoryFileSystemProvider())));
 	await fileService.writeFile(WORLD_RESOURCE, VSBuffer.fromString(text));
@@ -365,8 +412,11 @@ export async function createWorldView(store: Pick<DisposableStore, 'add'>, text:
 	// The theme's values stand in for the registered colours of what BaseHalf draws on a world.
 	instantiationService.stub(IThemeService, new TestThemeService(new TestColorTheme({
 		[BASEHALF_WORLD_SELECTED_FACE]: '#3388ff80', [BASEHALF_WORLD_SELECTED_EDGE]: '#1f6fe0', [errorForeground]: '#f85149',
-		[BASEHALF_WORLD_AXIS_X]: '#e5484d', [BASEHALF_WORLD_AXIS_Y]: '#2fa84f', [BASEHALF_WORLD_AXIS_Z]: '#2f7de1', [BASEHALF_WORLD_AXIS_RIM]: '#ffffff'
+		[BASEHALF_WORLD_AXIS_X]: '#e5484d', [BASEHALF_WORLD_AXIS_Y]: '#2fa84f', [BASEHALF_WORLD_AXIS_Z]: '#2f7de1', [BASEHALF_WORLD_AXIS_RIM]: '#ffffff', [BASEHALF_WORLD_GRID]: '#808080'
 	})));
+	instantiationService.stub(IAccessibilityService, new class extends TestAccessibilityService {
+		override isMotionReduced(): boolean { return motionReduced; }
+	}());
 	instantiationService.stub(IConfigurationService, new TestConfigurationService());
 	instantiationService.stub(IContextKeyService, store.add(new MockContextKeyService()));
 	instantiationService.stub(IKeybindingService, new MockKeybindingService());
@@ -397,14 +447,40 @@ export async function createWorldView(store: Pick<DisposableStore, 'add'>, text:
 		const box = stage.getBoundingClientRect();
 		stage.dispatchEvent(new PointerEvent(type, { clientX: box.left + x, clientY: box.top + y, button: 0, pointerId: 77, bubbles: true, cancelable: true, ...more }));
 	};
-	const press = (x: number, y: number): void => {
-		pointer('pointerdown', x, y);
-		pointer('pointerup', x, y);
+	const press = (x: number, y: number, more: PointerEventInit = {}): void => {
+		pointer('pointerdown', x, y, more);
+		pointer('pointerup', x, y, more);
+	};
+	/** A drag of the main button, with a move half the way. */
+	const drag = (from: IBaseHalfWorldViewPoint, to: IBaseHalfWorldViewPoint, more: PointerEventInit = {}): void => {
+		pointer('pointerdown', from.x, from.y, more);
+		pointer('pointermove', (from.x + to.x) / 2, (from.y + to.y) / 2, more);
+		pointer('pointermove', to.x, to.y, more);
+		pointer('pointerup', to.x, to.y, more);
+	};
+	/** A double click: two clicks and then what the window adds. */
+	const doubleClick = (x: number, y: number): void => {
+		press(x, y);
+		press(x, y);
+		const box = stage.getBoundingClientRect();
+		stage.dispatchEvent(new MouseEvent('dblclick', { clientX: box.left + x, clientY: box.top + y, button: 0, bubbles: true, cancelable: true }));
 	};
 	const key = (name: string, more: KeyboardEventInit = {}, target: HTMLElement = stage): KeyboardEvent => {
 		const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...more });
 		target.dispatchEvent(event);
 		return event;
 	};
-	return { view, root, stage, scene, engine, runs, told, state, write, writeLid, deleteLid, until, press, pointer, key, interactions: () => interactions, fileService, steps, refusal, actions, read, container, dialog };
+	/** The text beside the part of the handle that is dragged. */
+	const change = (): string | undefined => {
+		const label = root.querySelector<HTMLElement>('[data-testid="world-handle-label"]')!;
+		return label.classList.contains('hidden') ? undefined : label.textContent ?? undefined;
+	};
+	/** The parts of the handle that are drawn, such as `arrow z`. */
+	const drawn = (): string[] => [...root.querySelectorAll('.basehalf-world-view-handle:not(.hidden) > g:not(.hidden)')].map(part => [...part.classList].filter(name => name !== 'pointed').join(' ')).sort();
+	/** Where the middle of the handle is in the view, or nothing without one. */
+	const handleAt = (): IBaseHalfWorldViewPoint | undefined => {
+		const said = root.getAttribute('data-world-handle')?.split(' ').map(Number);
+		return said && { x: said[0], y: said[1] };
+	};
+	return { view, root, stage, scene, engine, runs, told, state, write, writeLid, deleteLid, until, press, pointer, drag, doubleClick, key, change, drawn, handleAt, interactions: () => interactions, fileService, steps, refusal, actions, read, container, dialog };
 }

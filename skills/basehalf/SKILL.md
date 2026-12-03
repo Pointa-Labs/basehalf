@@ -2,7 +2,7 @@
 name: basehalf
 description: "A folder that contains a hidden `.bh/` directory is a BaseHalf workspace. Before you read, write, move, or rename notes and files, check whether your working folder has `.bh/` (list hidden entries to see it), and use this skill if it does. Also use it when a Markdown note has an `upstream` list in its frontmatter, when asked what a file is for, what it builds on (upstream), or what uses it (downstream), and to make or change a 3D part, a circuit board, or a machine whose firmware moves its parts, which are files whose names end in `.world.json` and `.board.json`. In such a workspace, also use it when a request does not say which file or text it is about, such as \"this\", \"here\", or \"improve it\": BaseHalf can record what the user selected."
 metadata:
-  version: "24"
+  version: "25"
 ---
 
 # BaseHalf workspace

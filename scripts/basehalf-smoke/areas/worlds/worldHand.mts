@@ -5,8 +5,8 @@
 
 // Changing a world by hand (docs/specs/worlds.md, "Changing a world by hand" and "Where objects share space"):
 // a number typed into the panel is one value of the file and one step of undo, an arrow key changes a number of
-// the step that made the clicked face, a drag of an arrow writes where an object stands, Delete takes an object
-// out of the file, and the space two objects share is drawn in the colour of a problem.
+// the step that made the clicked face, a drag of the handle writes where an object stands, of one or of several at
+// once, Delete takes objects out of the file, and the space two objects share is drawn in the colour of a problem.
 
 import fs from 'fs';
 import path from 'path';
@@ -128,7 +128,10 @@ const readView = page => view(page).evaluate(element => ({
 	builds: Number(element.getAttribute('data-world-builds') ?? 0),
 	look: element.getAttribute('data-world-look'),
 	shared: element.getAttribute('data-world-shared'),
-	moved: element.getAttribute('data-world-move'),
+	// What a drag of the handle did so far, as it is said beside it, and the parts of the handle that are drawn.
+	moved: element.getAttribute('data-world-handle-change'),
+	handle: [...element.querySelectorAll('.basehalf-world-view-handle:not(.hidden) g:not(.hidden)')].map(part => part.getAttribute('class').replace(' pointed', '')).sort().join(', '),
+	objects: [...element.querySelectorAll('.basehalf-world-view-object-row')].map(row => row.getAttribute('data-object')).join(' '),
 	problems: [...element.querySelectorAll('.basehalf-world-view-problem')].map(line => line.textContent),
 	selected: [...element.querySelectorAll('.basehalf-world-view-selected:not(.hidden) > span')].map(part => part.textContent),
 	// The panel as lines: each section's heading, and each row with what its fields hold.
@@ -162,14 +165,37 @@ async function waitForBuildAfter(page, builds, started, what) {
 /** The world is drawn at the next frame, and what the view says of its look is of what it drew. */
 const drawn = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))));
 
-/** Where a point of the world is in the stage, in its pixels, as the view's own look places it. */
+/**
+ * Where a point of the world is in the stage, in its pixels, as the view's own look places it, and how many pixels a
+ * millimetre there is: what is nearer to the eye is larger (D215).
+ */
 function inStage(look, size, point) {
-	const [turn, tilt, scale, cx, cy, cz] = look.split(' ').map(Number);
+	const [turn, tilt, scale, cx, cy, cz, focal] = look.split(' ').map(Number);
 	const right = [-Math.sin(turn), Math.cos(turn), 0];
 	const up = [-Math.sin(tilt) * Math.cos(turn), -Math.sin(tilt) * Math.sin(turn), Math.cos(tilt)];
+	const toEye = [Math.cos(tilt) * Math.cos(turn), Math.cos(tilt) * Math.sin(turn), Math.sin(tilt)];
 	const from = [point[0] - cx, point[1] - cy, point[2] - cz];
 	const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-	return { x: size.width / 2 + dot(from, right) * scale, y: size.height / 2 - dot(from, up) * scale };
+	const here = scale / (1 - dot(from, toEye) * scale / focal);
+	return { x: size.width / 2 + dot(from, right) * here, y: size.height / 2 - dot(from, up) * here, scale: here };
+}
+
+/**
+ * A place of the handle whose middle is at a point of the world, in the stage: so many of its pixels along each axis
+ * of the world from its middle. The handle is as large at every zoom, and its axes lie as the eye sees those of the
+ * world where it stands.
+ */
+function onHandle(look, size, origin, pixels) {
+	const middle = inStage(look, size, origin);
+	const place = { x: middle.x, y: middle.y };
+	// A step so short that a millimetre is as many pixels at both its ends, in the six figures that the look is said with.
+	const step = 0.01;
+	for (const axis of [0, 1, 2]) {
+		const along = sign => inStage(look, size, origin.map((each, at) => at === axis ? each + sign * step : each));
+		place.x += (along(1).x - along(-1).x) / (2 * step) / middle.scale * pixels[axis];
+		place.y += (along(1).y - along(-1).y) / (2 * step) / middle.scale * pixels[axis];
+	}
+	return place;
 }
 
 /** The direction to the eye, level: a point of an upright cylinder that the eye sees lies this way from its axis. */
@@ -461,7 +487,7 @@ export async function assertWorldDrawsWhereObjectsShareSpace(page) {
 	// What lies over the world is no part of it: the strip, the panel, the controls, and the pointer's place.
 	const over = await view(page).evaluate(element => {
 		const origin = element.querySelector('.basehalf-world-view-stage').getBoundingClientRect();
-		return [...element.querySelectorAll('.basehalf-world-view-problems, [data-testid="world-numbers"], .basehalf-world-view-chrome, .basehalf-world-view-selected')].map(part => {
+		return [...element.querySelectorAll('.basehalf-world-view-problems, [data-testid="world-numbers"], .basehalf-world-view-chrome, .basehalf-world-view-selected, [data-testid="world-axes"]')].map(part => {
 			const rect = part.getBoundingClientRect();
 			return { left: rect.left - origin.left - 2, top: rect.top - origin.top - 2, right: rect.right - origin.left + 2, bottom: rect.bottom - origin.top + 2 };
 		});
@@ -505,6 +531,9 @@ export async function assertWorldDrawsWhereObjectsShareSpace(page) {
 	const covered = (x, y) => over.some(rect => x / ratio >= rect.left && x / ratio <= rect.right && y / ratio >= rect.top && y / ratio <= rect.bottom);
 	// A point may be this far from the shared space and still show it: half a line's width, and the smoothing of its rim.
 	const reach = 4 * ratio;
+	// The x axis on the ground has a red of its own, which is near to the colour of a problem: it lies along its line, in both pictures.
+	const axisFrom = corner(-100, 0, 0), axisTo = corner(0, 0, 0);
+	const fromXAxis = at => Math.abs((axisTo.x - axisFrom.x) * (at.y - axisFrom.y) - (axisTo.y - axisFrom.y) * (at.x - axisFrom.x)) / Math.hypot(axisTo.x - axisFrom.x, axisTo.y - axisFrom.y);
 	let inProblemColor = 0;
 	let changedElsewhere = 0;
 	let problemColorWithout = 0;
@@ -516,10 +545,10 @@ export async function assertWorldDrawsWhereObjectsShareSpace(page) {
 			}
 			const a = colorAt(withShared, x, y);
 			const b = colorAt(without, x, y);
-			const nearProblem = apart(a, problem) <= 60;
-			if (apart(b, problem) <= 60) {
+			if (apart(b, problem) <= 60 && fromXAxis({ x: x + 0.5, y: y + 0.5 }) > reach) {
 				problemColorWithout++;
 			}
+			const nearProblem = apart(a, problem) <= 60 && (apart(b, problem) > 60 || fromXAxis({ x: x + 0.5, y: y + 0.5 }) > reach);
 			if (!nearProblem && apart(a, b) <= 36) {
 				continue;
 			}
@@ -551,12 +580,37 @@ export async function assertWorldDrawsWhereObjectsShareSpace(page) {
 	console.log(`[basehalf-smoke] the shared space shows in ${inProblemColor} points of the colour of a problem, none elsewhere`);
 }
 
+/** Every part of the handle, as the view draws it. */
+const WHOLE_HANDLE = 'arrow x, arrow y, arrow z, ring x, ring y, ring z, square x, square y, square z';
+
 /**
- * Criterion 18: a drag of the lid's `z` arrow by 12 mm writes `"at": [0, 0, 12]` in the world's file and nothing
- * in the lid's file. Escape during a drag writes nothing; Delete takes the lid out of the file, and undo brings
- * it back.
+ * Drags the handle until it says that it has moved as far as it should. A millimetre is more pixels the nearer it is to
+ * the eye, so the first place is only near; and a step of the drag may be less than a pixel, so the pointer is moved by
+ * parts of one along the way it came.
  */
-export async function assertWorldArrowMovesAnObject(page) {
+async function dragUntilItSays(page, from, way, says) {
+	let share = 1;
+	await page.mouse.move(from.x + way.x, from.y + way.y, { steps: 8 });
+	const pixels = Math.hypot(way.x, way.y);
+	for (let tries = 0; tries < 40; tries++) {
+		const moved = (await readView(page)).moved;
+		if (moved === says) {
+			return;
+		}
+		const missing = parseFloat(says) - parseFloat(moved);
+		share = Math.abs(missing) > 0.5 ? share * parseFloat(says) / parseFloat(moved) : share + Math.sign(missing) * 0.25 / pixels;
+		await page.mouse.move(from.x + way.x * share, from.y + way.y * share);
+	}
+	throw new Error(`The handle never said "${says}": ${JSON.stringify(await readView(page))}`);
+}
+
+/**
+ * Criteria 18, 67, and 68: a drag of the lid's `z` arrow by 12 mm writes `"at": [0, 0, 12]` in the world's file and
+ * nothing in the lid's file. Escape during a drag writes nothing; Delete takes the lid out of the file, and undo
+ * brings it back. A drag of a ring writes its turn. With Shift the shell is selected beside the lid: agents are told
+ * both, one arrow moves both, and Delete removes both, each as one step of undo.
+ */
+export async function assertWorldHandleMovesAndTurnsObjects(page) {
 	const lidBytes = fs.readFileSync(file(GADGET_LID_PATH));
 	// The lid covers the shell: the middle of the opening look is on its top.
 	const box = await stage(page).boundingBox();
@@ -568,25 +622,28 @@ export async function assertWorldArrowMovesAnObject(page) {
 	}
 	await drawn(page);
 	const before = await readView(page);
-	const scale = Number(before.look.split(' ')[2]);
-	// The arrows begin at the middle of the lid's box, which with its lip reaches from 27 to 32.
-	const origin = inStage(before.look, box, [0, 0, 29.5]);
-	const said = (await view(page).getAttribute('data-world-arrows')).split(' ').map(Number);
-	if (Math.abs(said[0] - origin.x) > 1 || Math.abs(said[1] - origin.y) > 1) {
-		throw new Error(`The arrows of a selected object begin at the middle of its box: the view says ${said}, the box is at ${origin.x}, ${origin.y}`);
+	// The handle is at the middle of the lid's box, which with its lip reaches from 27 to 32.
+	const middle = [0, 0, 29.5];
+	const origin = inStage(before.look, box, middle);
+	const said = (await view(page).getAttribute('data-world-handle')).split(' ').map(Number);
+	if (Math.hypot(said[0] - origin.x, said[1] - origin.y) > 1 || before.handle !== WHOLE_HANDLE) {
+		throw new Error(`The handle of a selected object is at the middle of its box, with three arrows, squares, and rings: the view says ${said} and ${before.handle}, the box is at ${origin.x}, ${origin.y}`);
 	}
-	// One millimetre up is this many pixels up in the stage; the arrow is pressed 40 pixels along its line.
-	const up = inStage(before.look, box, [0, 0, 30.5]).y - origin.y;
-	const share = Math.abs(up) / scale;
-	const grip = { x: box.x + origin.x, y: box.y + origin.y - 40 * share };
+	// The z arrow is taken in its middle; a millimetre along it there is this many pixels of the stage.
+	const onStage = at => ({ x: box.x + at.x, y: box.y + at.y });
+	const grip = onStage(onHandle(before.look, box, middle, [0, 0, 78]));
+	const alongZ = by => {
+		const from = onHandle(before.look, box, middle, [0, 0, 78]), to = onHandle(before.look, box, middle, [0, 0, 78 + by * origin.scale]);
+		return { x: to.x - from.x, y: to.y - from.y };
+	};
 
 	// A drag that Escape ends writes nothing, and the lid is where it was.
 	await page.mouse.move(grip.x, grip.y);
 	await page.mouse.down();
-	await page.mouse.move(grip.x, grip.y + up * 5, { steps: 4 });
-	const dragging = await waitForReading(() => readView(page), now => now.moved !== null && Number(now.moved) > 4, 'the lid to follow the arrow');
-	if (dragging.look !== before.look || dragging.selected.join(' ') !== 'lid plate.+z') {
-		throw new Error(`A press on an arrow is no turn of the world and selects nothing else: ${JSON.stringify(dragging)}`);
+	await page.mouse.move(grip.x + alongZ(5).x, grip.y + alongZ(5).y, { steps: 4 });
+	const dragging = await waitForReading(() => readView(page), now => now.moved !== null && parseFloat(now.moved) > 4, 'the lid to follow the arrow');
+	if (dragging.look !== before.look || dragging.selected.join(' ') !== 'lid plate.+z' || dragging.handle !== 'arrow z') {
+		throw new Error(`A press on an arrow is no turn of the world and selects nothing else, and the one arrow is drawn: ${JSON.stringify(dragging)}`);
 	}
 	await page.keyboard.press('Escape');
 	await page.mouse.up();
@@ -599,20 +656,10 @@ export async function assertWorldArrowMovesAnObject(page) {
 	// Twelve millimetres up: the lid moves in the view while it is dragged, and the distance is said beside the arrow.
 	await page.mouse.move(grip.x, grip.y);
 	await page.mouse.down();
-	let y = grip.y + up * 12;
-	await page.mouse.move(grip.x, y, { steps: 8 });
-	// A tenth of a millimetre is less than a pixel here: the pointer is moved by parts of one until the lid has gone 12 mm.
-	for (let tries = 0; tries < 24; tries++) {
-		const moved = Number((await readView(page)).moved);
-		if (moved === 12) {
-			break;
-		}
-		y += moved < 12 ? -0.25 : 0.25;
-		await page.mouse.move(grip.x, y);
-	}
-	const distance = view(page).locator('[data-testid="world-move-distance"]:not(.hidden)');
+	await dragUntilItSays(page, grip, alongZ(12), '12 mm');
+	const distance = view(page).locator('[data-testid="world-handle-label"]:not(.hidden)');
 	const during = await readView(page);
-	if (during.moved !== '12' || (await distance.textContent()) !== '12 mm' || during.builds !== before.builds || read(GADGET_PATH) !== GADGET_WORLD) {
+	if (during.moved !== '12 mm' || (await distance.textContent()) !== '12 mm' || during.builds !== before.builds || read(GADGET_PATH) !== GADGET_WORLD) {
 		throw new Error(`A drag of the z arrow moves the lid in the view, by whole tenths, and writes nothing before it ends: ${JSON.stringify(during)}`);
 	}
 	// The distance is said inside the view, wherever the arrow's point has gone.
@@ -643,7 +690,7 @@ export async function assertWorldArrowMovesAnObject(page) {
 	await waitForBuildAfter(page, after.builds, Date.now(), 'Delete');
 	const removed = await readView(page);
 	const withoutLid = moved.replace(',\n\t\t{ "name": "lid", "at": [0, 0, 12], "file": "gadget-lid.world.json" } // lies on the rim\n', '\n');
-	if (read(GADGET_PATH) !== withoutLid || removed.selected.length > 0 || removed.state !== 'built') {
+	if (read(GADGET_PATH) !== withoutLid || removed.selected.length > 0 || removed.state !== 'built' || removed.handle !== '') {
 		throw new Error(`Delete removes the selected object from the world's file, with its comma and its line: ${JSON.stringify({ file: read(GADGET_PATH), removed })}`);
 	}
 	// Cmd+Z brings the lid back, and once more takes it down to where it was: each change is a step.
@@ -653,11 +700,76 @@ export async function assertWorldArrowMovesAnObject(page) {
 	await waitUntil(() => read(GADGET_PATH) === GADGET_WORLD, 'undo to put the lid back on the rim', 10_000);
 	// The world follows: the lid is back on the rim, where a click in the middle of the view meets its top.
 	await waitForReading(() => readView(page), now => now.builds > removed.builds && now.state === 'built', 'the world to follow the undos');
-	await waitForReading(async () => {
+	const back = await waitForReading(async () => {
 		await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 		return readView(page);
 	}, now => now.selected.join(' ') === 'lid plate.+z' && now.numbers[0]?.[1] === 'at: 0 0 0', 'the lid to stand on the rim again after both undos', 10_000);
+
+	// An eighth of a turn with the ring about z, from where it is nearest to the eye: the turn is written, and one undo takes it back.
+	const ring = degrees => onStage(onHandle(before.look, box, middle, [52 * Math.cos(degrees * Math.PI / 180), 52 * Math.sin(degrees * Math.PI / 180), 0]));
+	const nearest = Number(before.look.split(' ')[0]) * 180 / Math.PI;
+	await page.mouse.move(ring(nearest).x, ring(nearest).y);
+	await page.mouse.down();
+	for (let turned = 5; turned <= 45; turned += 5) {
+		await page.mouse.move(ring(nearest + turned).x, ring(nearest + turned).y);
+	}
+	const turning = await waitForReading(() => readView(page), now => now.moved === '45\u00b0', 'the lid to turn with the ring');
+	if (turning.handle !== 'ring z' || turning.look !== before.look || read(GADGET_PATH) !== GADGET_WORLD) {
+		throw new Error(`A drag of a ring turns the object in the view and writes nothing before it ends: ${JSON.stringify(turning)}`);
+	}
+	await drawn(page);
+	await keepPicture(page, 'world-turn.png');
+	await page.mouse.up();
+	await waitForBuildAfter(page, back.builds, Date.now(), 'a ring was let go');
+	if (read(GADGET_PATH) !== GADGET_WORLD.replace('{ "name": "lid", "file"', '{ "name": "lid", "rotate": [0, 0, 45], "file"')) {
+		throw new Error(`Letting go of a ring writes the turn, and no place, since the lid turned about the middle of its box: ${JSON.stringify(read(GADGET_PATH))}`);
+	}
+	await page.keyboard.press(`${COMMAND}+Z`);
+	await waitUntil(() => read(GADGET_PATH) === GADGET_WORLD, 'undo to take the turn back', 10_000);
+	const level = await waitForReading(() => readView(page), now => now.builds > turning.builds + 1 && now.state === 'built' && now.numbers[0]?.[2] === 'rotate: 0 0 0', 'the world to follow the undo of the turn');
+
+	// With Shift the shell is selected beside the lid, by its row in the panel; agents are told both.
+	const row = name => view(page).locator(`.basehalf-world-view-object-row[data-object="${name}"] .basehalf-world-view-object-name`);
+	await row('shell').click({ modifiers: ['Shift'] });
+	const both = await waitForReading(() => readView(page), now => now.selected.join(' ') === '2 objects' && now.handle === WHOLE_HANDLE, 'both objects to be selected');
+	const told = `selected: "world"\npath: "${GADGET_PATH}"\nobjects:\n  - object: "lid"\n    file: "${GADGET_LID_PATH}"\n  - object: "shell"\n`;
+	await waitUntil(() => record() === told, 'both objects to be recorded', 10_000).catch(error => {
+		throw new Error(`Agents are told each of the selected objects: the record is ${JSON.stringify(readSelectionRecord())}`, { cause: error });
+	});
+	// One handle at the middle of the box around both, from 0 to 32: its arrow along x moves both by 5 mm, as one step.
+	const around = [0, 0, 16];
+	const xFrom = onHandle(both.look, box, around, [78, 0, 0]);
+	const xTo = onHandle(both.look, box, around, [78 + 5 * inStage(both.look, box, around).scale, 0, 0]);
+	const xGrip = onStage(xFrom);
+	await page.mouse.move(xGrip.x, xGrip.y);
+	await page.mouse.down();
+	await dragUntilItSays(page, xGrip, { x: xTo.x - xFrom.x, y: xTo.y - xFrom.y }, '5 mm');
+	await page.mouse.up();
+	await waitForBuildAfter(page, level.builds, Date.now(), 'two objects were let go');
+	const movedBoth = GADGET_WORLD.replace('{ "name": "lid", "file"', '{ "name": "lid", "at": [5, 0, 0], "file"').replace('"color": "#d9dde2",\n', '"color": "#d9dde2",\n\t\t\t"at": [5, 0, 0],\n');
+	if (read(GADGET_PATH) !== movedBoth) {
+		throw new Error(`A drag of two objects writes the place of each: ${JSON.stringify(read(GADGET_PATH))}`);
+	}
+	const bothMoved = await readView(page);
+	if (bothMoved.selected.join(' ') !== '2 objects' || bothMoved.keyboard !== 'world') {
+		throw new Error(`Both objects stay selected after a drag, with the keyboard on the world: ${JSON.stringify(bothMoved)}`);
+	}
+	await keepPicture(page, 'world-two-objects.png');
+	await page.keyboard.press('Delete');
+	await waitUntil(() => !/"name"/.test(read(GADGET_PATH)), 'Delete to remove both objects from the file', 10_000);
+	await page.keyboard.press(`${COMMAND}+Z`);
+	await waitUntil(() => read(GADGET_PATH) === movedBoth, 'one undo to bring both objects back', 10_000);
+	await page.keyboard.press(`${COMMAND}+Z`);
+	await waitUntil(() => read(GADGET_PATH) === GADGET_WORLD, 'one undo to take both objects back to where they were', 10_000);
+	await waitForReading(() => readView(page), now => now.state === 'built' && now.objects === 'shell lid' && now.selected.length === 0 && now.problems.length === 0, 'the world to follow the undos of two objects');
+
+	// A double-click on the lid's row fits the look to the lid, from the same direction, and Fit to the whole world again.
+	await row('lid').dblclick();
+	const closer = await waitForReading(() => readView(page), now => Number(now.look.split(' ')[2]) !== Number(both.look.split(' ')[2]) && now.look.split(' ').slice(0, 2).join(' ') === both.look.split(' ').slice(0, 2).join(' '), 'a double-click to fit the look to an object');
+	await view(page).locator('[data-testid="world-fit"]').click();
+	await waitForReading(async () => ({ ...(await readView(page)), zoom: await view(page).locator('[data-testid="world-zoom-value"]').textContent() }), now => now.zoom === '100%' && now.look !== closer.look, 'Fit to go back to the whole world');
 	// Escape clears the selection, and then closes Card Detail.
+	await stage(page).focus();
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });

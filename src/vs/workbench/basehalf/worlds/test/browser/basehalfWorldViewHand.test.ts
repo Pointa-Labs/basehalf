@@ -10,8 +10,6 @@ import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
-import { baseHalfWorldPointInView } from '../../common/basehalfWorldLook.js';
-import { baseHalfWorldAxisInView, BaseHalfWorldAxis } from '../../common/basehalfWorldMove.js';
 import { createWorldView, deviceText, LID_RESOURCE, lidText, WORLD_RESOURCE } from './basehalfWorldViewHarness.js';
 
 /** A world as a person leaves it, with a comment and parameters: a shell that is a box. */
@@ -329,127 +327,36 @@ suite('BaseHalf: changing a world by hand in its view', () => {
 		assert.deepStrictEqual([problemOf(top), steps.length], ['A box has a size in x, y, and z: "from" and "to" are opposite corners.', 1]);
 		key('Escape', {}, top);
 
-		// An arrow moves an object of a world that shares sizes, and Delete removes it: both read the file with its shared sizes.
-		assert.strictEqual(await view.writeMove('tray', 2, 5), undefined);
+		// The handle moves an object of a world that shares sizes, and Delete removes it: both read the file with its shared sizes.
+		assert.strictEqual(await view.writePlaces(['tray'], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 5], false), undefined);
 		await built(3);
 		assert.strictEqual((await read(WORLD_RESOURCE)).includes('{ "name": "tray", "at": [0, 0, 5], "steps": ['), true);
 		view.focus();
-		view.removeSelectedObject();
+		view.removeSelectedObjects();
 		await built(4);
 		assert.deepStrictEqual([steps.map(step => step.label), /"objects": \[\s*\]/.test(await read(WORLD_RESOURCE)), await read(SIZES_RESOURCE)], [['Change to of floor', 'Move tray', 'Remove tray'], true, SIZES]);
 	});
 
-	test('a drag of an arrow moves the object in the view by whole tenths, and letting go writes its place; Escape puts it back', async () => {
-		const { root, scene, press, pointer, key, read, built, steps, told, engine } = await open(deviceText(), lidText(32));
-		press(400, 300);
-		const look = scene.look!;
-		const size = { width: 800, height: 600 };
-		// The arrows begin at the middle of the lid's box.
-		assert.deepStrictEqual(scene.arrows, { origin: [0, 0, 31] });
-		const middle = baseHalfWorldPointInView(look, size, [0, 0, 31]);
-		const on = (axis: BaseHalfWorldAxis, millimetres: number) => {
-			const inView = baseHalfWorldAxisInView(look, axis);
-			return { x: middle.x + inView.x * millimetres, y: middle.y + inView.y * millimetres };
-		};
-		const distance = () => root.querySelector<HTMLElement>('[data-testid="world-move-distance"]')!;
-		const toldBefore = told.length;
-
-		// A press on the z arrow and a drag of 12.04 mm along it: the lid is drawn 12 up, and the distance is said.
-		const grip = 30 / look.scale;
-		pointer('pointerdown', on(2, grip).x, on(2, grip).y);
-		pointer('pointermove', on(2, grip + 12.04).x, on(2, grip + 12.04).y);
-		assert.deepStrictEqual([scene.offsets.get(1), scene.arrows, distance().textContent, distance().classList.contains('hidden')], [[0, 0, 12], { origin: [0, 0, 43], only: 2 }, '12 mm', false]);
-		// With the zoom key held it moves by any amount.
-		pointer('pointermove', on(2, grip + 12.04).x, on(2, grip + 12.04).y, isMacintosh ? { metaKey: true } : { ctrlKey: true });
-		assert.deepStrictEqual([scene.offsets.get(1), distance().textContent], [[0, 0, 12.04], '12.04 mm']);
-		pointer('pointermove', on(2, grip + 11.97).x, on(2, grip + 11.97).y);
-		// The world was not turned, and nothing else was selected.
-		assert.deepStrictEqual([scene.look, told.length], [look, toldBefore]);
-		assert.strictEqual(steps.length, 0);
-
-		// Letting go writes the place into the world's file, as numbers, and nothing into the part's.
-		pointer('pointerup', on(2, grip + 11.97).x, on(2, grip + 11.97).y);
-		await built(2);
-		assert.deepStrictEqual(steps.map(step => [step.label, step.resource.toString()]), [['Move lid', WORLD_RESOURCE.toString()]]);
-		assert.deepStrictEqual([await read(WORLD_RESOURCE), await read(LID_RESOURCE)], [deviceText([0, 0, 12]), lidText(32)]);
-		// The built world stands where the hand left it: no offset is kept, the arrows are at the new middle, and the lid is still selected.
-		assert.deepStrictEqual([scene.offsets.size, scene.arrows, distance().classList.contains('hidden')], [0, { origin: [0, 0, 43] }, true]);
-		assert.strictEqual(root.querySelector('[data-testid="world-selected"]')!.textContent, 'lidplate.+z');
-
-		// Escape during a drag puts the object back, and letting go then writes nothing.
-		const next = baseHalfWorldPointInView(look, size, [0, 0, 43]);
-		const x = baseHalfWorldAxisInView(look, 0);
-		pointer('pointerdown', next.x + x.x * grip, next.y + x.y * grip);
-		pointer('pointermove', next.x + x.x * (grip + 5), next.y + x.y * (grip + 5));
-		assert.deepStrictEqual(scene.offsets.get(1), [5, 0, 0]);
-		assert.strictEqual(key('Escape').defaultPrevented, true);
-		assert.deepStrictEqual([scene.offsets.size, scene.arrows, distance().classList.contains('hidden')], [0, { origin: [0, 0, 43] }, true]);
-		pointer('pointermove', next.x + x.x * (grip + 9), next.y + x.y * (grip + 9));
-		pointer('pointerup', next.x + x.x * (grip + 9), next.y + x.y * (grip + 9));
-		// The selection stays, which Escape would otherwise clear.
-		assert.strictEqual(root.querySelector('[data-testid="world-selected"]')!.textContent, 'lidplate.+z');
-		// A drag that ends where it began writes nothing either.
-		pointer('pointerdown', next.x + x.x * grip, next.y + x.y * grip);
-		pointer('pointermove', next.x + x.x * (grip + 3), next.y + x.y * (grip + 3));
-		pointer('pointermove', next.x + x.x * grip, next.y + x.y * grip);
-		pointer('pointerup', next.x + x.x * grip, next.y + x.y * grip);
-		await timeout(150);
-		assert.deepStrictEqual([steps.length, engine.builds.length, scene.offsets.size], [1, 2, 0]);
-	});
-
-	test('an arrow adds the place to an object that has none, and replaces an expression in the coordinate it moves', async () => {
-		const text = `{ "world": 1, "parameters": { "gap": 4 }, "objects": [
-	{ "name": "block", "steps": [{ "name": "body", "do": "box", "from": [0, 0, 0], "to": [20, 20, 20] }] },
-	{ "name": "cap", "at": ["gap", 0, "gap * 10"], "steps": [{ "name": "body", "do": "box", "from": [0, 0, 0], "to": [20, 20, 2] }] }
-] }`;
-		const { view, scene, pointer, read, built, steps, root } = await open(text);
-		const size = { width: 800, height: 600 };
-		const drag = (origin: readonly [number, number, number], axis: BaseHalfWorldAxis, millimetres: number) => {
-			const look = scene.look!;
-			const middle = baseHalfWorldPointInView(look, size, origin);
-			const inView = baseHalfWorldAxisInView(look, axis);
-			const grip = 30 / look.scale;
-			pointer('pointerdown', middle.x + inView.x * grip, middle.y + inView.y * grip);
-			pointer('pointermove', middle.x + inView.x * (grip + millimetres), middle.y + inView.y * (grip + millimetres));
-			pointer('pointerup', middle.x + inView.x * (grip + millimetres), middle.y + inView.y * (grip + millimetres));
-		};
-		// An object is selected as a line of the strip selects one: without a face.
-		const select = (name: string) => (view as unknown as { select(selection: { object: string }): void }).select({ object: name });
-		select('cap');
-		assert.deepStrictEqual(scene.arrows, { origin: [14, 10, 41] });
-		drag([14, 10, 41], 2, -7.5);
-		await built(2);
-		// The coordinate that moved is a number now, and the other expression is as it was written.
-		assert.strictEqual(await read(WORLD_RESOURCE), text.replace('"at": ["gap", 0, "gap * 10"]', '"at": ["gap", 0, 32.5]'));
-		select('block');
-		drag([10, 10, 10], 0, 3.2);
-		await built(3);
-		assert.strictEqual(await read(WORLD_RESOURCE), text.replace('"at": ["gap", 0, "gap * 10"]', '"at": ["gap", 0, 32.5]').replace('{ "name": "block", "steps"', '{ "name": "block", "at": [3.2, 0, 0], "steps"'));
-		assert.deepStrictEqual(steps.map(step => step.label), ['Move cap', 'Move block']);
-		assert.deepStrictEqual(readBaseHalfWorld(await read(WORLD_RESOURCE)).world!.objects.map(object => object.at), [[3.2, 0, 0], [4, 0, 32.5]]);
-		assert.strictEqual(root.getAttribute('data-world-state'), 'built');
-	});
-
 	test('Delete removes the selected object from the world\'s file as one step, and nothing is selected afterwards', async () => {
-		const { view, root, scene, press, read, built, steps, told, field, panel, until } = await open(deviceText(), lidText(32));
+		const { view, root, scene, press, read, built, steps, told, field, panel, until, handleAt } = await open(deviceText(), lidText(32));
 		// With nothing selected there is nothing to remove.
-		view.removeSelectedObject();
+		view.removeSelectedObjects();
 		await timeout(50);
 		assert.strictEqual(steps.length, 0);
 		press(400, 300);
 		// While the keyboard is in a field of the panel, the key is the field's.
 		await until(() => !!panel.querySelector('input'), 'the numbers of the lid');
 		panel.querySelector<HTMLInputElement>('input')!.focus();
-		view.removeSelectedObject();
+		view.removeSelectedObjects();
 		await timeout(50);
 		assert.strictEqual(steps.length, 0);
 		view.focus();
-		view.removeSelectedObject();
+		view.removeSelectedObjects();
 		await built(2);
 		assert.deepStrictEqual(steps.map(step => [step.label, step.resource.toString(), step.before]), [['Remove lid', WORLD_RESOURCE.toString(), deviceText()]]);
 		assert.deepStrictEqual(readBaseHalfWorld(await read(WORLD_RESOURCE)).world!.objects.map(object => object.name), ['shell']);
 		assert.strictEqual(await read(LID_RESOURCE), lidText(32));
-		assert.deepStrictEqual([told.at(-1), scene.mark, scene.arrows, scene.bodies.length, root.querySelector('[data-testid="world-selected"]')!.classList.contains('hidden')], [{ path: 'enclosure.world.json', world: {} }, undefined, undefined, 1, true]);
+		assert.deepStrictEqual([told.at(-1), scene.marks, handleAt(), scene.bodies.length, root.querySelector('[data-testid="world-selected"]')!.classList.contains('hidden')], [{ path: 'enclosure.world.json', world: {} }, [], undefined, 1, true]);
 		assert.strictEqual(field('world:objects[1].at[2]'), null);
 	});
 
@@ -459,7 +366,7 @@ suite('BaseHalf: changing a world by hand in its view', () => {
 		const strip = () => [...root.querySelectorAll('.basehalf-world-view-problem')].map(line => line.textContent);
 		press(400, 300);
 		refusal.reason = 'Save \'enclosure.world.json\' before it is changed.';
-		view.removeSelectedObject();
+		view.removeSelectedObjects();
 		await timeout(50);
 		// In the panel while it is shown, and the object is still there and selected.
 		assert.deepStrictEqual([panel.querySelector('.basehalf-world-view-numbers-notice:not(.hidden)')?.textContent, strip(), steps.length], ['Save \'enclosure.world.json\' before it is changed.', [], 0]);

@@ -7,7 +7,7 @@ Changes view, 2026-11-04 for D119; the setting that shares the selection,
 2026-11-21 for D147; a part of a world, and the file of a part taken from
 another world file, 2026-11-29 for D161; a part or a net of a board,
 2026-11-29 for D162; a part or a net of a board's schematic, 2026-11-30 for
-D194)
+D194; several objects of a world, 2026-12-03 for D215)
 Decisions: [D57](../decisions.md#d57--agents-can-read-what-the-user-selected-and-the-window-shows-it-new-2026-10-14),
 [D63](../decisions.md#d63--a-generated-file-is-its-card-new-2026-10-22),
 [D81](../decisions.md),
@@ -15,7 +15,8 @@ Decisions: [D57](../decisions.md#d57--agents-can-read-what-the-user-selected-and
 [D110](../decisions.md#d110--what-rich-shows-of-a-note-is-what-its-file-keeps-and-rich-offers-nothing-the-file-cannot-keep-new-2026-11-02),
 [D147](../decisions.md#d147--a-folder-opens-with-the-arrangement-of-its-agent-area-and-every-session-starts-anew-new-2026-11-21),
 [D161](../decisions.md#d161--a-world-is-a-card-that-opens-into-3d-built-by-basehalfs-own-engine-from-a-file-of-steps-new-2026-11-29),
-[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30)
+[D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30),
+[D215](../decisions.md#d215--the-world-view-has-two-states-arrange-and-run-shows-the-ground-the-axes-and-near-and-far-and-one-handle-moves-and-turns-what-is-selected-new-2026-12-03)
 Related: [agent skill](agent-skill.md),
 [BaseHalf's Settings](settings-pages.md#agent-area),
 [PDFs and books](documents-and-books.md),
@@ -95,6 +96,7 @@ says what differs in this record.
 | Opened a world in its world view and selected nothing in it ([worlds](worlds.md#the-world-view)) | the world | the world's icon and name, as its caption shows them |
 | Selected a face in the world view | the world, the object, the step that made the face, the face, and the point that was clicked; for an object taken from another world file, that file too | the world's icon, and the names of the object and the face |
 | Selected an object in the world view, by a line of what is not right | the world and the object; for an object taken from another world file, that file too | the world's icon and the name of the object |
+| Selected two or more objects in the world view | the world and each object, in the order they were selected; for one taken from another world file, that file too | the world's icon and "N objects" |
 | Opened a board in its board view and selected nothing on it ([boards](boards.md#the-board-view)) | the board | the board's icon and name, as its caption shows them |
 | Selected a part in the board view | the board, the part, and the point that was clicked | the board's icon and the name of the part |
 | Selected a pad, a trace, or a via in the board view | the board, the net, for a pad its pin, and the point that was clicked; for a pad that no net names, the pin alone | the board's icon, and the name of the net, with the pin after it for a pad |
@@ -207,7 +209,9 @@ text: "核心概念\nIR（原始需求）：用户想要什么（业务导向、
   file can write it; and `point`, where the click hit the face: three
   numbers `[x, y, z]` in the world's millimetres, each rounded to 0.001.
   While an object is selected and no face, it adds `object` alone
-  ([worlds](worlds.md#the-world-view)).
+  ([worlds](worlds.md#the-world-view)). While several objects are selected,
+  it adds the list `objects` in place of `object`, one entry for each, in
+  the order they were selected (D215).
 
   ```yaml
   selected: "world"
@@ -236,6 +240,18 @@ text: "核心概念\nIR（原始需求）：用户想要什么（业务导向、
   step: "lip"
   face: "lip.side.2"
   point: [0, 47.8, 28.5]
+  ```
+
+  An entry of `objects` has the `object`, and after it the `file` where the
+  object has one:
+
+  ```yaml
+  selected: "world"
+  path: "device.world.json"
+  objects:
+    - object: "base"
+    - object: "lid"
+      file: "parts/lid.world.json"
   ```
 - `board` has `path`, the board file. While a part is selected it adds
   `part`, the part's name in the file. While a pad, a trace, or a via is
@@ -325,8 +341,9 @@ are there already. It shows the icon and the text of the table above.
 - The start of the selected text is the text with each run of white space,
   line breaks included, made one space.
 - A part of a world shows the world's glyph and, after it, the name of the
-  object, a colon, and the name of the face: `shell: hollow.inside.body.-z`.
-  The world view shows the same two names at its bottom. The file of an
+  object, a colon, and the name of the face: `shell: hollow.inside.body.-z`,
+  or for several objects how many: `2 objects`.
+  The world view shows the same at its bottom. The file of an
   object taken from another world file is not in the entry; the hover of
   the names in the world view adds it.
 - A part of a board shows the board's glyph and, after it, the name of the
@@ -518,6 +535,8 @@ entry of the offer are each added anew when the one replaces the other.
      object adds `object` alone; an object taken from another world file
      has `file` after `object`, with a face and alone, and a `file` without
      its object is not recorded; the label names the object and the face;
+     several objects are the list `objects`, each with its `file` where it
+     has one, and the label says how many;
      what a view told counts only for the file Card Detail shows;
    - a board in its view is a `board` with its `path`; a selected part adds
      `part`, a selected trace `net`, a selected pad `net` and `pin`, and a

@@ -40,13 +40,14 @@
 	outline: none;
 }
 
-/* What did not build, and what a run says, in a strip at the top: one line
- * each, and last what the boards of a running world send. The strip takes no
- * pointer where it has nothing: the world under it is turned and pressed. */
+/* What did not build, and what a run says, in a strip at the top, left of the
+ * axes at the corner: one line each, and last what the boards of a running
+ * world send. The strip takes no pointer where it has nothing: the world
+ * under it is turned and pressed. */
 .monaco-workbench .basehalf-world-view-strip {
 	position: absolute;
 	top: 12px;
-	right: 16px;
+	right: 108px;
 	left: 16px;
 	z-index: 1;
 	display: flex;
@@ -55,6 +56,11 @@
 	align-items: flex-start;
 	gap: 2px;
 	pointer-events: none;
+}
+
+/* Under the switch of the two states, where the world has one. */
+.monaco-workbench .basehalf-world-view.states-shown .basehalf-world-view-strip {
+	top: 48px;
 }
 
 /* The lines scroll among themselves, so that the text the boards send keeps its room under many of them. */
@@ -197,15 +203,19 @@
 	text-overflow: ellipsis;
 }
 
-/* The controls at the bottom left, where the canvas has its own. */
+/* The controls at the bottom left, where the canvas has its own, on a ground of
+ * their own as the board view's are: a body may lie under them. */
 .monaco-workbench .basehalf-world-view-chrome {
 	position: absolute;
-	bottom: 16px;
-	left: 14px;
+	bottom: 14px;
+	left: 12px;
 	z-index: 1;
 	display: flex;
-	height: 28px;
 	align-items: center;
+	padding: 2px;
+	background: var(--vscode-editorWidget-background);
+	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
+	border-radius: var(--vscode-cornerRadius-medium);
 }
 
 /* Each is also a chrome button, whose size it sets whatever order the stylesheets load in. */
@@ -249,23 +259,6 @@
 	text-align: center;
 }
 
-/* How far a drag has moved an object, beside the arrow that is dragged. */
-.monaco-workbench .basehalf-world-view-move-distance {
-	position: absolute;
-	top: 0;
-	left: 0;
-	z-index: 1;
-	padding: 1px 6px;
-	color: var(--vscode-foreground);
-	background: var(--vscode-editorWidget-background);
-	border: var(--vscode-strokeThickness) solid var(--vscode-widget-border, transparent);
-	border-radius: var(--vscode-cornerRadius-small);
-	font-size: var(--vscode-bodyFontSize-small);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-	pointer-events: none;
-}
-
 /* The distance of a least gap, beside the middle of its line. */
 .monaco-workbench .basehalf-world-view-gap-label {
 	position: absolute;
@@ -291,6 +284,15 @@
 /* While the panel is shown, what stands at the top and at the bottom of the
  * view keeps to the part of the world that the panel leaves free. */
 .monaco-workbench .basehalf-world-view.numbers-shown .basehalf-world-view-strip {
+	right: 396px;
+}
+
+/* Where the axes have no place, the strip has theirs. */
+.monaco-workbench .basehalf-world-view.no-place-for-axes .basehalf-world-view-strip {
+	right: 16px;
+}
+
+.monaco-workbench .basehalf-world-view.no-place-for-axes.numbers-shown .basehalf-world-view-strip {
 	right: 304px;
 }
 

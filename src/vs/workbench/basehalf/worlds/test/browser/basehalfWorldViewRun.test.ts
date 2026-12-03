@@ -9,13 +9,12 @@ import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BaseHalfWorldVec3 } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { applyBaseHalfWorldMatrix } from '../../common/basehalfWorldJoints.js';
-import { baseHalfWorldPointInView } from '../../common/basehalfWorldLook.js';
 import { IBaseHalfWorldRunFrameData, IBaseHalfWorldRunStartedData } from '../../common/basehalfWorldRunData.js';
-import { createWorldView, WORLD_RESOURCE } from './basehalfWorldViewHarness.js';
+import { createWorldView, inView, onHandle, WORLD_RESOURCE } from './basehalfWorldViewHarness.js';
 
 /**
  * A run of a world in its view (docs/specs/world-running.md, "A run in the
- * world view", criterion 11), with a run service that the test plays and a
+ * world view", criteria 11, 63, and 64), with a run service that the test plays and a
  * scene that needs no graphics context. A conveyor: a parcel that its belt
  * carries, a start button that is a control, the board, whose start button,
  * end switch, motor, knob, and two lights the run names, and a lamp of the
@@ -86,25 +85,30 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		const numbers = () => [...harness.root.querySelectorAll('.basehalf-world-view-run-row')].map(row => row.textContent);
 		const field = () => harness.root.querySelector<HTMLInputElement>('[data-testid="world-serial-field"]');
 		/** Where a point of the world is shown in the view. */
-		const shown = (point: BaseHalfWorldVec3) => baseHalfWorldPointInView(harness.scene.look!, { width: 800, height: 600 }, point);
-		/** Presses Run, and answers that the run has begun. */
+		const shown = (point: BaseHalfWorldVec3) => inView(harness.scene.look!, point);
+		/** The words of the switch, and a press of one. */
+		const states = () => harness.root.querySelector<HTMLElement>('[data-testid="world-states"]')!;
+		const word = (state: 'arrange' | 'run') => harness.root.querySelector<HTMLButtonElement>(`[data-testid="world-state-${state}"]`)!;
+		const mode = () => harness.root.getAttribute('data-world-mode');
+		/** Presses Run, of the switch or, in Run, of the control, and answers that the run has begun. */
 		const begin = async (started = STARTED) => {
 			const runs = harness.runs.runs.length;
-			run().click();
+			(mode() === 'run' ? run() : word('run')).click();
 			await harness.until(() => harness.runs.runs.length === runs + 1, 'the run started');
 			harness.runs.last!.events.started(started);
 			return harness.runs.last!;
 		};
-		return { ...harness, run, time, strip, sliderOf, jointOf, numbers, field, shown, begin };
+		return { ...harness, run, time, strip, sliderOf, jointOf, numbers, field, shown, states, word, mode, begin };
 	}
 
 	test('Run starts the run with the world as the view read it and the files of its board; a frame poses the bodies by the values told, in the next frame', async () => {
-		const { root, scene, runs, run, time, begin, numbers, sliderOf, jointOf, key } = await open();
-		assert.deepStrictEqual([run().classList.contains('hidden'), run().textContent, time().classList.contains('hidden'), root.getAttribute('data-world-run')], [false, 'Run', true, null]);
+		const { root, scene, runs, run, time, begin, numbers, sliderOf, jointOf, key, mode } = await open();
+		// The view opens in Arrange, where nothing runs and there is no control.
+		assert.deepStrictEqual([mode(), run().classList.contains('hidden'), time().classList.contains('hidden'), root.getAttribute('data-world-run')], ['arrange', true, true, null]);
 		const started = await begin();
 		// The world as read, with its drives, and the board's text with the bytes of its firmware.
 		assert.deepStrictEqual([started.files.world.parameters.get('travel'), started.files.world.drives?.length, started.files.world.lights?.map(light => light.object), started.files.boards.map(board => [board.object, board.file, board.text === BOARD, [...board.firmware ?? []]])], [0, 2, ['runLamp'], [['pcb', 'conveyor.board.json', true, [1, 2, 3, 4]]]]);
-		assert.deepStrictEqual([run().textContent, time().textContent, root.getAttribute('data-world-run'), numbers()], ['Stop', '0.0 s', 'running', ['pcb.J4open', 'pcb.RV10', 'belt0', 'pcb.J20.0 rpm']]);
+		assert.deepStrictEqual([mode(), run().classList.contains('hidden'), run().textContent, time().textContent, root.getAttribute('data-world-run'), numbers()], ['run', false, 'Stop', '0.0 s', 'running', ['pcb.J4open', 'pcb.RV10', 'belt0', 'pcb.J20.0 rpm']]);
 		// While it runs, the slider of a joint a drive moves takes no hand and has no Write and no Reset; the knob's is the person's.
 		assert.deepStrictEqual([sliderOf('travel').getAttribute('aria-disabled'), jointOf('travel').classList.contains('run-moves'), sliderOf('knob').getAttribute('aria-disabled')], ['true', true, null]);
 
@@ -215,20 +219,23 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		assert.strictEqual(mainWindow.document.activeElement, root.querySelector('.basehalf-world-view-stage'));
 	});
 
-	test('Stop leaves the world where the run left it, as a preview that Escape puts back; a change of the firmware starts the run again, the joints a drive moves back where they stood at Run', async () => {
-		const { root, scene, begin, run, time, numbers, field, view, key, until, fileService, runs, sliderOf } = await open();
+	test('Stop leaves the world where the run left it, and Run goes on from there; Arrange puts it back; a change of the firmware starts the run again, the joints a drive moves back where they stood at Run', async () => {
+		const { root, scene, begin, run, time, numbers, field, until, fileService, runs, sliderOf, word, mode, view, key } = await open();
 		let started = await begin();
 		started.events.frame(frameOf({ time: 2, joints: { belt: 150, travel: 150 }, lights: { pcb: { D1: 1 } }, serial: [{ board: 'pcb', pin: 'U1.PD1', baud: 9615, text: 'start\n' }] }));
 		await nextFrame();
 		run().click();
 		await until(() => started.disposed, 'the run stopped');
-		// The preview stays, the light is out, the time and the numbers are gone, and the text stays without its field.
-		assert.deepStrictEqual([root.getAttribute('data-world-preview'), scene.lights, time().classList.contains('hidden'), numbers(), root.querySelector('.basehalf-world-view-serial-text')?.textContent, field()?.classList.contains('hidden'), run().textContent], ['belt=150 travel=150', [], true, [], 'start\n', true, 'Run']);
+		// The world stays in Run where the run left it, the light is out, the time and the numbers are gone, and the text stays without its field.
+		assert.deepStrictEqual([mode(), root.getAttribute('data-world-preview'), scene.lights, time().classList.contains('hidden'), numbers(), root.querySelector('.basehalf-world-view-serial-text')?.textContent, field()?.classList.contains('hidden'), run().textContent], ['run', 'belt=150 travel=150', [], true, [], 'start\n', true, 'Run']);
 		assert.strictEqual(sliderOf('travel').getAttribute('aria-disabled'), null);
-		view.focus();
-		assert.strictEqual(key('Escape').defaultPrevented, true);
+		// Run goes on from there: the world that runs stands where the run before it left it.
+		started = await begin();
+		assert.deepStrictEqual([root.getAttribute('data-world-preview'), started.files.world.parameters.get('travel')], ['belt=150 travel=150', 150]);
+		// Arrange ends it and puts the world back, with the text of the run gone.
+		word('arrange').click();
 		await nextFrame();
-		assert.deepStrictEqual([root.getAttribute('data-world-preview'), applyBaseHalfWorldMatrix(scene.moves[0] ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], [0, 0, 0])], [null, [0, 0, 0]]);
+		assert.deepStrictEqual([started.disposed, mode(), root.getAttribute('data-world-preview'), scene.at(0, [0, 0, 0]), root.querySelector('.basehalf-world-view-serial-text'), run().classList.contains('hidden')], [true, 'arrange', null, [0, 0, 0], null, true]);
 
 		// Run again from the file's values; the run moves the parcel, and a hand turns the knob.
 		started = await begin();
@@ -237,18 +244,170 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		key('End', {}, sliderOf('knob'));
 		await nextFrame();
 		assert.strictEqual(root.getAttribute('data-world-preview'), 'belt=80 travel=80 knob=270');
-		// While it runs, Escape does not put the joints back.
-		view.focus();
-		key('Escape');
-		await nextFrame();
-		assert.strictEqual(root.getAttribute('data-world-preview'), 'belt=80 travel=80 knob=270');
 		// The firmware is written again: a new run starts, with the parcel and the belt back where they stood at Run and the knob where the hand left it.
 		await fileService.writeFile(FIRMWARE_RESOURCE, VSBuffer.fromString(`${FIRMWARE}\n`));
-		await until(() => runs.runs.length === 3, 'the run started again');
+		await until(() => runs.runs.length === 4, 'the run started again');
 		await nextFrame();
-		assert.deepStrictEqual([started.disposed, root.getAttribute('data-world-preview'), runs.last!.files.world.parameters.get('travel'), runs.last!.files.world.parameters.get('knob')], [true, 'knob=270', 0, 270]);
+		assert.deepStrictEqual([started.disposed, mode(), root.getAttribute('data-world-preview'), runs.last!.files.world.parameters.get('travel'), runs.last!.files.world.parameters.get('knob')], [true, 'run', 'knob=270', 0, 270]);
 		runs.last!.events.started(STARTED);
 		assert.deepStrictEqual([time().textContent, root.getAttribute('data-world-run')], ['0.0 s', 'running']);
+		// The knob that a hand turned in Run goes back with the rest.
+		view.focus();
+		assert.strictEqual(key('Escape').defaultPrevented, true);
+		await nextFrame();
+		assert.deepStrictEqual([mode(), runs.last!.disposed, root.getAttribute('data-world-preview')], ['arrange', true, null]);
+	});
+
+	test('the view of a world that can run has a switch at its top, Arrange and Run: a press and the arrow keys choose, and a press leaves the keyboard with the world', async () => {
+		const { root, stage, states, word, mode, key, runs, until, view, interactions } = await open();
+		assert.deepStrictEqual([states().classList.contains('hidden'), states().getAttribute('role'), states().getAttribute('aria-label'), [word('arrange').textContent, word('run').textContent]], [false, 'radiogroup', 'State of the world', ['Arrange', 'Run']]);
+		const checked = () => (['arrange', 'run'] as const).map(state => [word(state).getAttribute('aria-checked'), word(state).classList.contains('checked'), word(state).tabIndex]);
+		assert.deepStrictEqual(checked(), [['true', true, 0], ['false', false, -1]]);
+		assert.strictEqual(root.classList.contains('states-shown'), true);
+		view.focus();
+		const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+		word('run').dispatchEvent(down);
+		const before = interactions();
+		word('run').click();
+		await until(() => runs.runs.length === 1, 'the run started');
+		assert.deepStrictEqual([down.defaultPrevented, mainWindow.document.activeElement === stage, mode(), checked(), interactions() - before], [true, true, 'run', [['false', false, -1], ['true', true, 0]], 1]);
+		// A press of the word that holds changes nothing.
+		word('run').click();
+		assert.deepStrictEqual([runs.runs.length, runs.last!.disposed], [1, false]);
+		// The keyboard reaches the word that holds, and the arrow keys choose the other and go with it.
+		word('run').focus();
+		assert.strictEqual(key('ArrowLeft', {}, word('run')).defaultPrevented, true);
+		assert.deepStrictEqual([mode(), runs.last!.disposed, mainWindow.document.activeElement === word('arrange'), checked()], ['arrange', true, true, [['true', true, 0], ['false', false, -1]]]);
+		// The key does not turn the world too.
+		assert.strictEqual(key('ArrowRight', {}, word('arrange')).defaultPrevented, true);
+		await until(() => runs.runs.length === 2, 'the run started by the keyboard');
+		assert.deepStrictEqual([mode(), mainWindow.document.activeElement === word('run')], ['run', true]);
+	});
+
+	test('in Run no hand changes the files: the grid, the handle, and Write are gone, the fields take no text, and Delete removes nothing; in Arrange all of it is back', async () => {
+		const { view, root, scene, begin, word, mode, jointOf, handleAt, drag, press, shown, steps, read, until, sliderOf, key, stage, told } = await open();
+		const field = (place: string) => root.querySelector<HTMLInputElement>(`input[data-place="${place}"]`)!;
+		const write = (joint: string) => jointOf(joint).querySelector<HTMLButtonElement>('[data-testid="world-joint-write"]')!;
+		const parcel = shown([15, 15, 30]);
+		press(parcel.x, parcel.y);
+		assert.deepStrictEqual([scene.ground, !!handleAt(), write('wide').hidden, field('world:parameters.belt').readOnly], [true, true, false, false]);
+		const started = await begin();
+		assert.deepStrictEqual([scene.ground, handleAt(), write('wide').hidden, write('knob').hidden, field('world:parameters.belt').readOnly, field('world:objects[0].at[1]').readOnly, root.querySelector('[data-testid="world-numbers"]')!.classList.contains('read-only')], [false, undefined, true, true, true, true, true]);
+		// The selection is as it was, and another is made as before.
+		assert.strictEqual(root.querySelector('[data-testid="world-selected"]')!.textContent, 'parcelbody.+z');
+		const lamp = shown([45, -35, 10]);
+		press(lamp.x, lamp.y);
+		assert.deepStrictEqual([(told.at(-1) as { world: { object?: string } }).world.object, handleAt(), field('world:objects[3].at[0]').readOnly], ['runLamp', undefined, true]);
+		// A drag where the handle was turns the world. Delete and the keys of a field write nothing.
+		const turn = scene.look!.turn;
+		const arrow = onHandle(scene.look!, [45, -35, 5], { kind: 'arrow', axis: 2 });
+		drag(arrow, { x: arrow.x + 60, y: arrow.y });
+		await nextFrame();
+		assert.ok(scene.look!.turn !== turn);
+		view.focus();
+		view.removeSelectedObjects();
+		const belt = field('world:parameters.belt');
+		belt.focus();
+		key('ArrowUp', {}, belt);
+		key('Enter', {}, belt);
+		// A joint that a hand moves in Run has no Write, and one that was pressed before it went writes nothing.
+		stage.focus();
+		sliderOf('knob').focus();
+		key('End', {}, sliderOf('knob'));
+		write('knob').click();
+		await new Promise(resolve => setTimeout(resolve, 60));
+		assert.deepStrictEqual([steps.length, await read(WORLD_RESOURCE), started.disposed], [0, CONVEYOR, false]);
+
+		word('arrange').click();
+		await nextFrame();
+		assert.deepStrictEqual([mode(), scene.ground, !!handleAt(), write('knob').hidden, field('world:parameters.belt').readOnly, root.querySelector('[data-testid="world-numbers"]')!.classList.contains('read-only')], ['arrange', true, true, false, false, false]);
+		// Delete removes again, and the object of the last selection is the lamp.
+		view.focus();
+		view.removeSelectedObjects();
+		await until(() => steps.length === 1, 'the lamp removed');
+		assert.strictEqual(steps[0].label, 'Remove runLamp');
+	});
+
+	test('a text that was typed into a field and not written is written when the view goes to Run, before the run that starts with it', async () => {
+		const { root, word, steps, read, runs, until } = await open();
+		const belt = root.querySelector<HTMLInputElement>('input[data-place="world:parameters.belt"]')!;
+		belt.focus();
+		belt.value = '12';
+		belt.dispatchEvent(new Event('input', { bubbles: true }));
+		word('run').click();
+		await until(() => steps.length === 1, 'the number written');
+		assert.deepStrictEqual([steps[0].label, await read(WORLD_RESOURCE)], ['Change belt', CONVEYOR.replace('"belt": 0', '"belt": 12')]);
+		// The world built from the changed file runs, also where the run had begun before it was built.
+		await until(() => runs.last?.files.world.parameters.get('belt') === 12, 'the run with the number');
+		assert.deepStrictEqual(runs.runs.slice(0, -1).every(run => run.disposed), true);
+	});
+
+	test('Arrange puts every joint, with one that a slider had moved before Run, and every loose body back where it stood when Run was chosen', async () => {
+		const { root, scene, begin, word, sliderOf, key, strip, numbers, time, run, until } = await open();
+		// A hand lifts the knob and the width before Run: both are previews that the file does not have.
+		sliderOf('knob').focus();
+		key('End', {}, sliderOf('knob'));
+		await nextFrame();
+		assert.strictEqual(root.getAttribute('data-world-preview'), 'knob=270');
+		const started = await begin({ ...STARTED, moving: ['parcel', 'runLamp'] });
+		// The run moves the parcel by its joint and the lamp as a loose body, and a hand turns the knob back in the run.
+		started.events.frame(frameOf({ time: 1, joints: { belt: 60, travel: 60 }, poses: new Float32Array([1, 0, 0, 60, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 5, 0, 1, 0, -3, 0, 0, 1, -8]), findings: [{ kind: 'stalled', where: 'pcb.J2', at: 2, message: 'pcb.J2 stalls.' }] }));
+		sliderOf('knob').focus();
+		key('Home', {}, sliderOf('knob'));
+		await nextFrame();
+		assert.deepStrictEqual([root.getAttribute('data-world-preview'), scene.at(0, [0, 0, 0]), scene.at(3, [0, 0, 0]), strip().includes('pcb.J2 stalls.')], ['belt=60 travel=60', [60, 0, 0], [5, -3, -8], true]);
+		// Stop leaves both where they are.
+		run().click();
+		await until(() => started.disposed, 'the run stopped');
+		await nextFrame();
+		assert.deepStrictEqual([scene.at(0, [0, 0, 0]), scene.at(3, [0, 0, 0]), strip().includes('pcb.J2 stalls.')], [[60, 0, 0], [5, -3, -8], true]);
+		word('arrange').click();
+		await nextFrame();
+		assert.deepStrictEqual([root.getAttribute('data-world-preview'), scene.at(0, [0, 0, 0]), scene.at(3, [0, 0, 0]), strip(), numbers(), time().classList.contains('hidden')], ['knob=270', [0, 0, 0], [0, 0, 0], [], [], true]);
+	});
+
+	test('in Run, Escape clears a selection first and then goes to Arrange, and from there it does as before', async () => {
+		const { root, view, begin, mode, key, press, shown, word, runs } = await open();
+		const started = await begin();
+		const parcel = shown([15, 15, 30]);
+		press(parcel.x, parcel.y);
+		view.focus();
+		assert.strictEqual(key('Escape').defaultPrevented, true);
+		assert.deepStrictEqual([root.querySelector('[data-testid="world-selected"]')!.classList.contains('hidden'), mode(), started.disposed], [true, 'run', false]);
+		assert.strictEqual(key('Escape').defaultPrevented, true);
+		assert.deepStrictEqual([mode(), started.disposed], ['arrange', true]);
+		// With nothing left to put back, the key goes to Card Detail, which closes.
+		assert.strictEqual(key('Escape').defaultPrevented, false);
+		// A world that stopped in Run goes to Arrange as one that runs does.
+		const next = await begin();
+		root.querySelector<HTMLButtonElement>('[data-testid="world-run"]')!.click();
+		assert.deepStrictEqual([mode(), next.disposed], ['run', true]);
+		assert.strictEqual(key('Escape').defaultPrevented, true);
+		assert.deepStrictEqual([mode(), word('arrange').getAttribute('aria-checked'), runs.runs.length], ['arrange', 'true', 2]);
+	});
+
+	test('a file that leaves nothing to run goes to Arrange, an error of the file keeps the state, and another view in its place stops the run and keeps it too', async () => {
+		const { view, root, scene, begin, mode, states, write, until, runs, run } = await open();
+		let started = await begin();
+		// An error of the file: the run ends with the world, the state is kept, and the file put right runs again.
+		await write(CONVEYOR.replace('"world": 1,', '"world": 1'));
+		await until(() => root.getAttribute('data-world-state') === 'fileErrors', 'the error of the file');
+		assert.deepStrictEqual([started.disposed, mode(), states().classList.contains('hidden')], [true, 'run', true]);
+		const before = runs.last;
+		await write(CONVEYOR);
+		await until(() => root.getAttribute('data-world-state') === 'built' && runs.last !== before && !runs.last!.disposed, 'the run of the file put right');
+		assert.deepStrictEqual([mode(), states().classList.contains('hidden'), scene.ground], ['run', false, false]);
+		// Another view of the file shows in its place: the world stops, and it is in Run still when it is back.
+		started = runs.last!;
+		started.events.started(STARTED);
+		view.setVisible(false);
+		assert.deepStrictEqual([started.disposed, mode()], [true, 'run']);
+		view.setVisible(true);
+		assert.deepStrictEqual([mode(), run().textContent, run().classList.contains('hidden')], ['run', 'Run', false]);
+		// The file loses its board, its drives, and its senses: there is nothing to run, and the view is in Arrange without the switch.
+		await write(JSON.stringify({ world: 1, objects: [{ name: 'box', steps: [{ name: 'body', do: 'box', from: [0, 0, 0], to: [10, 10, 10] }] }] }));
+		await until(() => mode() === 'arrange', 'the view in Arrange');
+		assert.deepStrictEqual([states().classList.contains('hidden'), root.classList.contains('states-shown'), scene.ground, run().classList.contains('hidden')], [true, false, true, true]);
 	});
 
 	test('a joint that changes the steps of an object moves it by its placement alone while the world runs, and the strip says so; a firmware that is not there is said, and the run waits for it', async () => {
@@ -322,8 +481,8 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		assert.deepStrictEqual([scene.heats, root.getAttribute('data-world-heats'), numbers(), strip().some(line => line?.includes('has no "most"'))], [[], null, [], false]);
 	});
 
-	test('a trail\'s points are added to its buffer as they are told, in its colour; it stays after Stop, Run draws on after it, a new start puts it back as it was at Run, and the Reset of a joint a drive moves and Escape take it away (D189)', async () => {
-		const { root, scene, begin, run, until, view, key, fileService, runs, jointOf, sliderOf } = await open(PRINTER);
+	test('a trail\'s points are added to its buffer as they are told, in its colour; it stays after Stop, Run draws on after it, a new start puts it back as it was at Run, and the Reset of a joint a drive moves and Arrange take it away (D189)', async () => {
+		const { root, scene, begin, run, until, fileService, runs, jointOf, sliderOf, key, word } = await open(PRINTER);
 		let started = await begin(PRINTER_STARTED);
 		started.events.frame(frameOf({ trails: { nozzle: { kept: told([10, 10, 0.25, 1]), open: told([30, 10, 0.25, 0], [30, 20, 0.25, 0]) } } }));
 		assert.deepStrictEqual([scene.trails.map(trail => [trail.count, trail.color]), scene.polylines(0), root.getAttribute('data-world-trails')], [[[3, [255, 140, 26]]], [[[10, 10, 0.25], [30, 10, 0.25], [30, 20, 0.25]]], 'nozzle 3 1 10,10,0.25 30,20,0.25']);
@@ -356,13 +515,14 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		jointOf('x').querySelector<HTMLButtonElement>('[data-testid="world-joint-reset"]')!.click();
 		await nextFrame();
 		assert.deepStrictEqual([scene.trails[0].count, root.getAttribute('data-world-trails')], [0, null]);
-		// A trail drawn and nothing moved: Escape takes the trail away, and a second Escape goes on to the selection.
+		// A trail drawn and nothing moved: Arrange takes the trail away.
 		started = await begin(PRINTER_STARTED);
 		started.events.frame(frameOf({ trails: { nozzle: { kept: told([10, 10, 0.25, 1]), open: told([12, 10, 0.25, 0]) } } }));
 		run().click();
 		await until(() => started.disposed, 'the run stopped');
-		view.focus();
-		assert.deepStrictEqual([scene.trails[0].count, key('Escape').defaultPrevented, scene.trails[0].count], [2, true, 0]);
+		assert.strictEqual(scene.trails[0].count, 2);
+		word('arrange').click();
+		assert.deepStrictEqual([scene.trails[0].count, root.getAttribute('data-world-trails')], [0, null]);
 	});
 
 	test('a trail that came to the 100,000 points a trail is drawn with is said in a quiet line while the world runs (D189)', async () => {
@@ -454,11 +614,12 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		assert.deepStrictEqual([entry.querySelector('.basehalf-world-view-serial-send')!.classList.contains('hidden'), line().textContent], [true, 'job.gcode: 3 lines sent, each answered']);
 	});
 
-	test('a world without a board has no Run, and closing the view ends the run', async () => {
+	test('a world without a board has no switch and no Run, and closing the view ends the run', async () => {
 		const plain = await createWorldView(store, JSON.stringify({ world: 1, objects: [{ name: 'box', steps: [{ name: 'body', do: 'box', from: [0, 0, 0], to: [10, 10, 10] }] }] }));
 		await plain.view.open(plain.state);
 		await plain.until(() => plain.root.getAttribute('data-world-state') === 'built', 'the world built');
-		assert.strictEqual(plain.root.querySelector('[data-testid="world-run"]')!.classList.contains('hidden'), true);
+		assert.deepStrictEqual(['world-run', 'world-states'].map(testId => plain.root.querySelector(`[data-testid="${testId}"]`)!.classList.contains('hidden')), [true, true]);
+		assert.deepStrictEqual([plain.root.getAttribute('data-world-mode'), plain.scene.ground], ['arrange', true]);
 		const { view, begin } = await open();
 		const started = await begin();
 		view.dispose();

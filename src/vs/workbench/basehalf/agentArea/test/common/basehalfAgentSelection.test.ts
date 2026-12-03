@@ -173,6 +173,25 @@ suite('BaseHalfAgentSelection', () => {
 		assert.deepStrictEqual(baseHalfAgentSelectionLabel(selected).text, 'lid: lip.side.2');
 	});
 
+	test('several objects of a world are recorded as a list, each with the file its steps are in, and the label counts them (D215)', () => {
+		const world = { path: 'device/device.world.json', isFolder: false, caption: { name: 'device.world.json', icon: 'file' as const } };
+		const objects = [{ object: 'base' }, { object: 'lid', file: 'device/parts/lid.world.json' }];
+		const selected = baseHalfAgentSelectionFor({ ...canvas, detail: world, world: { path: world.path, world: { objects } } });
+		assert.deepStrictEqual(selected, { selected: 'world', path: 'device/device.world.json', caption: world.caption, objects });
+		assert.strictEqual(serializeBaseHalfAgentSelection(selected), [
+			'# What the user selected last in BaseHalf. BaseHalf rewrites this file; see the basehalf skill.',
+			'selected: "world"',
+			'path: "device/device.world.json"',
+			'objects:',
+			'  - object: "base"',
+			'  - object: "lid"',
+			'    file: "device/parts/lid.world.json"',
+			''
+		].join('\n'));
+		assert.deepStrictEqual(toPlain(parseYaml(serializeBaseHalfAgentSelection(selected), [])), { selected: 'world', path: 'device/device.world.json', objects });
+		assert.deepStrictEqual(baseHalfAgentSelectionLabel(selected), { icon: 'file', text: '2 objects' });
+	});
+
 	test('the status bar names the selected object and face of a world, and the world itself by its caption', () => {
 		const world = { path: 'device/enclosure.world.json', isFolder: false, caption: { name: 'enclosure.world.json', icon: 'file' as const } };
 		const label = (part: { object?: string; step?: string; face?: string; point?: readonly [number, number, number] }) =>

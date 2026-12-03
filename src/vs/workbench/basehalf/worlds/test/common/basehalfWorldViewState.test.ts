@@ -12,12 +12,16 @@ import {
 	baseHalfWorldFileOfObject,
 	baseHalfWorldProblems,
 	baseHalfWorldSelectedFaces,
+	baseHalfWorldSelectedObjects,
 	baseHalfWorldSelectionAt,
 	baseHalfWorldSelectionForAgents,
+	baseHalfWorldSelectionLabel,
 	baseHalfWorldSharedVolumeText,
 	baseHalfWorldStepOfFace,
+	IBaseHalfWorldSelection,
 	IBaseHalfWorldViewObject,
-	keepBaseHalfWorldSelection
+	keepBaseHalfWorldSelection,
+	toggleBaseHalfWorldSelection
 } from '../../common/basehalfWorldViewState.js';
 
 suite('BaseHalf: what the world view holds of a built world', () => {
@@ -101,10 +105,43 @@ suite('BaseHalf: what the world view holds of a built world', () => {
 
 	test('a selection tints every face of its name, and a selected object none', () => {
 		const face = { object: 'shell', face: { name: 'hollow.inside.body.-z', point: [0, 0, 2] as const } };
-		assert.deepStrictEqual(baseHalfWorldSelectedFaces(face, objects), { body: 0, faces: [1, 4] });
-		assert.deepStrictEqual(baseHalfWorldSelectedFaces({ object: 'lid' }, objects), { body: 1, faces: undefined });
-		assert.strictEqual(baseHalfWorldSelectedFaces(undefined, objects), undefined);
-		assert.strictEqual(baseHalfWorldSelectedFaces({ object: 'gone' }, objects), undefined);
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces(face, objects), [{ body: 0, faces: [1, 4] }]);
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces({ object: 'lid' }, objects), [{ body: 1, faces: undefined }]);
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces(undefined, objects), []);
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces({ object: 'gone' }, objects), []);
+		// Of several objects each body is marked, and none is tinted.
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces({ object: 'lid', more: ['shell', 'gone'] }, objects), [{ body: 1, faces: undefined }, { body: 0, faces: undefined }]);
+	});
+
+	test('a click with Shift held adds an object to the selection and takes it out again, and leaves no face in it', () => {
+		const face = { object: 'shell', face: { name: 'corners', point: [0, 0, 0] as const } };
+		const one = toggleBaseHalfWorldSelection(undefined, 'shell');
+		const two = toggleBaseHalfWorldSelection(face, 'lid');
+		const three = toggleBaseHalfWorldSelection(two, 'knob');
+		assert.deepStrictEqual([one, two, three], [{ object: 'shell' }, { object: 'shell', more: ['lid'] }, { object: 'shell', more: ['lid', 'knob'] }]);
+		// The first of them goes out as any other does, and with the last one nothing is selected.
+		assert.deepStrictEqual(toggleBaseHalfWorldSelection(three, 'shell'), { object: 'lid', more: ['knob'] });
+		assert.deepStrictEqual(toggleBaseHalfWorldSelection(two, 'lid'), { object: 'shell' });
+		assert.strictEqual(toggleBaseHalfWorldSelection(one, 'shell'), undefined);
+		// A face goes out with its object.
+		assert.strictEqual(toggleBaseHalfWorldSelection(face, 'shell'), undefined);
+		assert.deepStrictEqual([undefined, face, three].map(baseHalfWorldSelectedObjects), [[], ['shell'], ['shell', 'lid', 'knob']]);
+		assert.deepStrictEqual([one, face, three].map(selection => baseHalfWorldSelectionLabel(selection!)), ['shell', 'shell: corners', '3 objects']);
+	});
+
+	test('several selected objects are recorded as a list in the order they were selected, each with the file its steps are in', () => {
+		const part: IBaseHalfWorldViewObject = { ...lid, file: 'parts/lid.world.json' };
+		const told = baseHalfWorldSelectionForAgents('device.world.json', { object: 'lid', more: ['shell'] }, [shell, part]);
+		assert.deepStrictEqual(told, { path: 'device.world.json', world: { objects: [{ object: 'lid', file: 'parts/lid.world.json' }, { object: 'shell' }] } });
+	});
+
+	test('of several selected objects those a build still has stay selected', () => {
+		const several: IBaseHalfWorldSelection = { object: 'shell', more: ['lid', 'knob'] };
+		const knob: IBaseHalfWorldViewObject = { ...lid, name: 'knob' };
+		assert.strictEqual(keepBaseHalfWorldSelection(several, [shell, lid, knob]), several);
+		assert.deepStrictEqual(keepBaseHalfWorldSelection(several, [lid, knob]), { object: 'lid', more: ['knob'] });
+		assert.deepStrictEqual(keepBaseHalfWorldSelection(several, [knob]), { object: 'knob' });
+		assert.strictEqual(keepBaseHalfWorldSelection(several, []), undefined);
 	});
 
 	test('a selected face stays selected through a build while a face of its name is left on its object', () => {
@@ -112,7 +149,7 @@ suite('BaseHalf: what the world view holds of a built world', () => {
 		// The faces have other places after the build, and the name is still there.
 		const rebuilt: IBaseHalfWorldViewObject = { ...shell, faces: ['corners', 'post.side', 'hollow.inside.body.-z'] };
 		assert.strictEqual(keepBaseHalfWorldSelection(selection, [lid, rebuilt]), selection);
-		assert.deepStrictEqual(baseHalfWorldSelectedFaces(selection, [lid, rebuilt]), { body: 1, faces: [2] });
+		assert.deepStrictEqual(baseHalfWorldSelectedFaces(selection, [lid, rebuilt]), [{ body: 1, faces: [2] }]);
 		// The name is gone from the object, though another object has a face of that name.
 		const without: IBaseHalfWorldViewObject = { ...shell, faces: ['corners', 'post.side'] };
 		assert.strictEqual(keepBaseHalfWorldSelection(selection, [without, { ...lid, faces: ['hollow.inside.body.-z'] }]), undefined);

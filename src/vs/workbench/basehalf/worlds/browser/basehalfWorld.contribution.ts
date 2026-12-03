@@ -84,9 +84,10 @@ KeybindingsRegistry.registerCommandAndKeybindingRule({
 	handler: () => BaseHalfWorldView.withKeyboard?.fit()
 });
 
-// Delete and Backspace take the selected object out of the world's file while the keyboard is on the world,
-// and edit the text of a field of the panel of numbers while it is there (docs/specs/worlds.md, "Changing a
-// world by hand"). The key is a command, as the canvas's Delete is: a user gives it another key or takes it away.
+// Delete and Backspace take the selected objects out of the world's file while the keyboard is on the world and
+// the view is in Arrange, and edit the text of a field of the panel of numbers while it is there
+// (docs/specs/worlds.md, "Changing a world by hand"). The key is a command, as the canvas's Delete is: a user
+// gives it another key or takes it away.
 export const BASEHALF_WORLD_REMOVE_OBJECT_COMMAND_ID = 'basehalf.world.removeObject';
 KeybindingsRegistry.registerCommandAndKeybindingRule({
 	id: BASEHALF_WORLD_REMOVE_OBJECT_COMMAND_ID,
@@ -95,5 +96,5 @@ KeybindingsRegistry.registerCommandAndKeybindingRule({
 	primary: KeyCode.Delete,
 	secondary: [KeyCode.Backspace],
 	mac: { primary: KeyCode.Delete, secondary: [KeyCode.Backspace, KeyMod.CtrlCmd | KeyCode.Backspace] },
-	handler: () => BaseHalfWorldView.withKeyboard?.removeSelectedObject()
+	handler: () => BaseHalfWorldView.withKeyboard?.removeSelectedObjects()
 });

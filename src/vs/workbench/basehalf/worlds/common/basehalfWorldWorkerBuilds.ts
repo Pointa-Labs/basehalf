@@ -274,7 +274,7 @@ export class BaseHalfWorldWorkerBuilds {
 					const mesh = meshes.get(object.name);
 					return mesh ? baseHalfWorldPictureBodies(mesh, color(object.color, wanted.bodyColor), object.faceColors, written => color(written, wanted.bodyColor)) : [];
 				}),
-				{ width: wanted.width, height: wanted.height, view: wanted.view, background: undefined, edgeColor: wanted.edgeColor });
+				{ width: wanted.width, height: wanted.height, view: wanted.view, nearAndFar: wanted.nearAndFar, background: undefined, edgeColor: wanted.edgeColor });
 			picture = { width: drawn.width, height: drawn.height, pixels: drawn.pixels };
 			transfer.push(drawn.pixels.buffer);
 		}
