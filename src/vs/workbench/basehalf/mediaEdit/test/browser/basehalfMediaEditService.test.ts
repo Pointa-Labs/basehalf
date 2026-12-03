@@ -14,7 +14,7 @@ import { BaseHalfFilePart, IBaseHalfFileClonesService } from '../../../../../pla
 import { IBaseHalfFileTimesService } from '../../../../../platform/basehalfFiles/common/basehalfFileTimes.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { TestDialogService } from '../../../../../platform/dialogs/test/common/testDialogService.js';
-import { FileSystemProviderCapabilities, IFileDeleteOptions } from '../../../../../platform/files/common/files.js';
+import { FileSystemProviderCapabilities, FileType, IFileDeleteOptions, IStat } from '../../../../../platform/files/common/files.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
@@ -44,9 +44,18 @@ const CACHE = joinPath(WORKSPACE, '.bh', 'cache', 'edit');
 /** A disk with a Trash: what goes there is listed, and leaves the disk. */
 class TrashingFileSystemProvider extends InMemoryFileSystemProvider {
 	readonly trashed: string[] = [];
+	/** Paths that are symbolic links. */
+	readonly links = new Set<string>();
+	/** Paths of files that were made long ago. */
+	readonly old = new Set<string>();
 
 	override get capabilities(): FileSystemProviderCapabilities {
 		return super.capabilities | FileSystemProviderCapabilities.Trash;
+	}
+
+	override async stat(resource: URI): Promise<IStat> {
+		const stat = await super.stat(resource);
+		return { ...stat, type: this.links.has(resource.path) ? stat.type | FileType.SymbolicLink : stat.type, ctime: this.old.has(resource.path) ? 0 : stat.ctime };
 	}
 
 	override async delete(resource: URI, opts: IFileDeleteOptions): Promise<void> {
@@ -161,7 +170,13 @@ suite('BaseHalfMediaEditService', () => {
 		const cacheNames = async () => ((await fileService.resolve(CACHE).catch(() => undefined))?.children ?? []).filter(child => child.isFile).map(child => child.name);
 		const undo = () => Promise.resolve(undoRedoService.undo(BASEHALF_CANVAS_UNDO_REDO_SOURCE));
 		const redo = () => Promise.resolve(undoRedoService.redo(BASEHALF_CANVAS_UNDO_REDO_SOURCE));
-		return { fileService, service, clones, notifications, prompts, trashed: provider.trashed, deletes, undoRedoService, lifecycleService, bytesOf, same, recordOf, cacheNames, undo, redo };
+		return { fileService, provider, service, clones, notifications, prompts, trashed: provider.trashed, deletes, undoRedoService, lifecycleService, bytesOf, same, recordOf, cacheNames, undo, redo };
+	}
+
+	/** Every file below a folder, or the file itself. */
+	async function listBelow(fileService: FileService, resource: URI): Promise<string[]> {
+		const stat = await fileService.resolve(resource);
+		return stat.isFile ? [relativePath(WORKSPACE, resource)!] : (await Promise.all((stat.children ?? []).map(child => listBelow(fileService, child.resource)))).flat();
 	}
 
 	/** The frames that a video shows, after its edit list: a trim's copy holds hidden ones from the key frame before its start (D99). */
@@ -417,6 +432,68 @@ suite('BaseHalfMediaEditService', () => {
 			record: [{ start: 0, end: 1 }],
 			writing: undefined
 		});
+	});
+
+	test('nothing is written or deleted through a symbolic link: the change says so, and the file stays as it was', async () => {
+		const result: Record<string, unknown> = {};
+		for (const link of ['.bh/cache', '.bh/cache/edit', '.bh/cache/edit/shown', '.bh/mirror', '.bh/mirror/takes/take.wav', '.bh/mirror/takes/take.wav/original.wav', '.bh/mirror/takes/take.wav/edit.yaml']) {
+			const { fileService, provider, service, clones, notifications, bytesOf, same } = setUp();
+			const wav = makeWav();
+			await fileService.writeFile(SOUND, VSBuffer.wrap(wav));
+			// Files as old as those that a closed window left, which go at the next write.
+			for (const other of [joinPath(CACHE, 'old.wav'), joinPath(CACHE, 'shown', 'old.wav')]) {
+				await fileService.writeFile(other, VSBuffer.fromString('not of BaseHalf'));
+				provider.old.add(other.path);
+			}
+			const resource = joinPath(WORKSPACE, ...link.split('/'));
+			if (/\/(?:original\.wav|edit\.yaml)$/.test(link)) {
+				await fileService.writeFile(resource, VSBuffer.fromString('not of BaseHalf'));
+			} else {
+				await fileService.createFolder(resource);
+			}
+			const before = await listBelow(fileService, resource);
+			const state = await service.readEditState(SOUND_FILE);
+			provider.links.add(resource.path);
+			let made = 0;
+			const clone = clones.service.clone;
+			clones.service.clone = async (source, target) => { made++; return clone(source, target); };
+			service.change(SOUND_FILE, state, { keep: [{ start: 0, end: 1 }] }, 'Trim take.wav');
+			await service.flush(SOUND);
+			// The editor's own copy of the source is refused too where it would be behind the link.
+			const copy = link.startsWith('.bh/cache') ? await service.copySource(SOUND_FILE, state).then(() => 'made', () => 'refused') : undefined;
+			const after = await listBelow(fileService, resource);
+			const texts = await Promise.all(after.map(async path => VSBuffer.wrap(await bytesOf(joinPath(WORKSPACE, ...path.split('/')))).toString()));
+			result[link] = [notifications, same(await bytesOf(SOUND), wav), made, copy, JSON.stringify(after) === JSON.stringify(before) && texts.every(text => text === 'not of BaseHalf')];
+		}
+
+		const told = ['error: BaseHalf could not save the edit of take.wav: BaseHalf\'s own folder is behind a symbolic link, and BaseHalf doesn\'t change files through links. [Try Again]'];
+		assert.deepStrictEqual(result, {
+			'.bh/cache': [told, true, 0, 'refused', true],
+			'.bh/cache/edit': [told, true, 0, 'refused', true],
+			'.bh/cache/edit/shown': [told, true, 0, 'refused', true],
+			'.bh/mirror': [told, true, 0, undefined, true],
+			'.bh/mirror/takes/take.wav': [told, true, 0, undefined, true],
+			'.bh/mirror/takes/take.wav/original.wav': [told, true, 0, undefined, true],
+			'.bh/mirror/takes/take.wav/edit.yaml': [told, true, 0, undefined, true],
+		});
+	});
+
+	test('what a symbolic link leads to is no original: the file is edited as it is', async () => {
+		const { fileService, provider, service, recordOf, bytesOf } = setUp();
+		await fileService.writeFile(SOUND, VSBuffer.wrap(makeWav()));
+		service.change(SOUND_FILE, await service.readEditState(SOUND_FILE), { keep: [{ start: 0, end: 1 }] }, 'Trim take.wav');
+		await service.flush(SOUND);
+		// The same bytes at another time are read from the disk again, and are still the result of the record.
+		await timeout(5);
+		await fileService.writeFile(SOUND, VSBuffer.wrap(await bytesOf(SOUND)));
+		const edited = await service.readEditState(SOUND_FILE);
+		provider.links.add(joinPath(SOUND_INFORMATION, 'original.wav').path);
+		const linked = await service.readEditState(SOUND_FILE);
+		assert.deepStrictEqual([!!await recordOf(SOUND_INFORMATION), ...[edited, linked].map(state => [relativePath(WORKSPACE, state.source), !!state.record])], [
+			true,
+			['.bh/mirror/takes/take.wav/original.wav', true],
+			['takes/take.wav', false]
+		]);
 	});
 
 	test('the record says the fingerprint of the file it made: a file another program changed is edited as it is, and its first change keeps it as the new original, the originals before to the Trash beside it (D85)', async () => {

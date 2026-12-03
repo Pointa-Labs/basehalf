@@ -11,7 +11,7 @@ import { joinPath, relativePath } from '../../../../../base/common/resources.js'
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
-import { FileSystemProviderCapabilities, IFileDeleteOptions, IFileService } from '../../../../../platform/files/common/files.js';
+import { FileSystemProviderCapabilities, FileType, IFileDeleteOptions, IFileService, IStat } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { serializeBaseHalfEditRecord } from '../../common/basehalfEditRecord.js';
@@ -26,9 +26,21 @@ const RECORD = serializeBaseHalfEditRecord({ original: 'original.mp4', result: {
 /** A disk with a Trash: what goes there is listed, and leaves the disk. */
 class TrashingFileSystemProvider extends InMemoryFileSystemProvider {
 	readonly trashed: string[] = [];
+	/** Paths that are symbolic links. */
+	readonly links = new Set<string>();
 
 	override get capabilities(): FileSystemProviderCapabilities {
 		return super.capabilities | FileSystemProviderCapabilities.Trash;
+	}
+
+	override async stat(resource: URI): Promise<IStat> {
+		const stat = await super.stat(resource);
+		return this.links.has(resource.path) ? { ...stat, type: stat.type | FileType.SymbolicLink } : stat;
+	}
+
+	override async readdir(resource: URI): Promise<[string, FileType][]> {
+		const entries = await super.readdir(resource);
+		return entries.map(([name, type]) => [name, this.links.has(`${resource.path}/${name}`) ? type | FileType.SymbolicLink : type]);
 	}
 
 	override async delete(resource: URI, opts: IFileDeleteOptions): Promise<void> {
@@ -170,6 +182,32 @@ suite('BaseHalfGoneOriginals', () => {
 			trashed: [],
 			left: [],
 			marked: ['.bh/mirror/shot.mp4/edit.yaml', '.bh/mirror/shot.mp4/original.mp4']
+		});
+	});
+
+	test('nothing is written, noted, or sent to the Trash through a symbolic link', async () => {
+		const longAgo = NOW - BASEHALF_GONE_ORIGINAL_MS - DAY;
+		const result: Record<string, unknown> = {};
+		for (const link of ['.bh/cache', NOTES, '.bh/mirror', '.bh/mirror/shots', '.bh/mirror/shots/gone.mp4', '.bh/mirror/shots/gone.mp4/edit.yaml']) {
+			// One original is due, and one is noted the first time.
+			const harness = await open({ ...edited('shots/gone.mp4'), ...edited('shots/new.mp4'), [NOTES]: JSON.stringify({ 'shots/gone.mp4': longAgo }) });
+			harness.provider.links.add(joinPath(WORKSPACE, ...link.split('/')).path);
+			const before = JSON.stringify(await harness.files());
+			await harness.sweep(NOW);
+			const after = await harness.files();
+			result[link] = [harness.provider.trashed, JSON.stringify(after) === before, after[NOTES] && JSON.parse(after[NOTES])];
+		}
+
+		const due = { 'shots/gone.mp4': longAgo };
+		assert.deepStrictEqual(result, {
+			// The notes stay as they are; the original that is due goes, from its own place.
+			'.bh/cache': [['.bh/mirror/shots/gone.mp4/gone original.mp4'], false, due],
+			'.bh/cache/gone-originals.json': [['.bh/mirror/shots/gone.mp4/gone original.mp4'], false, due],
+			// What is behind a link is not looked at, so it is not gone either.
+			'.bh/mirror': [[], true, due],
+			'.bh/mirror/shots': [[], false, undefined],
+			'.bh/mirror/shots/gone.mp4': [[], false, { 'shots/new.mp4': NOW }],
+			'.bh/mirror/shots/gone.mp4/edit.yaml': [[], false, { 'shots/new.mp4': NOW }],
 		});
 	});
 });

@@ -1107,6 +1107,19 @@ suite('BaseHalfVideoGenerationService', () => {
 		harness.dispose();
 	}));
 
+	test('a partial download is never removed through a symbolic link', async () => {
+		const harness = await createHarness();
+		const path = '.bh/cache/generation/20261022T075800-dead0001-1.part';
+		await harness.write(path, 'partial');
+		harness.provider.links.add('/workspace/.bh/cache/generation');
+		await harness.first.service.deleteQuietly(harness.resource(path));
+		const behindLink = await harness.exists(path);
+		harness.provider.links.clear();
+		await harness.first.service.deleteQuietly(harness.resource(path));
+		assert.deepStrictEqual([behindLink, await harness.exists(path)], [true, false]);
+		harness.dispose();
+	});
+
 	test('a generation that finished while no window asked lands, however long after its start it is asked', () => runWithFakedTimers({ startTime: START, maxTaskCount: 10_000 }, async () => {
 		// The laptop slept, or BaseHalf was closed, for three hours; the provider finished long ago.
 		const running = staleTask('running', { startedAt: START - 3 * 60 * 60_000 });

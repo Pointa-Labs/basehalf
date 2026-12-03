@@ -24,6 +24,7 @@ import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uri
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IBaseHalfCanvasMirrorService } from '../../canvas/common/basehalfCanvasMirror.js';
 import { IBaseHalfMovedItemsService } from '../../upkeep/common/basehalfMovedItemsService.js';
+import { baseHalfAssertBhPathComponentsNotSymbolicLink } from '../../workspace/common/basehalfMirrorTree.js';
 import { IBaseHalfWorkspaceMutationCoordinator } from '../../workspace/common/basehalfWorkspaceMutation.js';
 import { baseHalfGenerationChoice, baseHalfGenerationClaimWinner, baseHalfGenerationInfoOfMade, baseHalfGenerationNameOrdinal, baseHalfGenerationNameParts, BaseHalfGenerationPathKey, baseHalfGenerationTaskCardIndex, baseHalfGenerationTaskNamesCard, createBaseHalfGenerationTask, createBaseHalfGenerationTaskId, failBaseHalfGenerationCard, failBaseHalfGenerationTask, IBaseHalfGenerationInfo, IBaseHalfGenerationTask, isBaseHalfGenerationTaskEnded, isBaseHalfGenerationTaskSettled, isBaseHalfGenerationTaskStale, reviveBaseHalfGenerationTask, runBaseHalfGenerationTask, stopBaseHalfGenerationTask, submitBaseHalfGenerationTask } from '../common/basehalfGenerationInfo.js';
 import { BaseHalfVideoImageFormat, BaseHalfVideoModeId, BaseHalfVideoParams, baseHalfVideoRefusedParam, findBaseHalfVideoModel, findBaseHalfVideoProvider, IBaseHalfVideoCatalog, IBaseHalfVideoGenerationChoice, IBaseHalfVideoModelRef, IBaseHalfVideoPlannedMedia, IBaseHalfVideoProviderAccess, IBaseHalfVideoSubmitRequest, baseHalfModelOutputCount, normalizeBaseHalfVideoParams } from '../common/basehalfVideoCatalog.js';
@@ -849,9 +850,14 @@ export class BaseHalfVideoGenerationService extends Disposable implements IBaseH
 		}
 	}
 
-	async deleteQuietly(resource: URI): Promise<void> {
+	/** Removes a partial download, never through a link. */
+	async deleteQuietly(part: URI): Promise<void> {
+		const folder = this.workspaceContextService.getWorkspaceFolder(part)?.uri;
 		try {
-			await this.fileService.del(resource, { useTrash: false });
+			if (folder) {
+				await baseHalfAssertBhPathComponentsNotSymbolicLink(this.fileService, folder, part);
+				await this.fileService.del(part, { useTrash: false });
+			}
 		} catch {
 			// Already gone.
 		}

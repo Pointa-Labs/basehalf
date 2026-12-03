@@ -9,7 +9,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { FileOperationResult, IFileService, toFileOperationResult } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { baseHalfEnsureMirrorIgnoreFile } from '../../workspace/common/basehalfMirrorIgnore.js';
-import { baseHalfIsMirrorSubtree, baseHalfMirrorPathSegments, baseHalfWalkMirror } from '../../workspace/common/basehalfMirrorTree.js';
+import { baseHalfAssertBhPathComponentsNotSymbolicLink, baseHalfIsMirrorSubtree, baseHalfMirrorPathSegments, baseHalfWalkMirror } from '../../workspace/common/basehalfMirrorTree.js';
 import { BASEHALF_EDIT_RECORD_FILE, baseHalfIsEditOriginalName, parseBaseHalfEditRecord } from './basehalfEditRecord.js';
 import { baseHalfIsWorkspaceFolderMarked } from '../../workspace/common/basehalfSourceTreeMarker.js';
 
@@ -190,6 +190,8 @@ async function readNotes(fileService: IFileService, resource: URI): Promise<Reco
 }
 
 async function writeNotes(fileService: IFileService, workspaceFolder: URI, resource: URI, notes: Record<string, number>): Promise<void> {
+	// A write through a link would change a file that is not BaseHalf's.
+	await baseHalfAssertBhPathComponentsNotSymbolicLink(fileService, workspaceFolder, resource);
 	if (!Object.keys(notes).length) {
 		await fileService.del(resource).catch(() => undefined);
 		return;

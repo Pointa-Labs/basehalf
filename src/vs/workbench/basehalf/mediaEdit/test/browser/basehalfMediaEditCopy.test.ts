@@ -11,6 +11,7 @@ import { joinPath } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IBaseHalfFileClonesService } from '../../../../../platform/basehalfFiles/common/basehalfFileClones.js';
+import { FileType, IStat } from '../../../../../platform/files/common/files.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
@@ -23,13 +24,24 @@ import { baseHalfTestAssemble } from './basehalfVideoTrimFixtures.js';
 const WORKSPACE = URI.file('/workspace');
 const RECORD = 'original: "original.mp4"\nresult:\n  size: 9\n  hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"\nkeep:\n  - start: 1\n    end: 2\n';
 
+/** A disk on which some paths are symbolic links. */
+class LinkingFileSystemProvider extends InMemoryFileSystemProvider {
+	readonly links = new Set<string>();
+
+	override async stat(resource: URI): Promise<IStat> {
+		const stat = await super.stat(resource);
+		return this.links.has(resource.path) ? { ...stat, type: stat.type | FileType.SymbolicLink } : stat;
+	}
+}
+
 suite('BaseHalfMediaEditCopy', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
 
 	async function setUp(files: Record<string, string>) {
 		const store = disposables.add(new DisposableStore());
 		const fileService = store.add(new FileService(new NullLogService()));
-		store.add(fileService.registerProvider(Schemas.file, store.add(new InMemoryFileSystemProvider())));
+		const provider = store.add(new LinkingFileSystemProvider());
+		store.add(fileService.registerProvider(Schemas.file, provider));
 		for (const [path, text] of Object.entries(files)) {
 			await fileService.writeFile(joinPath(WORKSPACE, ...path.split('/')), VSBuffer.fromString(text));
 		}
@@ -50,7 +62,7 @@ suite('BaseHalfMediaEditCopy', () => {
 			logService: new NullLogService()
 		};
 		const text = async (path: string) => (await fileService.readFile(joinPath(WORKSPACE, ...path.split('/'))).catch(() => undefined))?.value.toString();
-		return { services, cloned, text };
+		return { services, provider, cloned, text };
 	}
 
 	const pair = (source: string, target: string) => ({ source: joinPath(WORKSPACE, ...source.split('/')), target: joinPath(WORKSPACE, ...target.split('/')) });
@@ -78,6 +90,32 @@ suite('BaseHalfMediaEditCopy', () => {
 			inFolder: [RECORD, 'the video'],
 			unreadable: undefined,
 			kept: ['original: "original.mp4"\n', undefined]
+		});
+	});
+
+	test('what a symbolic link leads to is no original: a copy gets neither it nor the record', async () => {
+		const { services, provider, cloned, text } = await setUp({
+			'.bh/mirror/shot.mp4/edit.yaml': RECORD,
+			'.bh/mirror/shot.mp4/original.mp4': 'a file of the user elsewhere'
+		});
+		provider.links.add('/workspace/.bh/mirror/shot.mp4/original.mp4');
+		const failed = await copyBaseHalfMediaEdits(services, [pair('shot.mp4', 'shot copy.mp4')]);
+		assert.deepStrictEqual({ failed, cloned, record: await text('.bh/mirror/shot copy.mp4/edit.yaml') }, { failed: [], cloned: [], record: undefined });
+	});
+
+	test('a copy whose card information is behind a symbolic link gets no original there, and is named as one that has none', async () => {
+		const { services, provider, cloned, text } = await setUp({
+			'.bh/mirror/shots/shot.mp4/edit.yaml': RECORD,
+			'.bh/mirror/shots/shot.mp4/original.mp4': 'the video',
+			'.bh/mirror/linked/other.txt': 'not of BaseHalf'
+		});
+		provider.links.add('/workspace/.bh/mirror/linked');
+		const failed = await copyBaseHalfMediaEdits(services, [pair('shots/shot.mp4', 'linked/shot.mp4')]);
+		assert.deepStrictEqual({ failed: failed.map(String), cloned, there: await text('.bh/mirror/linked/shot.mp4/edit.yaml'), other: await text('.bh/mirror/linked/other.txt') }, {
+			failed: [joinPath(WORKSPACE, 'linked', 'shot.mp4').toString()],
+			cloned: [],
+			there: undefined,
+			other: 'not of BaseHalf'
 		});
 	});
 });

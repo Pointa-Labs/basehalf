@@ -13,7 +13,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { baseHalfEnsureMirrorIgnoreFile } from '../../workspace/common/basehalfMirrorIgnore.js';
-import { baseHalfAssertBhPathComponentsNotSymbolicLink } from '../../workspace/common/basehalfMirrorTree.js';
+import { baseHalfAssertBhPathComponentsNotSymbolicLink, baseHalfAssertMirrorPathComponentsNotSymbolicLink, BaseHalfMirrorSymbolicLinkError } from '../../workspace/common/basehalfMirrorTree.js';
 import { BASEHALF_MARKDOWN_ATTACHMENT_MAX_BYTES, IBaseHalfMarkdownRichNoteItem, IBaseHalfMarkdownRichNoteItemFailure } from './basehalfMarkdownRichWebviewProtocol.js';
 import { baseHalfNoteLinkDestinationRanges, baseHalfNoteLinkPath, baseHalfNoteStoreLinks } from './basehalfNoteFileLinks.js';
 import {
@@ -218,6 +218,7 @@ export class BaseHalfMarkdownAttachmentService implements IBaseHalfMarkdownAttac
 	 * another note's file.
 	 */
 	private async cloneIn(documentResource: URI, noteText: string, resource: URI): Promise<IBaseHalfStoredMarkdownAttachment> {
+		await baseHalfAssertStoredFileIsNoLink(this.fileService, resource);
 		const stored = await this.inQueue(documentResource, () => this.storeNow(documentResource, noteText, baseHalfNoteFileName(basename(resource)), async target => {
 			try {
 				await this.fileClonesService.clone(resource, target);
@@ -350,12 +351,26 @@ export class BaseHalfMarkdownAttachmentService implements IBaseHalfMarkdownAttac
 }
 
 /**
+ * Refuses a file of a store that is a symbolic link, or that is behind one: a
+ * workspace from elsewhere may bring a link that leads to a file which is not
+ * of a note, and a clone of it would put that file into this workspace. A
+ * file that is in no store is the user's to choose.
+ */
+export async function baseHalfAssertStoredFileIsNoLink(fileService: IFileService, resource: URI): Promise<void> {
+	const at = resource.path.lastIndexOf(`/${BASEHALF_NOTE_FILES_STORE_PATH.join('/')}/`);
+	if (at >= 0) {
+		await baseHalfAssertBhPathComponentsNotSymbolicLink(fileService, resource.with({ path: resource.path.slice(0, at) || '/' }), resource);
+	}
+}
+
+/**
  * The edit record of a stored file, its original and `edit.yaml` at the
  * file's own path in the workspace folder's mirror (rule 27), cloned to the
  * path of its clone, so that a copy keeps Revert to Original. A file of a
  * store outside the workspace folder, as of a note imported from another
  * workspace, has its record in the mirror of the nearest folder above it
- * that keeps one (rule 33). A file without a record has nothing to clone.
+ * that keeps one (rule 33). A file without a record has nothing to clone, and
+ * neither has one whose record, or whose clone's, is behind a symbolic link.
  */
 export async function baseHalfCloneNoteFileEditRecord(services: { readonly fileService: IFileService; readonly fileClonesService: IBaseHalfFileClonesService }, workspaceFolder: URI, original: URI, clone: URI): Promise<void> {
 	const { fileService } = services;
@@ -364,25 +379,33 @@ export async function baseHalfCloneNoteFileEditRecord(services: { readonly fileS
 		return;
 	}
 	const isFolder = async (resource: URI) => !!(await fileService.stat(resource).catch(() => undefined))?.isDirectory;
+	const recordIn = (folder: URI, path: string) => joinPath(folder, '.bh', 'mirror', ...path.split('/'));
+	let home = workspaceFolder;
 	let record: URI | undefined;
 	const from = isEqualOrParent(original, workspaceFolder) ? relativePath(workspaceFolder, original) : undefined;
 	if (from) {
-		record = joinPath(workspaceFolder, '.bh', 'mirror', ...from.split('/'));
+		record = recordIn(workspaceFolder, from);
 	} else {
-		for (let folder = dirname(original); !record && !isEqual(dirname(folder), folder);) {
-			folder = dirname(folder);
-			const path = relativePath(folder, original);
-			const candidate = path ? joinPath(folder, '.bh', 'mirror', ...path.split('/')) : undefined;
-			record = candidate && await isFolder(candidate) ? candidate : undefined;
+		for (home = dirname(original); !record && !isEqual(dirname(home), home);) {
+			home = dirname(home);
+			const path = relativePath(home, original);
+			record = path && await isFolder(recordIn(home, path)) ? recordIn(home, path) : undefined;
 		}
 	}
 	if (!record || !await isFolder(record)) {
+		return;
+	}
+	const target = recordIn(workspaceFolder, to);
+	if (await isBehindLink(fileService, home, record) || await isBehindLink(fileService, workspaceFolder, target)) {
 		return;
 	}
 	const copyFolder = async (source: URI, target: URI): Promise<void> => {
 		const children = (await fileService.resolve(source)).children ?? [];
 		await fileService.createFolder(target);
 		for (const child of children) {
+			if (child.isSymbolicLink) {
+				continue;
+			}
 			if (child.isDirectory) {
 				await copyFolder(child.resource, joinPath(target, child.name));
 			} else {
@@ -390,7 +413,19 @@ export async function baseHalfCloneNoteFileEditRecord(services: { readonly fileS
 			}
 		}
 	};
-	await copyFolder(record, joinPath(workspaceFolder, '.bh', 'mirror', ...to.split('/')));
+	await copyFolder(record, target);
+}
+
+async function isBehindLink(fileService: IFileService, home: URI, record: URI): Promise<boolean> {
+	try {
+		await baseHalfAssertMirrorPathComponentsNotSymbolicLink(fileService, home, record);
+		return false;
+	} catch (error) {
+		if (error instanceof BaseHalfMirrorSymbolicLinkError) {
+			return true;
+		}
+		throw error;
+	}
 }
 
 /**

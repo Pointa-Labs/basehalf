@@ -10,7 +10,7 @@ import { IBaseHalfFileClonesService } from '../../../../platform/basehalfFiles/c
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { baseHalfEnsureMirrorIgnoreFile } from '../../workspace/common/basehalfMirrorIgnore.js';
 import { baseHalfAssertBhPathComponentsNotSymbolicLink } from '../../workspace/common/basehalfMirrorTree.js';
-import { baseHalfCloneNoteFileEditRecord, baseHalfMarkdownAttachmentHref, baseHalfNoteHome } from './basehalfMarkdownAttachment.js';
+import { baseHalfAssertStoredFileIsNoLink, baseHalfCloneNoteFileEditRecord, baseHalfMarkdownAttachmentHref, baseHalfNoteHome } from './basehalfMarkdownAttachment.js';
 import { baseHalfNoteLinkDestinationRanges, baseHalfNoteStoreLink } from './basehalfNoteFileLinks.js';
 import { BASEHALF_NO_WORKSPACE_SETUP_MARKER, BASEHALF_NOTE_FILES_STORE_PATH, baseHalfNoteFreeName, newBaseHalfNoteFolderName } from './basehalfNoteFiles.js';
 
@@ -193,6 +193,7 @@ export class BaseHalfNoteFileClones {
 			return undefined;
 		}
 		try {
+			await baseHalfAssertStoredFileIsNoLink(fileService, original);
 			this.folder ??= await newFolder(fileService, this.home);
 			const name = baseHalfNoteFreeName(basename(original), this.taken);
 			this.taken.add(name.toLowerCase());

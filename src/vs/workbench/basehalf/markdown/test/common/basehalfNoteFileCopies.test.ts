@@ -12,19 +12,38 @@ import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { IBaseHalfFileClonesService } from '../../../../../platform/basehalfFiles/common/basehalfFileClones.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
+import { FileType, IStat } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { baseHalfCopyNoteFiles } from '../../common/basehalfNoteFileCopies.js';
 
 const WORKSPACE = URI.file('/workspace');
 
+/** A disk on which some paths are symbolic links. */
+class LinkingFileSystemProvider extends InMemoryFileSystemProvider {
+	readonly links = new Set<string>();
+
+	override async stat(resource: URI): Promise<IStat> {
+		const stat = await super.stat(resource);
+		return this.links.has(resource.path) ? { ...stat, type: stat.type | FileType.SymbolicLink } : stat;
+	}
+
+	override async readdir(resource: URI): Promise<[string, FileType][]> {
+		return (await super.readdir(resource)).map(([name, type]) => [name, this.links.has(`${resource.path}/${name}`) ? type | FileType.SymbolicLink : type]);
+	}
+}
+
 suite('BaseHalfNoteFileCopies', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
 
-	async function open(files: Record<string, string>, failing: readonly string[] = []) {
+	async function open(files: Record<string, string>, failing: readonly string[] = [], links: readonly string[] = []) {
 		const store = disposables.add(new DisposableStore());
 		const fileService = store.add(new FileService(new NullLogService()));
-		store.add(fileService.registerProvider(Schemas.file, store.add(new InMemoryFileSystemProvider())));
+		const provider = store.add(new LinkingFileSystemProvider());
+		store.add(fileService.registerProvider(Schemas.file, provider));
+		for (const link of links) {
+			provider.links.add(joinPath(WORKSPACE, ...link.split('/')).path);
+		}
 		for (const [path, content] of Object.entries(files)) {
 			await fileService.writeFile(joinPath(WORKSPACE, ...path.split('/')), VSBuffer.fromString(content));
 		}
@@ -127,6 +146,48 @@ suite('BaseHalfNoteFileCopies', () => {
 				'n.md': '![p](.bh/attachments/<new1>/p.png)\n',
 			},
 		});
+	});
+
+	test('nothing is cloned that is a symbolic link or behind one: a stored file stays the original\'s, and a copy has no edit record', async () => {
+		const result: Record<string, unknown> = {};
+		for (const link of ['.bh/attachments/aaaaaaaaaa', '.bh/attachments/aaaaaaaaaa/p.png', '.bh/mirror', '.bh/mirror/.bh/attachments/aaaaaaaaaa', '.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png', '.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png/original.png', '.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png/more']) {
+			const workspace = await open({
+				'note.md': '![p](.bh/attachments/aaaaaaaaaa/p.png)\n',
+				'.bh/attachments/aaaaaaaaaa/p.png': 'picture',
+				'.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png/edit.yaml': 'original: original.png\n',
+				'.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png/original.png': 'first',
+				'.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png/more/one.txt': 'one',
+			}, [], [link]);
+			const failed = await workspace.copy('note.md', 'copy.md');
+			const tree = named(await workspace.tree());
+			result[link] = [failed.length, tree['copy.md'].includes('aaaaaaaaaa'), Object.keys(tree).filter(path => path.includes('<new1>'))];
+		}
+		const copy = '.bh/attachments/<new1>/p.png';
+		const record = (name: string) => `.bh/mirror/.bh/attachments/<new1>/p.png/${name}`;
+		assert.deepStrictEqual(result, {
+			'.bh/attachments/aaaaaaaaaa': [1, true, []],
+			'.bh/attachments/aaaaaaaaaa/p.png': [1, true, []],
+			'.bh/mirror': [0, false, [copy]],
+			'.bh/mirror/.bh/attachments/aaaaaaaaaa': [0, false, [copy]],
+			'.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png': [0, false, [copy]],
+			'.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png/original.png': [0, false, [copy, record('edit.yaml'), record('more/one.txt')]],
+			'.bh/mirror/.bh/attachments/aaaaaaaaaa/p.png/more': [0, false, [copy, record('edit.yaml'), record('original.png')]],
+		});
+	});
+
+	test('no edit record of another workspace is cloned where a link leads: not out of its record\'s folder, and not into this workspace\'s', async () => {
+		const result: Record<string, unknown> = {};
+		for (const link of ['.bh/mirror', '../other/.bh/mirror', '../other/.bh/mirror/.bh/attachments/bbbbbbbbbb/p.png']) {
+			const workspace = await open({ '.bh/mirror/README.md': '' }, [], [link]);
+			await workspace.elsewhere('/other/n.md', '![p](.bh/attachments/bbbbbbbbbb/p.png)\n');
+			await workspace.elsewhere('/other/.bh/attachments/bbbbbbbbbb/p.png', 'p');
+			await workspace.elsewhere('/other/.bh/mirror/.bh/attachments/bbbbbbbbbb/p.png/edit.yaml', 'original: original.png\n');
+			await workspace.elsewhere('/other/.bh/mirror/.bh/attachments/bbbbbbbbbb/p.png/original.png', 'first');
+			const failed = await workspace.copy('/other/n.md', 'n.md');
+			result[link] = [failed.length, Object.keys(named(await workspace.tree()))];
+		}
+		const copied = [0, ['.bh/attachments/<new1>/p.png', '.bh/mirror/README.md', 'n.md']];
+		assert.deepStrictEqual(result, { '.bh/mirror': copied, '../other/.bh/mirror': copied, '../other/.bh/mirror/.bh/attachments/bbbbbbbbbb/p.png': copied });
 	});
 
 	test('the notes of a copied folder each get their own folder; a store the folder carries along is the copy\'s own; a file that cannot be cloned stays the original\'s, linked from the copy', async () => {
