@@ -420,7 +420,9 @@ suite('BaseHalfNoteInline', () => {
 			], ['', '', '', '', 'Ada', 'x', 'plain \\*text\\*']);
 		});
 
-		test('writes seeded contents that read back as their model in every place', () => {
+		test('writes seeded contents that read back as their model in every place', function () {
+			// 12,000 writes and reads, which take a slow machine more than the two seconds a test has.
+			this.timeout(20_000);
 			const random = seededRandom(310);
 			const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)];
 			const pieces = [
