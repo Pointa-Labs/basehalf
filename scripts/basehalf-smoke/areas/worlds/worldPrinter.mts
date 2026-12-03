@@ -137,6 +137,7 @@ void loop() {
  * {@link PRINTER_SKETCH} built on 2026-11-30 by the Arduino command line 1.5.1, with its AVR core `arduino:avr` 1.8.8 and
  * that core's avr-gcc 7.3.0, for an ATmega328P at 16 MHz: `arduino-cli compile --fqbn arduino:avr:uno --output-dir build
  * printer`. It is `build/printer.ino.hex`, without the bootloader.
+ * What the firmware holds of others, and their licenses, are in `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 const PRINTER_FIRMWARE = [
 	':100000000C948A000C94B2000C94B2000C94B200D0',

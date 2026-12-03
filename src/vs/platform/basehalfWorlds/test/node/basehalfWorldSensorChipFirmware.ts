@@ -13,6 +13,8 @@
  * installed, and its HEX file without the bootloader is kept here as its
  * lines, so that a test does not need the compiler. It makes the servo's
  * pulses with timer 1 itself.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of tilt.ino: a servo tilts the case from 0 to 60 degrees, and the firmware writes the tilt its MPU-6050 reads on its SSD1306. */

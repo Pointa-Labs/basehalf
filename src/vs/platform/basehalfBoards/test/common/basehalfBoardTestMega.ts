@@ -138,6 +138,7 @@ void loop() {
  * program from address 0, and the 4 bytes of the section `.farcode`, the
  * function `farSum`, at 0x30000, after the record of type 02 that places
  * them there.
+ * What the firmware holds of others, and their licenses, are in `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 export const MEGA_FIRMWARE = [
 	':100000000C9489000C941D040C94F2030C94C70307',

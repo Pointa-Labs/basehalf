@@ -184,6 +184,8 @@ export const indentationFilter = Object.freeze<string[]>([
 	'!extensions/basehalf/content-viewer-src/bookReaderNotices.txt',
 	// BaseHalf: the license of the kernel under the world engine, as its publisher wrote it (D161)
 	'!extensions/basehalf/world-kernel/basehalfWorldKernelNotices.txt',
+	// BaseHalf: the licenses of what the tests' firmware holds of others, as their publishers wrote them (D208)
+	'!src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt',
 	// BaseHalf: changes to the kernel's sources, in the kernel's own style (D161)
 	'!build/basehalf/world-kernel/patches/*.diff',
 	// BaseHalf: Rapier as its build writes it, the lock of its crates as Cargo writes it, and changes to its sources in their own style (D201)

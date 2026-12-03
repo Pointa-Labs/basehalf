@@ -14,6 +14,8 @@
  * build.f_cpu=1000000L` and `--clean`, so that a run of 600 s takes seconds of
  * the machine's. Its HEX file without the bootloader is kept here as its
  * lines, so that a test does not need the compiler.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of temps.ino: an MCP9808, an LM75A, and a TMP102 read with Wire, the MCP9808's identities checked first. */

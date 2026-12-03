@@ -251,6 +251,8 @@ void loop() {
  *
  * The file is `build/heat.ino.hex`, without the bootloader: 682 bytes of
  * program from address 0.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 export const PRINTER_HEAT_FIRMWARE = [
 	':100000000C9472000C9486000C9486000C9486006C',

@@ -11,6 +11,8 @@
  * ATmega328P at 16 MHz (`arduino:avr:uno`), and its HEX file without the
  * bootloader is kept here as its lines, so that a test does not need the
  * compiler. It uses the core alone.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of sorter.ino: the belt runs; where the light barrier on A0 reads a part before the pusher, the belt coasts to a stop and the pusher goes out to its far switch on PD3, is braked there, and goes back to its home switch on PD2; the bin's switch on PD4 says when the part lies in it, and the light on PB5 is lit from then. */

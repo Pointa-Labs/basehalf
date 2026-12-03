@@ -12,6 +12,8 @@
  * file, `square.ino.hex`, without the bootloader, is kept here as its lines,
  * so that a test does not need the compiler. Nothing was installed for it:
  * it uses the core alone.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of square.ino: a nozzle on three steppers draws a square of 20 mm at two heights, 0.2 mm apart, feeding filament with a fourth while it draws, and draws the filament back between the layers; X steps on PD2 with its direction on PD5, Y on PD3 and PD6, Z on PD4 and PD7, and the extruder on PB4 and PB5. */

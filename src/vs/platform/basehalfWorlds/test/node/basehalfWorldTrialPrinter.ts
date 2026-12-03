@@ -25,6 +25,8 @@
  * buffer holds 64 bytes, and has no heaters; compiled the same day by the same
  * command line, core, and compiler for the same chip. Nothing was installed
  * for either: they use the core alone.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The files of the trial's printer, by their paths in its folder: the world, the sizes it shares, the board, the job, and the source of the firmware. */

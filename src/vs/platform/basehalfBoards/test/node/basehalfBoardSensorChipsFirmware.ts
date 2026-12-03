@@ -13,6 +13,8 @@
  * bootloader is kept here as its lines, so that a test does not need the
  * compiler. The display's sketch was built twice: as it stands, on I2C, and
  * with `--build-property "compiler.cpp.extra_flags=-DOVER_SPI"`, on SPI.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of mpu.ino: an MPU-6050 at 0x68 read with Wire, asleep and then woken at 4 g, 500 degrees a second, and 44 Hz. */

@@ -12,6 +12,8 @@
  * it, and its HEX file, `power.ino.hex`, without the bootloader, is kept here
  * as its lines, so that a test does not need the compiler. Nothing was
  * installed for it: it uses the core alone.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of power.ino: at its start it adds one to a count that the start of the program leaves as memory held it, and says the count on the serial port at 9600 baud; then it blinks the light on PB5 five times a second. */

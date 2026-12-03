@@ -20,6 +20,8 @@ import { brotliDecompressSync } from 'zlib';
  * USB stack, and is too large to keep as its lines, as the AVR chips' HEX files
  * are. The binary image the compiler wrote beside it, 87096 bytes, is kept by
  * its SHA-256.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of rp2040_board.ino. */

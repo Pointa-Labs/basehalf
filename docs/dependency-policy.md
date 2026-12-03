@@ -89,6 +89,29 @@ build, and stops on any other crate outside the allowlist.
 | **foldhash** 0.2.0 | Zlib | A hasher that parry uses for its tables, and hashbrown's by default | That its notice stays in its source and that a changed source says so; nothing of a binary. Its license is in `rapierNotices.txt` |
 | **unicode-ident** 1.0.24 | (MIT OR Apache-2.0) AND Unicode-3.0 | wasm-bindgen's check of names, a dependency of its shared crate | Unicode's notice with the data's copies: in `rapierNotices.txt`, with its MIT license |
 
+### The firmware of the tests
+
+The tests and the smoke run firmware that was compiled from sketches of
+BaseHalf's own with Arduino's cores, so each holds code of a core and of the
+libraries under it. It is data of the tests, which they read as they read any
+firmware: a program for another processor, with which no code of BaseHalf's is
+linked. Neither the application nor a package of `packages/` holds it. What it
+holds of others, file by file, is in
+`src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`, which each file
+of firmware names.
+
+| Library | License | What the license asks, and where it is met |
+|---|---|---|
+| **Arduino's AVR core** 1.8.8 with Wire, EEPROM, and SPI; **the Arduino core for the RP2040** 6.4.0 with Wire, SPI, Keyboard, and HID_Keyboard; **ArduinoCore-API** | LGPL-2.1+ (the AVR core's SPI: LGPL-2.1 or GPL-2.0, taken under the first) | A notice that the library is used and under which license, and the license's text: the notices, and the line in each file that names them. That the library can be changed and the firmware built with it again: the sketch and the command stand beside each firmware, and the notices say where the library's source is at its version. That the user may change the firmware for their own use and take it apart to that end: the notices say so. The license does not reach BaseHalf's own code |
+| **avr-libc** 2.0.0, **the Raspberry Pi Pico SDK** 2.3.1, **TinyUSB** 0.18.0, **littlefs**, **uzlib**, **newlib** 4.6.0 | BSD-3-Clause, MIT, Zlib, and for newlib those of its parts | Their notices with a binary: in the notices |
+| **libgcc** and **libstdc++** of GCC 7.3.0 and 16.1.0 | GPL-3.0 with the GCC Runtime Library Exception 3.1 | Nothing of what GCC compiled |
+
+The libraries' sources are not kept in the repository; the notices point to
+where their publishers keep them. LGPL-2.1 speaks of access to them from the
+same place. A file of firmware comes with its entry in the notices, and one
+that takes in a library which is not in them comes to review first. This is
+the project's reading of the licenses, not legal advice.
+
 **Hard rule:** if a candidate requires a commercial license (tldraw), **replace
 it with a permissive one** (React Flow or Excalidraw, both MIT). We'd rather
 switch libraries than take on a commercialization blocker.

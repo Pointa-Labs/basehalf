@@ -103,6 +103,7 @@ void loop() {
  * {@link CONVEYOR_SKETCH} built on 2026-11-30 by the Arduino command line 1.5.1, with its AVR core `arduino:avr`
  * 1.8.8 and that core's avr-gcc 7.3.0, for an ATmega328P at 16 MHz: `arduino-cli compile --fqbn arduino:avr:uno
  * --output-dir build conveyor`. It is `build/conveyor.ino.hex`, without the bootloader.
+ * What the firmware holds of others, and their licenses, are in `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 const CONVEYOR_FIRMWARE = [
 	':100000000C9462000C948A000C948A000C948A0070',

@@ -11,6 +11,8 @@
  * 16 MHz (`--fqbn arduino:avr:mega`), from the source beside it, and its two
  * HEX files, `timers.ino.hex`, without the bootloader, are kept here as their
  * lines. Nothing was installed for it: it uses the core alone.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of timers.ino: each timer of the chip in each of its modes, one stretch after another, with the pins its interrupts turn over and writes and reads of a count. */

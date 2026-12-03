@@ -22,6 +22,8 @@
  * bootloader is kept as its lines: the conveyor's own, and the agent's
  * variant that does not stop at the far switch. Nothing was installed for
  * them: they use the core alone.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The files of the trial's conveyor, by their paths in its folder: the world, its parts, and the board. */

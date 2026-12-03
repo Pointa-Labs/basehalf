@@ -12,6 +12,8 @@
  * `thermostat.ino.hex`, without the bootloader, is kept here as its lines,
  * so that a test does not need the compiler. Nothing was installed for it:
  * it uses the core alone.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of thermostat.ino: a hot end held at 150 °C by a simple rule, its heater's MOSFET on PB0 on below 149 and off above 151 by what its thermistor's divider on PC0 reads; `F` and `f` on the serial input turn its fan's MOSFET on PB1 on and off; every half second the serial port says the temperature and whether the heater is on. */

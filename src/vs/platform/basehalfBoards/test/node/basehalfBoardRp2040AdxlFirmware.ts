@@ -16,6 +16,8 @@ import { brotliDecompressSync } from 'zlib';
  * `rp2040_adxl.ino.uf2`, 155648 bytes, is kept here compressed by Brotli as
  * base64, 70844 characters. The binary image the compiler wrote beside it,
  * 77616 bytes, is kept by its SHA-256.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of rp2040_adxl.ino. */

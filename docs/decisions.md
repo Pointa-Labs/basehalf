@@ -12790,7 +12790,8 @@ author's:
 - The cache of the levels by the pins' states took a pin's state by its first letter, which `pullup` and `pulldown`
   share; a pull-down now has its own letter.
 - The Arduino core for the RP2040 and the AVR core are under the LGPL version 2.1: the tests' firmware holds their code, as
-  the AVR tests' firmware does. It is data of the tests and ships in nothing.
+  the AVR tests' firmware does. It is data of the tests and ships in nothing
+  ([how its licenses are met](dependency-policy.md#the-firmware-of-the-tests)).
 
 **Measured**, on 2026-12-01 in Node 24 and in a real window, a load of 7 to 25 from other worktrees:
 - **The tests' firmware**, built by arduino-cli 1.5.1 with `rp2040:rp2040` 6.4.0 (arm-none-eabi-gcc 16.1.0, the SDK

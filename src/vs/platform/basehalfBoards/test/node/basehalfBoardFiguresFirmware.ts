@@ -11,6 +11,8 @@
  * (`arduino:avr:uno`), and its HEX file without the bootloader is kept here
  * as its lines, so that a test does not need the compiler. It uses the core
  * alone.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of figures.ino. */

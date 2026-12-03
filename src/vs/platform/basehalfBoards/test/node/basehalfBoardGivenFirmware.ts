@@ -12,6 +12,8 @@
  * ATmega328P at 16 MHz (`--fqbn arduino:avr:uno`), with the core's own Wire
  * library and nothing installed, and each HEX file without the bootloader is
  * kept here as its lines, so that a test does not need the compiler.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of inputs.ino: an encoder decoded edge by edge and its detents counted, a key's changes timed, and two voltages measured every 10 ms. */

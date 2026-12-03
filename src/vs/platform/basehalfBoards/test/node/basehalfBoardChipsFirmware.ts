@@ -22,6 +22,8 @@ import { brotliDecompressSync } from 'zlib';
  * its default) and its own USB stack, its UF2 file, keys.ino.uf2, 152576
  * bytes, kept compressed by Brotli as base64, 69428 characters, and
  * the binary image beside it kept by its SHA-256.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of chips.ino: what it does is chosen at its start by pins A0, A1, and A2 that the board ties to the ground. */

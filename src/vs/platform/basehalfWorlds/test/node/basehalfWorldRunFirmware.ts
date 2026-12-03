@@ -12,6 +12,8 @@
  * test does not need the compiler. The core's Servo library was not
  * installed, and nothing was installed for these: the knob's firmware makes
  * the servo's pulses with timer 1 itself.
+ * What the firmware holds of others, and their licenses, are in
+ * `src/vs/platform/basehalfBoards/test/testFirmwareNotices.txt`.
  */
 
 /** The source of conveyor.ino: A conveyor: the start button on PD2 runs the belt's motor through a bridge on PD5 and PD6, by a wave of 80% on IN1 from timer 0, and the end switch on PD3 brakes it; the light on PB5 is lit while the belt runs, and the serial port says `start` and `end` at 9600 baud. */
