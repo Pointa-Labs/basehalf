@@ -531,7 +531,7 @@ group whose slot is taken.
 | Create a card without a point: the Create button, or a keyboard command | computed: the card centered on the middle of the visible part of the canvas |
 | Create a note from a selection in a PDF | computed: beside the PDF's card |
 | Capture a frame of a video | computed: 40 to the right of the card it comes from, at the nearest open place ([generation cards](generation-cards.md#the-toolbar)) |
-| Generate from a generation card that has its file, in the window or with `basehalf --generate` | computed: 40 to the right of the original card, for the new draft ([generation cards](generation-cards.md#generating-again)) |
+| Generate from a generation card that has its file, in the window or with `basehalf --generate` | computed: 40 to the right of the original card, for the new draft ([generation cards](generation-cards.md#new-version)) |
 | Generate several images at once | computed: the drafts of the further images in a row to the right of the card the generation runs on, each 40 to the right of the one before ([generation cards](generation-cards.md#several-images-from-one-generation)) |
 | Drop, paste, or move files and folders onto the canvas at a point | for the item at position *i* of *n*: slot *i* of a block of cells that starts at the point and has as many columns as the square root of *n*, rounded up, and at most 4 |
 | Paste with Command-V or the Edit menu, without a point: files, folders, a picture, or text ([copy, paste, and drop](copy-paste-and-drop.md#the-canvas)) | computed: the block of the cards, as for a drop, centered on the middle of the visible part of the canvas; a card whose slot is taken goes to the nearest open place, and the view goes to a card out of sight |
@@ -983,7 +983,7 @@ When the part is implemented, the same commit updates:
   itself, the sentence on what BaseHalf writes without a user action, and
   "no `.gitignore` edits", which now means the user's file.
 
-The [harness](../harness/README.md) route and
+The line of the [index](../harness/README.md) and
 [D46](../decisions.md#d46--every-card-has-a-saved-place-and-places-stay-out-of-git-new-2026-10-11) were
 written with this document.
 

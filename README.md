@@ -267,8 +267,9 @@ npm run basehalf:smoke
 
 Where to read on:
 
-- [Development harness](docs/harness/README.md): where to start for each kind
-  of change.
+- [AGENTS.md](AGENTS.md): the short guide to developing BaseHalf, for people
+  and coding agents.
+- [Development documents](docs/harness/README.md): a line for each of them.
 - [Specifications](docs/specs/): how each part of BaseHalf has to behave.
 - [Decisions](docs/decisions.md): why it is built this way.
 - [Roadmap](docs/roadmap.md): what is being worked on.

@@ -2,8 +2,9 @@ name: CI
 
 # Checks a fresh checkout of every push to main and every pull request: the
 # product (the VS Code tree at the repository's root, D158), the package of the
-# install command, and the pins of the workflows' actions. What runs here is
-# described in docs/harness/verification-and-delivery.md ("GitHub CI").
+# install command, the pins of the workflows' actions, and the development
+# documents. What runs here is described in
+# docs/harness/verification-and-delivery.md ("GitHub CI").
 #
 # Required status check (Settings → Branches): `ci-summary`. That single
 # job fans in from the jobs below — protection stays correct even
@@ -81,8 +82,9 @@ jobs:
       - run: pnpm test
       - run: pnpm lint
 
-  # Every action of every workflow is pinned to a full commit SHA. The check
-  # is an .mts file, which Node 24 runs as it is.
+  # Every action of every workflow is pinned to a full commit SHA, and the
+  # development documents hold together (D216). Each check is an .mts file,
+  # which Node 24 runs as it is.
   action-pins:
     runs-on: ubuntu-latest
     steps:
@@ -91,6 +93,7 @@ jobs:
         with:
           node-version: '24.x'
       - run: node scripts/basehalf-workflow-action-pins.mts
+      - run: node scripts/basehalf-docs-check.mts
 
   # Single fan-in status check so branch protection only needs ONE name.
   # `needs` waits for every job; `if: always()` lets us report a real

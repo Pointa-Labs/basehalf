@@ -7966,3 +7966,67 @@ jschardet, whose license asks for a notice that the library is used.
 - Terms of use that BaseHalf may write later cannot forbid replacing jschardet or studying the program to that end.
 - The entry for the codicons still names the version VS Code recorded, 0.0.46-0; the attribution is the same.
 - The first run of the check on GitHub comes with the next push.
+
+## D216 — One short guide for agents, documents opened when a task needs them, and a specification first only where it pays (NEW, 2026-12-03)
+
+**Decision.** `AGENTS.md` is the one guide loaded into every session of a coding agent, with fewer than 120 lines, and
+`CLAUDE.md` is the line that imports it. The guide no longer sends an agent through the harness index before any work.
+It says what the repository is, forbids setting it up as a workspace, names the document for each kind of question,
+and gives the commands of the everyday checks. `docs/harness/README.md` is an index with a line for each document,
+9 KB where the table of task routes was 36 KB. The sequence that every substantive change had to follow
+(specification, review, plan, implementation, verification, commit) is replaced by a rule of when a specification
+comes first: behavior that is not written yet, a file kept in a user's workspace or its format, what agents or other
+programs rely on, a change across several features, and one that cannot be taken back. Everything else starts from
+the code. Two things stay for every change: required behavior that changes is changed in its specification in the
+same commit, and a check that runs holds it. What the rules about the documents asked for by hand is a script,
+`npm run basehalf:docs-check`, which CI runs. The source-tree boundary, the specifications themselves, the
+architecture invariants, code organization, and the checks are as they were
+([specifications in development](specs/spec-driven-development.md)).
+
+**Why.** The owner asked "是不是根本就不需要往上架的这一层，我们自己设计的这一层harness？因为Claude Code和Codex的harness已经足够好了。", and
+then "你来帮我们改一下我们自己写的一些harness吧，可以精简一下。agent.md和Claude.md。" The layer had grown with the product: the index
+from 5 KB when it was written on 2026-08-24 to 36 KB, the specifications from 9 KB on 2026-09-01 to 2.2 MB. In the
+sessions since 2026-11-01, measured on 2026-12-03, an agent had read a median of 93,000 characters of documents
+before its first edit of code, a fifth of all it read, and 22 of 33 runs opened the index first. The makers of both
+agents now advise against this. Claude Code's documentation asks for a guide under 200 lines that holds only what
+cannot be worked out from the code, and its makers write that they removed over 80% of their own system prompt
+without a loss they could measure. The makers of Codex give "Before every edit, read architecture.md, database.md,
+and deployment.md" as what not to write, and ask that a guide say which document is for what. Both keep what a tool
+cannot bring: facts that only the project knows, and checks that run. The specifications are such facts: of 24
+acceptance criteria drawn at random from 971 and compared with the code that day, none was found wrong, and four
+could be judged only in a running window.
+
+The change was tried on the same day. Six tasks were replayed on the code of the day before them, five fixes that had
+been made since and one request for a feature: each was investigated and planned, with no file changed, once under the
+old rules and once under the new ones, by one model. The first version of the guide told an agent to search a
+specification and read the part it needed. Under it the plans read 64% fewer characters of documents, and a reader who
+did not know which plan was which preferred the plan of the old rules in three of the six, each time for a detail from
+a specification beside the owning one: what is saved before a file is replaced, what is written before Card Detail
+closes. The guide then got its list of the specifications that many features share, and the line on features of the
+canvas. Under that guide the plans read 38% fewer characters of documents than under the old rules (624,000 where they
+read 1,006,000), a run cost and took the same within a tenth, and two such readers gave the plans 48 and 48 of 48
+points, and those of the old rules 46 and 47. Six tasks that each ran once show that the plans are no worse, and no
+more than that.
+
+**Considered.**
+- Removing the layer whole and relying on the agents' own harness: the source-tree boundary, the formats under
+  `.bh/`, the order of the folders, and the commands that fail in an agent's shell are in no tool. One of the makers
+  writes that cutting its own harness all at once made results worse, and that it then took out one part at a time.
+- The sequence kept for every substantive change: each small fix paid for a reading of the routes and a review of a
+  specification, and the sessions show what that cost.
+- No specification before code at all: a file in a user's workspace and a contract with agents outlive the code that
+  wrote them.
+- Two equal guides, as before: they had to be compared after every edit. A link in place of `CLAUDE.md`: a checkout
+  on a system without links gets a file of one line that imports nothing.
+- The decision numbers of each route kept in the index: every specification names its decisions itself.
+
+**Consequences.**
+- A session starts with 5 KB of rules, where it read 38 KB (the guide and the index) before the first document of
+  its task.
+- For a fix an agent reads what the owning specification says of the behavior and the shared contracts the change
+  touches, and no route. Where work still goes wrong for want of a document, the correction is a line in the guide,
+  added then.
+- A specification without a line in the index, a link that leads nowhere, a guide of 120 lines or more, and a
+  `CLAUDE.md` with a rule of its own fail the check. Three links that had led nowhere were corrected with it.
+- A branch cut before this decision has the table of routes with rows of its own. When it merges, the index of this
+  decision is taken and each of those rows becomes a line; the check names the specifications that have none.

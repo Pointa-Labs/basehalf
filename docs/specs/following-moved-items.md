@@ -818,7 +818,7 @@ When this becomes Active, the same commit updates:
   [agent skill](agent-skill.md): the content contract, the skill's version,
   and a new recorded trial;
 - [architecture invariants](../harness/architecture-invariants.md) and the
-  [harness](../harness/README.md) route.
+  line of the [index](../harness/README.md).
 
 ## Acceptance criteria
 
