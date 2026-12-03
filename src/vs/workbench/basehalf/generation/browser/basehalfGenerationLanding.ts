@@ -303,7 +303,6 @@ export class BaseHalfGenerationLanding {
 		const answer = await this.service.callProvider(service => service.download({
 			...follow.taskRef(),
 			...(url !== undefined ? { url } : {}),
-			kind: follow.kind,
 			targetFsPath: part.fsPath
 		}), parseDownloadResult, false);
 		if (follow.stopped) {

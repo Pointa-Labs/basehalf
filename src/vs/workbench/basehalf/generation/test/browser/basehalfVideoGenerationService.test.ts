@@ -738,13 +738,13 @@ suite('BaseHalfVideoGenerationService', () => {
 		const records = await harness.records();
 		assert.deepStrictEqual({
 			states: records.map(task => `${task.cards[0].path}:${task.state}`).sort(),
-			cancelled: commands.calls.filter(call => call.id === CANCEL).map(call => (call.argument as IBaseHalfVideoTaskRef).remoteId),
+			cancelled: commands.calls.filter(call => call.id === CANCEL).map(call => [(call.argument as IBaseHalfVideoTaskRef).remoteId, (call.argument as IBaseHalfVideoTaskRef).kind]),
 			files: [await harness.exists('shots/video.mp4'), await harness.exists('shots/image.png')],
 			cache: (await harness.cache()).filter(name => name.endsWith('.part')),
 			generating: [service.isGenerating(video), service.isGenerating(image)]
 		}, {
 			states: ['shots/image.png:stopped', 'shots/video.mp4:stopped'],
-			cancelled: ['cgt-remote-1'],
+			cancelled: [['cgt-remote-1', 'video']],
 			files: [false, false],
 			cache: [],
 			generating: [false, false]
@@ -792,15 +792,15 @@ suite('BaseHalfVideoGenerationService', () => {
 		const download = commands.calls.find(call => call.id === DOWNLOAD)?.argument as IBaseHalfVideoDownloadRequest;
 		assert.deepStrictEqual({
 			taken: [taken.state, Date.parse(taken.aliveAt) >= START],
-			poll: [poll.remoteId, poll.region, poll.endpoint],
-			download: [download.remoteId, download.url],
+			poll: [poll.remoteId, poll.region, poll.endpoint, poll.kind],
+			download: [download.remoteId, download.url, download.kind],
 			file: (await harness.read('shots/video.mp4')) === FAKE_MP4.toString(),
 			made: parseBaseHalfGenerationMade((await harness.read('.bh/mirror/shots/video.mp4/made.yaml'))!)?.id,
 			submits: commands.count(SUBMIT)
 		}, {
 			taken: ['running', true],
-			poll: ['cgt-7', 'east', 'https://east.acme.example/api/v1'],
-			download: ['cgt-7', undefined],
+			poll: ['cgt-7', 'east', 'https://east.acme.example/api/v1', 'video'],
+			download: ['cgt-7', undefined, 'video'],
 			file: true,
 			made: running.id,
 			submits: 0

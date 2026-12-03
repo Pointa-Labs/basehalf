@@ -623,7 +623,7 @@ export class BaseHalfVideoGenerationService extends Disposable implements IBaseH
 					if (follow) {
 						follow.cancelSent = true;
 					}
-					await this.callProvider(service => service.cancel({ ...access, model, remoteId }), parseAnything, false);
+					await this.callProvider(service => service.cancel({ ...access, model, kind: record.kind, remoteId }), parseAnything, false);
 				}
 			} catch (error) {
 				this.logService.info(`[BaseHalf generation] Could not ask the provider to cancel ${remoteId}: ${getErrorMessage(error)}`);

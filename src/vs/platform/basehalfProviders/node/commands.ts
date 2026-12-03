@@ -89,10 +89,24 @@ const KIND_TEXT: Readonly<Record<ModelKind, { readonly aNoun: string; readonly p
 	audio: { aNoun: 'a sound', plural: 'sounds', refused: 'The provider refused this sound.' }
 });
 
-interface Resolved {
+/** What a request names of the catalog. */
+interface ResolvableRequest {
+	readonly provider: string;
+	readonly region: string;
+	readonly model: string;
+	readonly credentials?: Readonly<Record<string, string>>;
+	readonly custom?: CustomProviderDefinition;
+}
+
+interface ResolvedTask {
 	readonly module: ProviderModule;
 	readonly provider: CatalogProvider;
 	readonly region: CatalogRegion;
+	/** Absent when an update took it out of the catalog after the task was made. */
+	readonly model?: CatalogModel;
+}
+
+interface Resolved extends ResolvedTask {
 	readonly model: CatalogModel;
 }
 
@@ -178,7 +192,7 @@ export class VideoProviderCommands {
 		let http: BoundHttp | undefined;
 		return answer(secrets, async () => {
 			const ref = parseTaskRef(argument);
-			const resolved = this.resolve(ref);
+			const resolved = this.resolveTask(ref);
 			http = this.http(resolved.module, ref, token);
 			return this.pollState(await resolved.module.poll(ref, http), ref, resolved.model, http, secrets);
 		}, undefined, () => http?.secretValues);
@@ -195,10 +209,10 @@ export class VideoProviderCommands {
 		let http: BoundHttp | undefined;
 		return answer(secrets, async () => {
 			const request = parseDownloadRequest(argument);
-			const resolved = this.resolve(request);
 			const kind = request.kind ?? 'video';
-			const modelKind = resolved.model.kind ?? 'video';
-			if (kind !== modelKind) {
+			const resolved = this.resolveTask({ ...request, kind });
+			const modelKind = resolved.model?.kind ?? 'video';
+			if (resolved.model && kind !== modelKind) {
 				throw rejected(`${resolved.model.label} makes ${KIND_TEXT[modelKind].plural}; BaseHalf downloads only a file of that kind for it.`);
 			}
 			const address = kind === 'video' ? request.url ?? request.videoUrl : request.url;
@@ -238,7 +252,7 @@ export class VideoProviderCommands {
 		let http: BoundHttp | undefined;
 		return answer(secrets, async () => {
 			const ref = parseTaskRef(argument);
-			const resolved = this.resolve(ref);
+			const resolved = this.resolveTask(ref);
 			http = this.http(resolved.module, ref, token);
 			return { cancelled: (await resolved.module.cancel(ref, http)) === true };
 		}, undefined, () => http?.secretValues);
@@ -310,7 +324,32 @@ export class VideoProviderCommands {
 	 * A custom provider's are built from what the user entered, which the
 	 * request carries (D108), for this call only.
 	 */
-	private resolve(request: { readonly provider: string; readonly region: string; readonly model: string; readonly credentials?: Readonly<Record<string, string>>; readonly custom?: CustomProviderDefinition }): Resolved {
+	private resolve(request: ResolvableRequest): Resolved {
+		const { model, ...found } = this.find(request);
+		if (!model) {
+			throw noModel(found.provider, request);
+		}
+		checkCredentials(found.provider, request);
+		return { ...found, model };
+	}
+
+	/**
+	 * The same for a task that the provider made: a video is followed also
+	 * after an update took its model out of the catalog (generation cards,
+	 * "Continuing after a reload or a restart"), since the module asks about it
+	 * by its id. An image or a sound is not: a module that does not know the
+	 * model reads the answer as a video's, and would find that it failed.
+	 */
+	private resolveTask(request: ResolvableRequest & { readonly kind?: ModelKind }): ResolvedTask {
+		const found = this.find(request);
+		if (!found.model && request.kind !== 'video') {
+			throw noModel(found.provider, request);
+		}
+		checkCredentials(found.provider, request);
+		return found;
+	}
+
+	private find(request: ResolvableRequest): ResolvedTask {
 		const { module, provider } = request.custom ? this.customProvider(request.provider, request.custom) : { module: this.modules.get(request.provider), provider: this.catalogValue.providers.find(entry => entry.id === request.provider) };
 		if (!module || !provider) {
 			throw new ProviderFailure('unknownProvider', `BaseHalf has no provider "${request.provider}".`);
@@ -320,21 +359,7 @@ export class VideoProviderCommands {
 			throw rejected(`${provider.label} has no region "${request.region}". Choose its region again in Providers.`);
 		}
 		const model = provider.models.find(entry => entry.id === request.model);
-		if (!model) {
-			throw rejected(`${provider.label} has no model "${request.model}".`);
-		}
-		if (request.credentials) {
-			for (const credential of provider.credentials) {
-				const value = request.credentials[credential.id];
-				if (typeof value !== 'string' || !value) {
-					throw new ProviderFailure('auth', `${provider.label} needs its ${credential.label}. Set it in Providers.`);
-				}
-				if (!/^[\x21-\x7E]{1,16384}$/.test(value)) {
-					throw new ProviderFailure('auth', `The ${credential.label} of ${provider.label} has characters that cannot be sent. Set it again in Providers.`);
-				}
-			}
-		}
-		return { module, provider, region, model };
+		return { module, provider, region, ...(model ? { model } : {}) };
 	}
 
 	/**
@@ -414,7 +439,7 @@ export class VideoProviderCommands {
 	}
 
 	/** A module's state as the contract answers it: progress kept between 0 and 1, messages made plain, and outputs kept. */
-	private async pollState(state: ModulePollState, ref: TaskRef, model: CatalogModel, http: BoundHttp, secrets: readonly string[]): Promise<PollState> {
+	private async pollState(state: ModulePollState, ref: TaskRef, model: CatalogModel | undefined, http: BoundHttp, secrets: readonly string[]): Promise<PollState> {
 		switch (state.state) {
 			case 'pending':
 			case 'running':
@@ -443,7 +468,7 @@ export class VideoProviderCommands {
 	 * request names none fails the command. Each other output is kept on its own
 	 * ({@link keepOutput}).
 	 */
-	private async keepOutputs(answered: readonly unknown[], targets: readonly string[] | undefined, model: CatalogModel, http: BoundHttp, secrets: readonly string[], source: OutputSource): Promise<Output[]> {
+	private async keepOutputs(answered: readonly unknown[], targets: readonly string[] | undefined, model: CatalogModel | undefined, http: BoundHttp, secrets: readonly string[], source: OutputSource): Promise<Output[]> {
 		const read = answered.map(readOutputLocation);
 		if (read.some(location => location === undefined)) {
 			throw source === 'submit'
@@ -460,7 +485,7 @@ export class VideoProviderCommands {
 				? unknownOutcome('The provider answered with the files themselves, but the request names no file to write them to. They may have been made and charged; check the provider\'s console.')
 				: rejected('The provider answered with the files themselves, but the request names no file to write them to.');
 		}
-		const kind = model.kind ?? 'video';
+		const kind = model?.kind ?? 'video';
 		const outputs: Output[] = [];
 		for (const [index, location] of locations.entries()) {
 			outputs.push(await this.keepOutput(location, targets?.[index], kind, http, secrets));
@@ -779,6 +804,26 @@ export function parseSubmitRequest(value: unknown): SubmitPayload {
 	};
 }
 
+function noModel(provider: CatalogProvider, request: ResolvableRequest): ProviderFailure {
+	return rejected(`${provider.label} has no model "${request.model}".`);
+}
+
+/** Refuses a request whose credentials are not all there, or cannot be sent. */
+function checkCredentials(provider: CatalogProvider, request: ResolvableRequest): void {
+	if (!request.credentials) {
+		return;
+	}
+	for (const credential of provider.credentials) {
+		const value = request.credentials[credential.id];
+		if (typeof value !== 'string' || !value) {
+			throw new ProviderFailure('auth', `${provider.label} needs its ${credential.label}. Set it in Providers.`);
+		}
+		if (!/^[\x21-\x7E]{1,16384}$/.test(value)) {
+			throw new ProviderFailure('auth', `The ${credential.label} of ${provider.label} has characters that cannot be sent. Set it again in Providers.`);
+		}
+	}
+}
+
 /**
  * A task of a provider. `withoutTask`: the request names an output by its
  * address, so it needs no task id; a provider that answered at once gave none.
@@ -792,8 +837,23 @@ export function parseTaskRef(value: unknown, withoutTask = false): TaskRef {
 	if (!noTask && (typeof remoteId !== 'string' || !remoteId.trim() || remoteId.length > 256 || /[\u0000- \u007F]/.test(remoteId))) {
 		throw rejected('The task id is not one a provider gave.');
 	}
+	const kind = parseKind(value.kind, 'a task');
 	const targets = parseTargets(value.targets);
-	return { ...parseAccess(value, 'a task'), model: field(value, 'model', 'a task', 64), remoteId: noTask ? '' : remoteId as string, ...(targets ? { targets } : {}) };
+	return {
+		...parseAccess(value, 'a task'),
+		model: field(value, 'model', 'a task', 64),
+		remoteId: noTask ? '' : remoteId as string,
+		...(kind !== undefined ? { kind } : {}),
+		...(targets ? { targets } : {})
+	};
+}
+
+/** The kind that a request names, or undefined when it names none. */
+function parseKind(value: unknown, what: string): ModelKind | undefined {
+	if (value !== undefined && (typeof value !== 'string' || !MODEL_KINDS.has(value))) {
+		throw cannotRead(what);
+	}
+	return value as ModelKind | undefined;
 }
 
 /** An address of a download, or undefined when there is none. */
@@ -821,8 +881,8 @@ export function parseDownloadRequest(value: unknown): DownloadRequest {
 	}
 	const url = parseAddress(value.url);
 	const videoUrl = parseAddress(value.videoUrl);
-	const kind = value.kind;
-	if ((kind !== undefined && (typeof kind !== 'string' || !MODEL_KINDS.has(kind))) || typeof value.targetFsPath !== 'string' || value.targetFsPath.length > MAX_PATH_LENGTH) {
+	parseKind(value.kind, 'a download');
+	if (typeof value.targetFsPath !== 'string' || value.targetFsPath.length > MAX_PATH_LENGTH) {
 		throw cannotRead('a download');
 	}
 	const ref = parseTaskRef(value, url !== undefined || videoUrl !== undefined);
@@ -830,8 +890,7 @@ export function parseDownloadRequest(value: unknown): DownloadRequest {
 		...ref,
 		targetFsPath: value.targetFsPath,
 		...(videoUrl !== undefined ? { videoUrl } : {}),
-		...(url !== undefined ? { url } : {}),
-		...(kind !== undefined ? { kind: kind as ModelKind } : {})
+		...(url !== undefined ? { url } : {})
 	};
 }
 

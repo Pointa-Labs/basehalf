@@ -1777,7 +1777,11 @@ seconds:
   provider is still set up in that region, and otherwise at that region's base
   URL. A task whose provider is not set up any more fails once it is two hours
   old, saying that BaseHalf could not ask the provider and that it may have
-  finished there;
+  finished there. A video whose model an update of BaseHalf took out of the
+  catalog is followed like any other where the provider's module can ask about
+  it without the model, as Google's can; only a new request for that model is
+  refused. An image or a sound whose model was taken out fails, saying that the
+  provider has no such model;
 - a `landing` task is taken over and landed;
 - a `submitting` task fails, never sent again: for a provider with tasks, with
   a message saying that BaseHalf closed while the request was on its way and

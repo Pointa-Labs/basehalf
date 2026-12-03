@@ -1140,6 +1140,10 @@ catalog once its module is in `PROVIDER_MODULES`, and not before.
   and that a proxy's authentication is asked of the main process, was read in
   the code.
 - A search of the window's code for criterion 11.
+- A unit test of a task whose model is no longer in the catalog: a video is
+  asked about, downloaded, and cancelled; an image, a sound, and a new request
+  for that model are refused before anything is sent
+  (`providerCommands.test.ts`).
 - Unit tests of the audio checks of a download and of an answer with the
   file (criterion 15), of `voices` and `voicePreview` against a local server
   (criterion 16), of the `voice` value in `check` (criterion 17), and of each
