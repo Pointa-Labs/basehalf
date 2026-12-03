@@ -97,8 +97,9 @@ export async function baseHalfAssertBhPathComponentsNotSymbolicLink(
 			// `IFileService.stat` deliberately exposes provider errors directly,
 			// whereas read/resolve operations commonly wrap them in
 			// `FileOperationError`. Treat both representations of a missing suffix
-			// alike; every other provider failure still fails closed.
-			if (isFileNotFound(error)) {
+			// alike, also one below a file; every other provider failure still
+			// fails closed.
+			if (isFileNotFound(error) || (error instanceof Error && toFileOperationResult(error) === FileOperationResult.FILE_NOT_DIRECTORY)) {
 				return;
 			}
 			throw error;

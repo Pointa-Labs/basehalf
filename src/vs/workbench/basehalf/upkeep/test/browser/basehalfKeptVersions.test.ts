@@ -4,6 +4,8 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
+import * as sinon from 'sinon';
+import { timeout } from '../../../../../base/common/async.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
@@ -14,7 +16,7 @@ import { IBaseHalfFileTimesService } from '../../../../../platform/basehalfFiles
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { TestDialogService } from '../../../../../platform/dialogs/test/common/testDialogService.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
-import { FileOperation, FileSystemProviderCapabilities, IFileDeleteOptions, IFileService } from '../../../../../platform/files/common/files.js';
+import { createFileSystemProviderError, FileOperation, FileSystemProviderCapabilities, FileSystemProviderErrorCode, FileType, IFileDeleteOptions, IFileOverwriteOptions, IFileService, IStat } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { TestNotificationService } from '../../../../../platform/notification/test/common/testNotificationService.js';
@@ -34,6 +36,12 @@ const folder = URI.file('/work');
 /** A disk with a Trash: what goes there is listed, and leaves the disk. */
 class TrashingFileSystemProvider extends InMemoryFileSystemProvider {
 	readonly trashed: string[] = [];
+	/** The folders that cannot be listed now, and the items that cannot be looked at. */
+	unreadable: { readonly folder?: RegExp; readonly item?: RegExp } = {};
+	/** The moves that do not happen now, by where they start, and those that fail once they are made, by where they end. */
+	failing: { readonly from?: RegExp; readonly madeTo?: RegExp } = {};
+	/** Runs once, while an item is on its way to the Trash. */
+	duringTrash: (() => Promise<void>) | undefined;
 
 	override get capabilities(): FileSystemProviderCapabilities {
 		return super.capabilities | FileSystemProviderCapabilities.Trash;
@@ -42,8 +50,35 @@ class TrashingFileSystemProvider extends InMemoryFileSystemProvider {
 	override async delete(resource: URI, opts: IFileDeleteOptions): Promise<void> {
 		if (opts.useTrash) {
 			this.trashed.push(resource.path.slice(folder.path.length + 1));
+			const during = this.duringTrash;
+			this.duringTrash = undefined;
+			await during?.();
 		}
 		return super.delete(resource, { ...opts, useTrash: false });
+	}
+
+	override async readdir(resource: URI): Promise<[string, FileType][]> {
+		if (this.unreadable.folder?.test(resource.path)) {
+			throw createFileSystemProviderError('too many open files', FileSystemProviderErrorCode.Unknown);
+		}
+		return super.readdir(resource);
+	}
+
+	override async stat(resource: URI): Promise<IStat> {
+		if (this.unreadable.item?.test(resource.path)) {
+			throw createFileSystemProviderError('input/output error', FileSystemProviderErrorCode.Unknown);
+		}
+		return super.stat(resource);
+	}
+
+	override async rename(from: URI, to: URI, opts: IFileOverwriteOptions): Promise<void> {
+		if (this.failing.from?.test(from.path)) {
+			throw createFileSystemProviderError('input/output error', FileSystemProviderErrorCode.Unknown);
+		}
+		await super.rename(from, to, opts);
+		if (this.failing.madeTo?.test(to.path)) {
+			throw createFileSystemProviderError('input/output error', FileSystemProviderErrorCode.Unknown);
+		}
 	}
 }
 
@@ -88,7 +123,7 @@ suite('BaseHalfKeptVersions', () => {
 				touched.push(...resources.map(resource => resource.path.slice(folder.path.length + 1)));
 			}
 		};
-		const service = store.add(new BaseHalfKeptVersionsService(
+		const openWindow = () => store.add(new BaseHalfKeptVersionsService(
 			fileService,
 			fileTimesService,
 			new TestContextService(testWorkspace(folder)),
@@ -102,10 +137,12 @@ suite('BaseHalfKeptVersions', () => {
 			lifecycleService,
 			new NullLogService()
 		));
+		const service = openWindow();
 		return {
 			fileService,
 			provider,
 			service,
+			openWindow,
 			notifications,
 			deletes,
 			touched,
@@ -205,6 +242,85 @@ suite('BaseHalfKeptVersions', () => {
 		});
 		await harness.redo();
 		assert.deepStrictEqual(await harness.shown(), { 'keep.md': '# A new note\n' });
+	});
+
+	test('does not put an item back where a draft took its path, says why, and loses nothing of either', async () => {
+		const harness = await open({ 'image.png': 'the picture', '.bh/mirror/image.png/made.yaml': 'id: "a"\n', '.bh/mirror/image.png/comments.yaml': 'comments' });
+		await harness.service.deleteItems([resource('image.png')], { label: 'Delete image.png' });
+		await harness.fileService.writeFile(resource('.bh/mirror/image.png/generation.yaml'), VSBuffer.fromString('prompt: "another"\n'));
+
+		await harness.undo();
+		const files = await harness.files();
+		assert.deepStrictEqual({
+			shown: await harness.shown(),
+			notifications: harness.notifications,
+			kept: Object.entries(files).filter(([path]) => /\/kept\/[^/]+\/[^/]+\/(?:item|mirror)\//.test(path)).map(([path, content]) => [path.replace(/^.*\/kept\/[^/]+\/[^/]+\//, ''), content]).sort()
+		}, {
+			shown: { '.bh/mirror/image.png/generation.yaml': 'prompt: "another"\n' },
+			notifications: ['\'image.png\' is there again. Undo did not replace it.'],
+			kept: [['item/image.png', 'the picture'], ['mirror/comments.yaml', 'comments'], ['mirror/made.yaml', 'id: "a"\n']]
+		});
+	});
+
+	test('undo brings back the card information also where something is in its folder by then, and what is in the place of one of its files gives way', async () => {
+		const large = 'x'.repeat(16 * 1024 * 1024 + 1);
+		const harness = await open({
+			'box/a.md': '# A\n',
+			'box/shot.mp4': 'the edited video',
+			'.bh/mirror/box/canvas.yaml': layout('box', [{ path: 'box/a.md', kind: 'file', x: 40 }]),
+			'.bh/mirror/box/comments.yaml': 'comments of the folder',
+			'.bh/mirror/box/a.md/comments.yaml': 'comments of a',
+			'.bh/mirror/box/a.md/appearance.yaml': 'background: cyan\n',
+			'.bh/mirror/box/a.md/later.bin': 'of a',
+			'.bh/mirror/box/shot.mp4/edit.yaml': 'the edit',
+			'.bh/mirror/box/shot.mp4/original.mp4': 'the original'
+		});
+		await harness.service.deleteItems([resource('box')], { label: 'Delete box' });
+		// A layout that was written late, card information that came with the project, that of a later item which is in the Trash, and an empty folder.
+		const late: Record<string, string> = {
+			'.bh/mirror/box/canvas.yaml': layout('box', []),
+			'.bh/mirror/box/b.md/comments.yaml': 'comments of b',
+			'.bh/mirror/box/a.md/comments.yaml': 'comments of a later a',
+			'.bh/mirror/box/a.md/appearance.yaml': 'background: red\n',
+			'.bh/mirror/box/a.md/upstream.yaml': 'upstream of a later a',
+			'.bh/mirror/box/a.md/later.bin': large,
+			'.bh/mirror/box/shot.mp4/edit.yaml': 'another edit',
+			'.bh/mirror/box/shot.mp4/original.mp4': 'another original'
+		};
+		for (const [path, content] of Object.entries(late)) {
+			await harness.fileService.writeFile(resource(path), VSBuffer.fromString(content));
+		}
+		await harness.fileService.createFolder(resource('.bh/mirror/box/a.md/more'));
+
+		await harness.undo();
+		const files = await harness.files();
+		assert.deepStrictEqual({
+			shown: await harness.shown(),
+			recovered: Object.entries(files).filter(([path]) => path.startsWith('.bh/cache/recovered/')).map(([path, content]) => [path.replace(/\.[0-9a-f]{12}\./, '.<digest>.'), content]).sort(),
+			trashed: [...harness.provider.trashed].sort(),
+			notifications: harness.notifications
+		}, {
+			shown: {
+				'box/a.md': '# A\n',
+				'box/shot.mp4': 'the edited video',
+				'.bh/mirror/box/canvas.yaml': layout('box', [{ path: 'box/a.md', kind: 'file', x: 40 }]),
+				'.bh/mirror/box/comments.yaml': 'comments of the folder',
+				'.bh/mirror/box/a.md/comments.yaml': 'comments of a',
+				'.bh/mirror/box/a.md/appearance.yaml': 'background: cyan\n',
+				'.bh/mirror/box/a.md/later.bin': 'of a',
+				'.bh/mirror/box/a.md/upstream.yaml': 'upstream of a later a',
+				'.bh/mirror/box/b.md/comments.yaml': 'comments of b',
+				'.bh/mirror/box/shot.mp4/edit.yaml': 'the edit',
+				'.bh/mirror/box/shot.mp4/original.mp4': 'the original'
+			},
+			recovered: [
+				['.bh/cache/recovered/mirror/box/a.md/comments.<digest>.yaml', 'comments of a later a'],
+				['.bh/cache/recovered/mirror/box/canvas.<digest>.yaml', layout('box', [])],
+				['.bh/cache/recovered/mirror/box/shot.mp4/edit.<digest>.yaml', 'another edit']
+			],
+			trashed: ['.bh/mirror/box/a.md/later.bin', '.bh/mirror/box/shot.mp4/original.mp4'],
+			notifications: []
+		});
 	});
 
 	test('changes files in place as one step: undo puts the version before back, and redo the new one, each with the time of now', async () => {
@@ -404,6 +520,284 @@ suite('BaseHalfKeptVersions', () => {
 		assert.deepStrictEqual({ trashed: harness.provider.trashed.map(path => path.replace(/kept\/[^/]+\/[^/]+\//, 'kept/<keep>/')).sort(), files: await harness.shown() }, {
 			trashed: ['.bh/cache/kept/<keep>/item/a.md', '.bh/cache/kept/<keep>/item/keep.md'],
 			files: { 'keep.md': '# A new note\n' }
+		});
+	});
+
+	test('leaves no card information of a deleted item to an item that took its path: what may hold words of the user is saved as a recovery copy, and an original goes to the Trash', async () => {
+		const harness = await open({
+			'shot.mp4': 'the video',
+			'.bh/mirror/shot.mp4/original.mp4': 'the video before its edit',
+			'.bh/mirror/shot.mp4/edit.yaml': 'original: "original.mp4"\n',
+			'.bh/mirror/shot.mp4/appearance.yaml': 'background: cyan\n',
+			'note.md': '# Note\n',
+			'.bh/mirror/note.md/comments.yaml': 'comments',
+			'.bh/mirror/note.md/badge.yaml': 'path: "note.md"\nkind: file\ndescription: "Note"\n',
+			'box/a.md': '# A\n',
+			'box/b.md': '# B\n',
+			'.bh/mirror/box/a.md/comments.yaml': 'comments of a',
+			'.bh/mirror/box/b.md/comments.yaml': 'comments of b'
+		});
+		await harness.service.deleteItems([resource('shot.mp4'), resource('note.md'), resource('box')], { label: 'Delete 3 items' });
+		await harness.fileService.writeFile(resource('shot.mp4'), VSBuffer.fromString('another video'));
+		await harness.fileService.writeFile(resource('note.md'), VSBuffer.fromString('# Another note\n'));
+		await harness.fileService.writeFile(resource('.bh/mirror/note.md/comments.yaml'), VSBuffer.fromString('comments of the other note'));
+		await harness.fileService.writeFile(resource('box/a.md'), VSBuffer.fromString('# Another A\n'));
+
+		harness.lifecycleService.fireShutdown();
+		await Promise.all(harness.lifecycleService.shutdownJoiners);
+		const files = await harness.files();
+		assert.deepStrictEqual({
+			trashed: harness.provider.trashed.map(path => path.replace(/kept\/[^/]+\/[^/]+\//, 'kept/<keep>/')).sort(),
+			shown: await harness.shown(),
+			recovered: Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('.bh/cache/recovered/')).map(([path, content]) => [path.replace(/\.[0-9a-f]{12}\./, '.<digest>.'), content])),
+			kept: Object.keys(files).filter(path => path.startsWith('.bh/cache/kept/'))
+		}, {
+			trashed: ['.bh/cache/kept/<keep>/item/box', '.bh/cache/kept/<keep>/item/note.md', '.bh/cache/kept/<keep>/item/shot.mp4', '.bh/cache/kept/<keep>/mirror/original.mp4'],
+			shown: {
+				'shot.mp4': 'another video',
+				'note.md': '# Another note\n',
+				'.bh/mirror/note.md/comments.yaml': 'comments of the other note',
+				'box/a.md': '# Another A\n',
+				// Nothing is at box/b.md: its comments stay for a restore.
+				'.bh/mirror/box/b.md/comments.yaml': 'comments of b'
+			},
+			recovered: {
+				'.bh/cache/recovered/mirror/shot.mp4/edit.<digest>.yaml': 'original: "original.mp4"\n',
+				'.bh/cache/recovered/mirror/note.md/comments.<digest>.yaml': 'comments',
+				'.bh/cache/recovered/mirror/box/a.md/comments.<digest>.yaml': 'comments of a'
+			},
+			kept: []
+		});
+	});
+
+	test('leaves no card information of a deleted item to a draft that took its path, nor to an item that was deleted later under its name', async () => {
+		const harness = await open({
+			'image.png': 'the picture',
+			'.bh/mirror/image.png/generation.yaml': 'prompt: "a picture"\n',
+			'.bh/mirror/image.png/made.yaml': 'id: "a"\n',
+			'.bh/mirror/image.png/upstream.yaml': 'upstream:\n  - brief.md\n',
+			'.bh/mirror/image.png/appearance.yaml': 'background: cyan\n',
+			'note.md': '# First\n',
+			'.bh/mirror/note.md/comments.yaml': 'comments of the first'
+		});
+		await harness.service.deleteItems([resource('image.png'), resource('note.md')], { label: 'Delete 2 items' });
+		await harness.fileService.writeFile(resource('.bh/mirror/image.png/generation.yaml'), VSBuffer.fromString('prompt: "another"\n'));
+		await harness.fileService.writeFile(resource('note.md'), VSBuffer.fromString('# Second\n'));
+		await harness.fileService.writeFile(resource('.bh/mirror/note.md/comments.yaml'), VSBuffer.fromString('comments of the second'));
+		// The disk tells which of two keeps is the later one by the time of each.
+		await timeout(5);
+		await harness.service.deleteItems([resource('note.md')], { label: 'Delete note.md' });
+
+		harness.lifecycleService.fireShutdown();
+		await Promise.all(harness.lifecycleService.shutdownJoiners);
+		const files = await harness.files();
+		assert.deepStrictEqual({
+			trashed: [...harness.provider.trashed].sort(),
+			shown: await harness.shown(),
+			recovered: Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('.bh/cache/recovered/')).map(([path, content]) => [path.replace(/\.[0-9a-f]{12}\./, '.<digest>.'), content]))
+		}, {
+			trashed: ['image.png', 'note.md', 'note.md'],
+			shown: {
+				// The draft is as it was, and no picture's record makes it one that is gone.
+				'.bh/mirror/image.png/generation.yaml': 'prompt: "another"\n',
+				'.bh/mirror/note.md/comments.yaml': 'comments of the second'
+			},
+			recovered: {
+				'.bh/cache/recovered/mirror/image.png/generation.<digest>.yaml': 'prompt: "a picture"\n',
+				'.bh/cache/recovered/mirror/image.png/made.<digest>.yaml': 'id: "a"\n',
+				'.bh/cache/recovered/mirror/image.png/upstream.<digest>.yaml': 'upstream:\n  - brief.md\n',
+				'.bh/cache/recovered/mirror/note.md/comments.<digest>.yaml': 'comments of the first'
+			}
+		});
+	});
+
+	for (const [what, unlistable] of [['a window', /\/kept\/[^/]+$/], ['a keep', /\/one$/], ['its items', /\/one\/item$/], ['its card information', /\/one\/mirror$/]] as const) {
+		test(`never takes what it cannot list for nothing: the folder of ${what} stays kept with all in it`, async () => {
+			const held = {
+				'.bh/cache/kept/gone/owner.json': JSON.stringify({ renewed: 1 }),
+				'.bh/cache/kept/gone/one/place.json': JSON.stringify({ path: 'old.md' }),
+				'.bh/cache/kept/gone/one/item/old.md': '# Old\n',
+				'.bh/cache/kept/gone/one/mirror/comments.yaml': 'comments'
+			};
+			const harness = await open(held);
+			harness.provider.unreadable = { folder: unlistable };
+			await harness.service.sweep();
+			harness.provider.unreadable = {};
+			const left = Object.keys(await harness.files());
+			// The window that tried is gone too, and the next one tries again.
+			await harness.fileService.writeFile(resource(left.find(path => path.endsWith('/owner.json'))!), VSBuffer.fromString(JSON.stringify({ renewed: 1 })));
+			await harness.service.sweep();
+			assert.deepStrictEqual({ left: left.map(path => path.replace(/kept\/[^/]+\//, 'kept/gone/')).filter(path => !/\/item\//.test(path)).sort(), after: await harness.shown(), trashed: harness.provider.trashed }, {
+				left: Object.keys(held).filter(path => !/\/item\//.test(path)).sort(),
+				after: { '.bh/mirror/old.md/comments.yaml': 'comments' },
+				trashed: ['old.md']
+			});
+		});
+	}
+
+	test('sweeps what the other windows left when one window\'s folder cannot be', async () => {
+		const harness = await open(Object.fromEntries(['a', 'b', 'c'].flatMap(window => [
+			[`.bh/cache/kept/${window}/owner.json`, JSON.stringify({ renewed: 1 })],
+			[`.bh/cache/kept/${window}/one/place.json`, JSON.stringify({ path: `${window}.md` })],
+			[`.bh/cache/kept/${window}/one/item/${window}.md`, 'text']
+		])));
+		harness.provider.failing = { from: /\/kept\/b$/ };
+		await harness.service.sweep();
+		assert.deepStrictEqual({ trashed: harness.provider.trashed, left: Object.keys(await harness.files()).sort() }, {
+			trashed: ['a.md', 'c.md'],
+			left: ['.bh/cache/kept/b/one/item/b.md', '.bh/cache/kept/b/one/place.json', '.bh/cache/kept/b/owner.json']
+		});
+	});
+
+	test('two windows never sweep one folder at once, which would part an item from its card information', async () => {
+		const harness = await open({
+			'.bh/cache/kept/gone/owner.json': JSON.stringify({ renewed: 1 }),
+			'.bh/cache/kept/gone/one/place.json': JSON.stringify({ path: 'old.md' }),
+			'.bh/cache/kept/gone/one/item/old.md': '# Old\n',
+			'.bh/cache/kept/gone/one/mirror/comments.yaml': 'comments'
+		});
+		const other = harness.openWindow();
+		harness.provider.duringTrash = () => other.sweep();
+		await harness.service.sweep();
+		assert.deepStrictEqual({ trashed: harness.provider.trashed, files: await harness.files() }, {
+			trashed: ['old.md'],
+			files: { '.bh/mirror/old.md/comments.yaml': 'comments' }
+		});
+	});
+
+	test('renews the mark of what it sweeps while that takes long, so that no other window takes the rest', async () => {
+		const clock = sinon.useFakeTimers({ now: Date.UTC(2026, 11, 3), toFake: ['Date'] });
+		try {
+			const harness = await open({
+				'.bh/cache/kept/gone/owner.json': JSON.stringify({ renewed: 1 }),
+				'.bh/cache/kept/gone/one/item/one.md': 'one',
+				'.bh/cache/kept/gone/two/item/two.md': 'two'
+			});
+			const marks: number[] = [];
+			const mark = async () => {
+				marks.push(JSON.parse(Object.entries(await harness.files()).find(([path]) => path.endsWith('/owner.json'))![1]).renewed - Date.UTC(2026, 11, 3));
+			};
+			harness.provider.duringTrash = async () => {
+				await mark();
+				clock.tick(61_000);
+				harness.provider.duringTrash = mark;
+			};
+			await harness.service.sweep();
+			assert.deepStrictEqual(marks, [0, 61_000]);
+		} finally {
+			clock.restore();
+		}
+	});
+
+	test('takes nothing that it cannot look at for gone: a delete or an undo that fails there leaves everything where it was', async () => {
+		const harness = await open({ 'note.md': '# Note\n', '.bh/mirror/note.md/comments.yaml': 'comments' });
+		const before = await harness.shown();
+		harness.provider.unreadable = { item: /\.bh\/mirror\/note\.md$/ };
+		await assert.rejects(harness.service.keep([resource('note.md')]));
+		harness.provider.unreadable = {};
+		const afterDelete = await harness.shown();
+
+		const kept = await harness.service.keep([resource('note.md')]);
+		const inKeep = async () => Object.fromEntries(Object.entries(await harness.files()).filter(([path]) => /\/kept\/[^/]+\/[^/]+\/(?:item|mirror)\//.test(path)).map(([path, text]) => [path.replace(/kept\/[^/]+\/[^/]+\//, 'kept/<keep>/'), text]));
+		harness.provider.unreadable = { item: /\/kept\/[^/]+\/[^/]+\/mirror$/ };
+		await assert.rejects(harness.service.restore(kept));
+		harness.provider.unreadable = {};
+		const afterUndo = [await harness.shown(), await inKeep()];
+		await harness.service.restore(kept);
+
+		assert.deepStrictEqual({ afterDelete, afterUndo, after: await harness.shown() }, {
+			afterDelete: before,
+			afterUndo: [{}, { '.bh/cache/kept/<keep>/item/note.md': '# Note\n', '.bh/cache/kept/<keep>/mirror/comments.yaml': 'comments' }],
+			after: before
+		});
+	});
+
+	test('gives no card information to an item that it cannot look at: it stays kept until the next sweep', async () => {
+		const harness = await open({ 'note.md': '# Note\n', '.bh/mirror/note.md/comments.yaml': 'comments' });
+		await harness.service.keep([resource('note.md')]);
+		await harness.fileService.writeFile(resource('note.md'), VSBuffer.fromString('# Another note\n'));
+		harness.provider.unreadable = { item: /^\/work\/note\.md$/ };
+		harness.lifecycleService.fireShutdown();
+		await Promise.all(harness.lifecycleService.shutdownJoiners);
+		harness.provider.unreadable = {};
+		const kept = Object.keys(await harness.files()).filter(path => path.endsWith('/mirror/comments.yaml')).length;
+		assert.deepStrictEqual({ kept, shown: await harness.shown() }, { kept: 1, shown: { 'note.md': '# Another note\n' } });
+	});
+
+	test('a move that fails once it is made is taken back', async () => {
+		const harness = await open({ 'note.md': '# Note\n', '.bh/mirror/note.md/comments.yaml': 'comments' });
+		const before = await harness.shown();
+		const after: unknown[] = [];
+		for (const madeTo of [/\/item\/note\.md$/, /\/mirror$/]) {
+			harness.provider.failing = { madeTo };
+			await assert.rejects(harness.service.keep([resource('note.md')]));
+			harness.provider.failing = {};
+			after.push(await harness.shown());
+		}
+		assert.deepStrictEqual(after, [before, before]);
+	});
+
+	test('takes a folder for card information only: an item that has the name of a file of its folder\'s own leaves that file as it is', async () => {
+		const harness = await open({
+			'canvas.yaml': 'of the user',
+			'badge.yaml': 'of the user too',
+			'a.md': '# A\n',
+			'.bh/mirror/badge.yaml': 'path: ""\nkind: folder\ndescription: "All"\n',
+			'.bh/mirror/canvas.yaml': layout('', [{ path: 'a.md', kind: 'file', x: 40 }, { path: 'canvas.yaml', kind: 'file', x: 380 }, { path: 'badge.yaml', kind: 'file', x: 720 }])
+		});
+		const before = await harness.rows();
+		await harness.service.deleteItems([resource('canvas.yaml'), resource('badge.yaml')], { label: 'Delete 2 items' });
+		const deleted = [await harness.shown(), await harness.rows()];
+		await harness.undo();
+		const undone = [Object.keys(await harness.shown()).sort(), await harness.rows()];
+		await harness.redo();
+		harness.lifecycleService.fireShutdown();
+		await Promise.all(harness.lifecycleService.shutdownJoiners);
+
+		const left = {
+			'a.md': '# A\n',
+			'.bh/mirror/badge.yaml': 'path: ""\nkind: folder\ndescription: "All"\n',
+			'.bh/mirror/canvas.yaml': layout('', [{ path: 'a.md', kind: 'file', x: 40 }])
+		};
+		assert.deepStrictEqual({ deleted, undone, closed: await harness.shown(), trashed: [...harness.provider.trashed].sort() }, {
+			deleted: [left, { cards: before.cards.filter(card => card.path === 'a.md'), edges: [] }],
+			undone: [['.bh/mirror/badge.yaml', '.bh/mirror/canvas.yaml', 'a.md', 'badge.yaml', 'canvas.yaml'], before],
+			closed: left,
+			trashed: ['badge.yaml', 'canvas.yaml']
+		});
+	});
+
+	test('brings an item back also where a file of its folder\'s own took the place of its card information, which is saved as a recovery copy', async () => {
+		const harness = await open({
+			'box/canvas.yaml/note.md': '# Note\n',
+			'.bh/mirror/box/canvas.yaml/badge.yaml': 'path: "box/canvas.yaml"\nkind: folder\ndescription: "A folder"\n',
+			'.bh/mirror/box/canvas.yaml/note.md/comments.yaml': 'comments'
+		});
+		await harness.service.deleteItems([resource('box/canvas.yaml')], { label: 'Delete canvas.yaml' });
+		await harness.fileService.writeFile(resource('.bh/mirror/box/canvas.yaml'), VSBuffer.fromString(layout('box', [])));
+		await harness.undo();
+		const files = await harness.files();
+		assert.deepStrictEqual({ told: harness.notifications, shown: await harness.shown(), recovered: Object.fromEntries(Object.entries(files).filter(([path]) => path.startsWith('.bh/cache/recovered/')).map(([path, text]) => [path.replace(/\.[0-9a-f]{12}\./, '.<digest>.'), text])) }, {
+			told: [],
+			shown: { 'box/canvas.yaml/note.md': '# Note\n', '.bh/mirror/box/canvas.yaml': layout('box', []) },
+			recovered: {
+				'.bh/cache/recovered/mirror/box/canvas.yaml/badge.<digest>.yaml': 'path: "box/canvas.yaml"\nkind: folder\ndescription: "A folder"\n',
+				'.bh/cache/recovered/mirror/box/canvas.yaml/note.md/comments.<digest>.yaml': 'comments'
+			}
+		});
+	});
+
+	test('takes no path from a keep that no item can have, and sends what it holds to the Trash from where it is', async () => {
+		const harness = await open(Object.fromEntries(['../outside.md', '.bh/mirror/note.md', 'a//b.md', ''].flatMap((path, index) => [
+			[`.bh/cache/kept/gone/${index}/place.json`, JSON.stringify({ path })],
+			[`.bh/cache/kept/gone/${index}/item/one.md`, '# One\n'],
+			[`.bh/cache/kept/gone/${index}/mirror/comments.yaml`, 'comments']
+		])));
+		await harness.fileService.writeFile(resource('.bh/cache/kept/gone/owner.json'), VSBuffer.fromString(JSON.stringify({ renewed: 1 })));
+		await harness.service.sweep();
+		assert.deepStrictEqual({ trashed: harness.provider.trashed.map(path => path.replace(/kept\/[^/]+\//, 'kept/<window>/')).sort(), files: await harness.files() }, {
+			trashed: [0, 1, 2, 3].map(index => `.bh/cache/kept/<window>/${index}/item/one.md`),
+			files: {}
 		});
 	});
 

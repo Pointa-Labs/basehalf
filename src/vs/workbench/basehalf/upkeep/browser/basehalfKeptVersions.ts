@@ -12,7 +12,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { IBaseHalfFileTimesService } from '../../../../platform/basehalfFiles/common/basehalfFileTimes.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { FileOperation, IFileService } from '../../../../platform/files/common/files.js';
+import { FileOperation, FileOperationResult, IFileService, toFileOperationResult } from '../../../../platform/files/common/files.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -24,10 +24,16 @@ import { IWorkingCopyService } from '../../../services/workingCopy/common/workin
 import { BASEHALF_CANVAS_UNDO_REDO_SOURCE } from '../../canvas/common/basehalfCanvasEditing.js';
 import { BaseHalfCanvasStateConflict, IBaseHalfCanvasMirrorService } from '../../canvas/common/basehalfCanvasMirror.js';
 import { IBaseHalfCanvasCard, IBaseHalfCanvasEdge } from '../../canvas/common/basehalfCanvasModel.js';
+import { baseHalfIsDraft, baseHalfReadDraftFacts } from '../../generation/common/basehalfGenerationDraft.js';
+import { BASEHALF_GENERATION_INFO_FILE } from '../../generation/common/basehalfGenerationInfo.js';
 import { IBaseHalfCanvasFolderState } from '../../navigation/common/basehalfCanvasNavigation.js';
+import { baseHalfIsEditOriginalName } from '../../mediaEdit/common/basehalfEditRecord.js';
+import { baseHalfListFolder, baseHalfStatIfThere, IBaseHalfListedItem } from '../../workspace/common/basehalfFolderListing.js';
 import { baseHalfEnsureMirrorIgnoreFile } from '../../workspace/common/basehalfMirrorIgnore.js';
-import { baseHalfMirrorPathSegments, baseHalfMirrorRoot } from '../../workspace/common/basehalfMirrorTree.js';
-import { baseHalfStaysOnTrash } from '../common/basehalfMirrorFiles.js';
+import { baseHalfPreserveMirrorBytes } from '../../workspace/common/basehalfMirrorRecovery.js';
+import { baseHalfAssertBhPathComponentsNotSymbolicLink, baseHalfAssertMirrorPathComponentsNotSymbolicLink, baseHalfMirrorPathSegments, baseHalfMirrorRoot, BaseHalfMirrorSymbolicLinkError } from '../../workspace/common/basehalfMirrorTree.js';
+import { baseHalfPlainFailureReason } from '../../workspace/common/basehalfPlainFailureReason.js';
+import { BASEHALF_APPEARANCE_FILE_NAME, BASEHALF_RECOVERY_COPY_MAX_BYTES, baseHalfIsCardInformation, baseHalfMayStayOnTrash, baseHalfStaysOnTrash } from '../common/basehalfMirrorFiles.js';
 import { IBaseHalfMovedItemsService } from '../common/basehalfMovedItemsService.js';
 import { IBaseHalfWorkspaceMutationCoordinator, IBaseHalfWorkspaceMutationLease } from '../../workspace/common/basehalfWorkspaceMutation.js';
 import { baseHalfIsWorkspaceFolderMarked } from '../../workspace/common/basehalfSourceTreeMarker.js';
@@ -258,16 +264,41 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 
 	async sweep(): Promise<void> {
 		for (const folder of this.contextService.getWorkspace().folders) {
-			const root = joinPath(folder.uri, '.bh', 'cache', 'kept');
-			const windows = await this.fileService.resolve(root).catch(() => undefined);
-			for (const window of windows?.children ?? []) {
-				if (!window.isDirectory || window.name === this.windowKey || !await this.isStale(window.resource, window.mtime)) {
-					continue;
+			await this.sweepFolder(folder.uri).catch(error => this.logService.warn(`[BaseHalf] could not sweep the kept versions of ${folder.uri.toString()}`, error));
+		}
+	}
+
+	private async sweepFolder(workspaceFolder: URI): Promise<void> {
+		const root = joinPath(workspaceFolder, '.bh', 'cache', 'kept');
+		await baseHalfAssertBhPathComponentsNotSymbolicLink(this.fileService, workspaceFolder, root);
+		for (const window of await baseHalfListFolder(this.fileService, root) ?? []) {
+			// What a link leads to is nothing that a window kept.
+			if (!window.isDirectory || window.isSymbolicLink || window.name === this.windowKey) {
+				continue;
+			}
+			try {
+				if (await this.isStale(window.resource)) {
+					this.logService.info(`[BaseHalf] sending what a window that is gone kept to the Trash: ${window.resource.toString()}`);
+					await this.flush(workspaceFolder, await this.claim(workspaceFolder, window.resource));
 				}
-				this.logService.info(`[BaseHalf] sending what a window that is gone kept to the Trash: ${window.resource.toString()}`);
-				await this.flush(folder.uri, window.resource);
+			} catch (error) {
+				// What the other windows kept goes all the same.
+				this.logService.warn(`[BaseHalf] could not sweep ${window.resource.toString()}`, error);
 			}
 		}
+	}
+
+	/**
+	 * Takes what a window that is gone kept for this window alone, by a rename
+	 * of its folder: two windows that sweep it at once would part an item from
+	 * its card information. The mark is renewed first, so that no window takes
+	 * the folder under its new name.
+	 */
+	private async claim(workspaceFolder: URI, windowFolder: URI): Promise<URI> {
+		const claimed = joinPath(dirname(windowFolder), `${this.windowKey}-${generateUuid()}`);
+		await this.renewMark(workspaceFolder, windowFolder);
+		await this.fileService.move(windowFolder, claimed, false, 'nothing');
+		return claimed;
 	}
 
 	/** Moves items, whole and with their card information, into the kept versions. */
@@ -279,6 +310,11 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 			}
 			return location;
 		});
+		// Before anything is moved: an item among many that is refused keeps the step from all.
+		const ways = new Map(located.map(item => [dirname(this.mirrorDirectory(item.workspaceFolder, item.path)).toString(), item]));
+		for (const { workspaceFolder, path } of ways.values()) {
+			await this.assertNoLinkOnTheWay(workspaceFolder, dirname(this.mirrorDirectory(workspaceFolder, path)));
+		}
 		await this.saveChangesBelow(located.map(item => item.resource));
 		const kept: IBaseHalfKeptItem[] = [];
 		for (const group of byWorkspaceFolder(located)) {
@@ -324,6 +360,7 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 	 * is no file for a file that the step created or removed.
 	 */
 	async swap(file: IBaseHalfKeptFile): Promise<void> {
+		await this.assertNoLinkOnTheWay(file.workspaceFolder, dirname(file.kept));
 		if (file.absent !== 'kept' && !await this.fileService.exists(file.kept)) {
 			throw new BaseHalfKeptRefusal(localize('basehalf.kept.gone', "'{0}' is in the Trash now. Restore it from there.", basename(file.resource)));
 		}
@@ -405,30 +442,31 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 		if (!await this.fileService.exists(resource)) {
 			throw new BaseHalfKeptRefusal(localize('basehalf.kept.notThere', "'{0}' is not there any more.", basename(resource)));
 		}
+		const mirror = this.mirrorDirectory(workspaceFolder, path);
 		const layout = await this.layoutOf(workspaceFolder, path);
 		const slot = await this.newSlot(workspaceFolder);
 		const keptItem = joinPath(slot, KEPT_ITEM_FOLDER, basename(resource));
 		const keptMirror = joinPath(slot, KEPT_MIRROR_FOLDER);
-		const mirror = this.mirrorDirectory(workspaceFolder, path);
 		await this.fileService.writeFile(joinPath(slot, KEPT_PLACE_FILE), VSBuffer.fromString(JSON.stringify({ path })));
 		await this.fileService.createFolder(dirname(keptItem));
 		// Following moved items is told first: what disappears is no move to recognize.
 		this.movedItemsService.acceptWorkbenchDelete(workspaceFolder, path);
-		// The window is told the delete of the item and of its card information, not moves into the kept versions.
-		await this.fileService.move(resource, keptItem, false, FileOperation.DELETE);
-		let mirrorKept = false;
 		try {
-			if (await this.fileService.exists(mirror)) {
+			// The window is told the delete of the item and of its card information, not moves into the kept versions.
+			await this.fileService.move(resource, keptItem, false, FileOperation.DELETE);
+			// A file there is its folder's own, such as the layout, where the item has the name of one.
+			if ((await baseHalfStatIfThere(this.fileService, mirror))?.isDirectory) {
 				await this.fileService.move(mirror, keptMirror, false, FileOperation.DELETE);
-				mirrorKept = true;
 			}
 			// The row and the anchor rows that name the item; its own layouts went with its card information.
 			await this.canvasMirrorService.purgeNode(workspaceFolder, path, lease);
 		} catch (error) {
-			if (mirrorKept) {
-				await this.fileService.move(keptMirror, mirror, false, FileOperation.CREATE).catch(rollbackError => this.logService.error(`[BaseHalf] could not put the card information of ${path} back`, rollbackError));
+			// A move can also fail after it was made: what is in the keep goes back.
+			for (const [from, to] of [[keptMirror, mirror], [keptItem, resource]]) {
+				if (await this.fileService.exists(from)) {
+					await this.fileService.move(from, to, false, FileOperation.CREATE).catch(rollbackError => this.logService.error(`[BaseHalf] could not put ${to.toString()} back`, rollbackError));
+				}
 			}
-			await this.fileService.move(keptItem, resource, false, FileOperation.CREATE).catch(rollbackError => this.logService.error(`[BaseHalf] could not put ${path} back`, rollbackError));
 			throw error;
 		}
 		this.logService.info(`[BaseHalf] kept ${path} for undo`);
@@ -437,10 +475,12 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 
 	private async assertRestorable(item: IBaseHalfKeptItem): Promise<void> {
 		const name = basename(item.resource);
+		await this.assertNoLinkOnTheWay(item.workspaceFolder, item.slot);
+		await this.assertNoLinkOnTheWay(item.workspaceFolder, this.mirrorDirectory(item.workspaceFolder, item.path));
 		if (!await this.fileService.exists(joinPath(item.slot, KEPT_ITEM_FOLDER, name))) {
 			throw new BaseHalfKeptRefusal(localize('basehalf.kept.gone', "'{0}' is in the Trash now. Restore it from there.", name));
 		}
-		if (await this.fileService.exists(item.resource)) {
+		if (await this.fileService.exists(item.resource) || baseHalfIsDraft(await baseHalfReadDraftFacts(this.fileService, item.workspaceFolder, item.path))) {
 			throw new BaseHalfKeptRefusal(localize('basehalf.kept.taken', "'{0}' is there again. Undo did not replace it.", name));
 		}
 		if (!await this.fileService.exists(dirname(item.resource))) {
@@ -451,17 +491,11 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 	private async restoreOne(item: IBaseHalfKeptItem, lease: IBaseHalfWorkspaceMutationLease): Promise<void> {
 		const keptItem = joinPath(item.slot, KEPT_ITEM_FOLDER, basename(item.resource));
 		const keptMirror = joinPath(item.slot, KEPT_MIRROR_FOLDER);
-		const mirror = this.mirrorDirectory(item.workspaceFolder, item.path);
+		const hasCardInformation = !!await baseHalfStatIfThere(this.fileService, keptMirror);
 		// The row first: the item is drawn at its place when it appears.
 		await this.restoreLayout(item, lease);
-		if (await this.fileService.exists(keptMirror)) {
-			if (await this.fileService.exists(mirror)) {
-				// Card information of another item took the path meanwhile: it stays, and this one is given up.
-				this.logService.warn(`[BaseHalf] the card information of ${item.path} could not come back: ${mirror.toString()} is taken`);
-			} else {
-				await this.fileService.createFolder(dirname(mirror));
-				await this.fileService.move(keptMirror, mirror, false, FileOperation.CREATE);
-			}
+		if (hasCardInformation) {
+			await this.returnCardInformation(item.workspaceFolder, item.path, keptMirror, baseHalfUsesTrash(this.configurationService, this.fileService, item.slot), true);
 		}
 		// The window is told the creation of the item, not a move out of the kept versions.
 		await this.fileService.move(keptItem, item.resource, false, FileOperation.CREATE);
@@ -525,8 +559,9 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 
 	/** A new keep in this window's part of the kept versions of the folder. */
 	private async newSlot(workspaceFolder: URI): Promise<URI> {
-		await baseHalfEnsureMirrorIgnoreFile(this.fileService, workspaceFolder);
 		const slot = joinPath(this.windowFolder(workspaceFolder), generateUuid());
+		await this.assertNoLinkOnTheWay(workspaceFolder, slot);
+		await baseHalfEnsureMirrorIgnoreFile(this.fileService, workspaceFolder);
 		await this.fileService.createFolder(slot);
 		if (!this.keeping.has(workspaceFolder.toString())) {
 			this.keeping.set(workspaceFolder.toString(), workspaceFolder);
@@ -535,26 +570,38 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 		return slot;
 	}
 
-	private async renewMarks(): Promise<void> {
-		for (const workspaceFolder of this.keeping.values()) {
-			await this.renewMark(workspaceFolder);
+	/** Refuses a step where the way to a folder of BaseHalf's leads through a link: nothing is moved or deleted behind one, where files can be that are not BaseHalf's. */
+	private async assertNoLinkOnTheWay(workspaceFolder: URI, folder: URI): Promise<void> {
+		try {
+			await baseHalfAssertBhPathComponentsNotSymbolicLink(this.fileService, workspaceFolder, folder);
+		} catch (error) {
+			throw error instanceof BaseHalfMirrorSymbolicLinkError ? new BaseHalfKeptRefusal(baseHalfPlainFailureReason(error)) : error;
 		}
 	}
 
-	private async renewMark(workspaceFolder: URI): Promise<void> {
-		await this.fileService.writeFile(joinPath(this.windowFolder(workspaceFolder), KEPT_MARK_FILE), VSBuffer.fromString(JSON.stringify({ renewed: Date.now() })));
+	private async renewMarks(): Promise<void> {
+		for (const workspaceFolder of this.keeping.values()) {
+			await this.renewMark(workspaceFolder).catch(error => this.logService.warn(`[BaseHalf] could not renew the mark of what is kept of ${workspaceFolder.toString()}`, error));
+		}
+	}
+
+	private async renewMark(workspaceFolder: URI, windowFolder = this.windowFolder(workspaceFolder)): Promise<void> {
+		const mark = joinPath(windowFolder, KEPT_MARK_FILE);
+		await baseHalfAssertBhPathComponentsNotSymbolicLink(this.fileService, workspaceFolder, mark);
+		await this.fileService.writeFile(mark, VSBuffer.fromString(JSON.stringify({ renewed: Date.now() })));
 	}
 
 	/** Whether no window has renewed the mark of a window's kept versions for a while. */
-	private async isStale(windowFolder: URI, mtime: number | undefined): Promise<boolean> {
-		let renewed = mtime ?? 0;
+	private async isStale(windowFolder: URI): Promise<boolean> {
+		// Without a mark, the folder's own time tells.
+		let renewed = (await this.fileService.stat(windowFolder)).mtime;
 		try {
 			const mark = JSON.parse((await this.fileService.readFile(joinPath(windowFolder, KEPT_MARK_FILE))).value.toString()) as { readonly renewed?: unknown };
 			if (typeof mark.renewed === 'number') {
 				renewed = mark.renewed;
 			}
 		} catch {
-			// No mark: the folder's own time tells.
+			// No mark.
 		}
 		return Date.now() - renewed > KEPT_MARK_STALE_MS;
 	}
@@ -568,21 +615,34 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 
 	/**
 	 * Sends every keep of a window's part of the kept versions to the Trash, or
-	 * deletes it for good when the Trash is off. A keep that the Trash refuses
-	 * stays, and the next sweep tries again.
+	 * deletes it for good when the Trash is off. A keep that the Trash refuses,
+	 * or that cannot be read, stays, and the next sweep tries again. Only what
+	 * the folder itself holds is touched: a link, also one on the way to it,
+	 * can lead to files that are not BaseHalf's.
 	 */
 	private async flush(workspaceFolder: URI, windowFolder: URI): Promise<void> {
-		const window = await this.fileService.resolve(windowFolder).catch(() => undefined);
-		let left = false;
-		for (const slot of window?.children ?? []) {
-			if (!slot.isDirectory) {
-				continue;
+		await baseHalfAssertBhPathComponentsNotSymbolicLink(this.fileService, workspaceFolder, windowFolder);
+		const slots: { readonly resource: URI; readonly mtime: number }[] = [];
+		for (const entry of await baseHalfListFolder(this.fileService, windowFolder) ?? []) {
+			if (entry.isDirectory && !entry.isSymbolicLink) {
+				slots.push({ resource: entry.resource, mtime: (await this.fileService.stat(entry.resource)).mtime });
 			}
+		}
+		// The latest first: of items that were deleted under one name, the card information of the last waits at the path for a restore.
+		slots.sort((one, other) => other.mtime - one.mtime);
+		let left = false;
+		let renewed = Date.now();
+		for (const slot of slots) {
 			try {
 				await this.flushSlot(workspaceFolder, slot.resource);
 			} catch (error) {
 				left = true;
 				this.logService.warn(`[BaseHalf] ${slot.resource.toString()} stays kept: it could not go to the Trash`, error);
+			}
+			// Many keeps take a while: no other window takes the rest meanwhile.
+			if (Date.now() - renewed > KEPT_MARK_RENEWAL_MS) {
+				renewed = Date.now();
+				await this.renewMark(workspaceFolder, windowFolder).catch(error => this.logService.warn(`[BaseHalf] could not renew the mark of ${windowFolder.toString()}`, error));
 			}
 		}
 		if (!left) {
@@ -591,32 +651,33 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 	}
 
 	private async flushSlot(workspaceFolder: URI, slot: URI): Promise<void> {
-		const items = await this.fileService.resolve(joinPath(slot, KEPT_ITEM_FOLDER)).catch(() => undefined);
-		let path: string | undefined;
-		let toTrash = true;
-		try {
-			const place = JSON.parse((await this.fileService.readFile(joinPath(slot, KEPT_PLACE_FILE))).value.toString()) as { readonly path?: unknown; readonly trash?: unknown };
-			path = typeof place.path === 'string' ? place.path : undefined;
-			toTrash = place.trash !== false;
-		} catch {
-			// A keep of a file changed in place has no place: it is its other version.
-		}
-		if (!toTrash) {
+		const held = new Map((await baseHalfListFolder(this.fileService, slot) ?? []).filter(entry => !entry.isSymbolicLink).map(entry => [entry.name, entry]));
+		const placeFile = held.get(KEPT_PLACE_FILE);
+		// A keep of a file changed in place has no place: it is its other version.
+		const place = placeFile?.isFile ? placeOf((await this.fileService.readFile(placeFile.resource)).value.toString()) : undefined;
+		if (place?.trash === false) {
 			// Its feature keeps elsewhere what the user may want of the version.
 			await this.fileService.del(slot, { recursive: true });
 			return;
 		}
+		const path = place?.path;
 		const trash = baseHalfUsesTrash(this.configurationService, this.fileService, slot);
-		for (const item of items?.children ?? []) {
+		const itemFolder = held.get(KEPT_ITEM_FOLDER);
+		for (const item of itemFolder?.isDirectory ? await baseHalfListFolder(this.fileService, itemFolder.resource) ?? [] : []) {
 			await this.discard(workspaceFolder, path, item.resource, trash);
 		}
-		if (trash && path !== undefined) {
-			await this.leaveCardInformationForTheTrash(workspaceFolder, path, joinPath(slot, KEPT_MIRROR_FOLDER));
+		const mirrorFolder = held.get(KEPT_MIRROR_FOLDER);
+		const taken: IBaseHalfListedItem[] = [];
+		if (trash && path !== undefined && mirrorFolder?.isDirectory && await this.staysOnTrash(mirrorFolder.resource, taken)) {
+			for (const item of taken) {
+				await this.fileService.del(item.resource, { recursive: item.isDirectory });
+			}
+			// What stays for a restore from the Trash.
+			await this.returnCardInformation(workspaceFolder, path, mirrorFolder.resource, trash, false);
 		}
 		// The other version of a file that a step changed in place lies in the keep itself.
-		const rest = await this.fileService.resolve(slot).catch(() => undefined);
-		for (const entry of rest?.children ?? []) {
-			if (entry.isFile && entry.name !== KEPT_PLACE_FILE) {
+		for (const entry of held.values()) {
+			if (entry.isFile && entry !== placeFile) {
 				await this.fileService.del(entry.resource, { useTrash: trash });
 			}
 		}
@@ -650,24 +711,97 @@ export class BaseHalfKeptVersionsService extends Disposable implements IBaseHalf
 		}
 	}
 
-	/** Puts the card information that a delete to the Trash keeps back into `.bh/mirror/`, where nothing took its place. */
-	private async leaveCardInformationForTheTrash(workspaceFolder: URI, path: string, keptMirror: URI): Promise<void> {
-		const walk = async (folder: URI, below: string[]): Promise<void> => {
-			const stat = await this.fileService.resolve(folder).catch(() => undefined);
-			const names = new Set((stat?.children ?? []).filter(child => child.isFile).map(child => child.name));
-			for (const child of stat?.children ?? []) {
-				if (child.isDirectory) {
-					await walk(child.resource, [...below, child.name]);
-				} else if (baseHalfStaysOnTrash(child.name, names)) {
-					const target = joinPath(this.mirrorDirectory(workspaceFolder, path), ...below, child.name);
-					if (!await this.fileService.exists(target)) {
-						await this.fileService.createFolder(dirname(target));
-						await this.fileService.move(child.resource, target, false, FileOperation.CREATE);
-					}
-				}
+	/**
+	 * Whether something of kept card information stays when its item goes to the
+	 * Trash. What does not is put into `taken`, a folder in which nothing stays
+	 * as one, and a link as a link.
+	 */
+	private async staysOnTrash(folder: URI, taken: IBaseHalfListedItem[]): Promise<boolean> {
+		const children = await baseHalfListFolder(this.fileService, folder) ?? [];
+		const names = new Set(children.filter(child => child.isFile && !child.isSymbolicLink).map(child => child.name));
+		let stays = false;
+		for (const child of children) {
+			const before = taken.length;
+			if (!child.isSymbolicLink && (child.isDirectory ? await this.staysOnTrash(child.resource, taken) : baseHalfStaysOnTrash(child.name, names))) {
+				stays = true;
+			} else {
+				taken.length = before;
+				taken.push(child);
 			}
-		};
-		await walk(keptMirror, []);
+		}
+		return stays;
+	}
+
+	/**
+	 * Moves kept card information to its place in `.bh/mirror/`, in one move
+	 * where nothing is there. Where its item comes back too (`withItem`), a file
+	 * that is in the place of one of its files gives way. Where the item went to
+	 * the Trash, and the path is another card's by now, an item's, a draft's, or
+	 * that of an item which was deleted later, it would become that card's:
+	 * there it is the one that gives way, as where a file of the folder's own has
+	 * the place of its folder.
+	 */
+	private async returnCardInformation(workspaceFolder: URI, path: string, kept: URI, trash: boolean, withItem: boolean, hasNoPlace = false): Promise<void> {
+		const place = this.mirrorDirectory(workspaceFolder, path);
+		await baseHalfAssertMirrorPathComponentsNotSymbolicLink(this.fileService, workspaceFolder, place);
+		const itemIsThere = !!await baseHalfStatIfThere(this.fileService, joinPath(workspaceFolder, ...path.split('/')));
+		let there: readonly IBaseHalfListedItem[] | undefined;
+		try {
+			there = await baseHalfListFolder(this.fileService, place);
+		} catch (error) {
+			if (toFileOperationResult(error as Error) !== FileOperationResult.FILE_NOT_DIRECTORY) {
+				throw error;
+			}
+			hasNoPlace = true;
+		}
+		if (!itemIsThere && !there && !hasNoPlace) {
+			// Only where it is not there: `createFolder` reads all that a folder holds.
+			if (!await baseHalfStatIfThere(this.fileService, dirname(place))) {
+				await this.fileService.createFolder(dirname(place));
+			}
+			await this.fileService.move(kept, place, false, FileOperation.CREATE);
+			return;
+		}
+		if ((await this.fileService.stat(kept)).isSymbolicLink) {
+			return;
+		}
+		const taken = hasNoPlace || (!withItem && (itemIsThere || !!there?.some(child => child.isFile && baseHalfMayStayOnTrash(child.name))));
+		const found = new Map(there?.map(child => [child.name, child]));
+		for (const child of inOrderOfReturn(await baseHalfListFolder(this.fileService, kept) ?? [])) {
+			const target = joinPath(place, child.name);
+			if (child.isSymbolicLink || (child.isFile && !baseHalfIsCardInformation(child.name))) {
+				continue;
+			}
+			if (child.isDirectory) {
+				await this.returnCardInformation(workspaceFolder, `${path}/${child.name}`, child.resource, trash, withItem, hasNoPlace);
+				continue;
+			}
+			const other = found.get(child.name);
+			const givesWay = withItem && other?.isFile && !other.isSymbolicLink;
+			if (givesWay) {
+				await this.giveWay(workspaceFolder, target, target, trash);
+			}
+			if (taken || (other && !givesWay)) {
+				await this.giveWay(workspaceFolder, child.resource, target, trash);
+			} else {
+				await this.fileService.move(child.resource, target, false, FileOperation.CREATE);
+			}
+		}
+	}
+
+	/**
+	 * A file of card information whose place is another card's goes (mirror file
+	 * resilience, "Structural operations"): the original of an edited file, and
+	 * a file too large for a recovery copy, to the Trash, a color for good, and
+	 * any other file once it is saved as a recovery copy.
+	 */
+	private async giveWay(workspaceFolder: URI, file: URI, place: URI, trash: boolean): Promise<void> {
+		const name = basename(file);
+		const toTrash = baseHalfIsEditOriginalName(name) || (await this.fileService.stat(file)).size > BASEHALF_RECOVERY_COPY_MAX_BYTES;
+		if (!toTrash && name !== BASEHALF_APPEARANCE_FILE_NAME) {
+			await baseHalfPreserveMirrorBytes(this.fileService, workspaceFolder, place, (await this.fileService.readFile(file, { atomic: true })).value);
+		}
+		await this.fileService.del(file, { useTrash: toTrash && trash });
 	}
 
 	private windowFolder(workspaceFolder: URI): URI {
@@ -798,6 +932,25 @@ class BaseHalfReplaceStep implements IWorkspaceUndoRedoElement {
 function topmost(items: readonly URI[]): URI[] {
 	const unique = [...new Map(items.map(item => [item.toString(), item])).values()];
 	return unique.filter(item => !unique.some(other => other !== item && isEqualOrParent(item, other)));
+}
+
+/** Where a keep's items were, and whether it goes to the Trash, as its place file says. A path that no item can have is none. */
+function placeOf(text: string): { readonly path?: string; readonly trash?: boolean } | undefined {
+	let place: { readonly path?: unknown; readonly trash?: unknown };
+	try {
+		place = JSON.parse(text) ?? {};
+	} catch {
+		// A write that was cut short, before anything was moved into the keep.
+		return undefined;
+	}
+	const path = typeof place.path === 'string' && !/^\.bh(?:\/|$)/.test(place.path) && place.path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..') ? place.path : undefined;
+	return { ...(path !== undefined ? { path } : {}), ...(typeof place.trash === 'boolean' ? { trash: place.trash } : {}) };
+}
+
+/** The original of an edited file before its record, and `generation.yaml` before `made.yaml`: where the moves stop in between, what the sweep of a keep takes unless the other is beside it is not left in the keep alone. */
+function inOrderOfReturn(files: readonly IBaseHalfListedItem[]): IBaseHalfListedItem[] {
+	const first = (file: IBaseHalfListedItem) => baseHalfIsEditOriginalName(file.name) || file.name === BASEHALF_GENERATION_INFO_FILE;
+	return [...files.filter(first), ...files.filter(file => !first(file))];
 }
 
 function byWorkspaceFolder<T extends { readonly workspaceFolder: URI }>(items: readonly T[]): T[][] {

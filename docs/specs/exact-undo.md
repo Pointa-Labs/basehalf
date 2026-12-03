@@ -1,7 +1,8 @@
 # Exact undo
 
 Status: Active (2026-10-25; editing media, 2026-10-26; a drop into a folder
-and Command+Z in an editor of text, 2026-10-27)
+and Command+Z in an editor of text, 2026-10-27; card information is not left
+to another card, and nothing is changed through a link, 2026-12-03)
 Decision: [D82](../decisions.md#d82--a-delete-on-the-canvas-asks-nothing-and-undo-brings-back-exactly-what-a-step-took-new-2026-10-25);
 editing media, [D85](../decisions.md#d85--editing-media-is-direct-a-change-is-saved-as-it-is-made-with-no-edit-mode-new-2026-10-26);
 a drop into a folder, [D88](../decisions.md#d88--cards-let-go-on-a-folder-go-into-it-new-2026-10-27);
@@ -188,11 +189,25 @@ Not in scope, and unchanged:
   ([architecture invariants](../harness/architecture-invariants.md#content-and-graph-truth)).
 - A step that cannot be undone as it was says why and changes nothing, and
   the next undo goes to the step before:
-  - an item is at the path again, as after a New Note with the same name:
-    "'`<name>`' is there again. Undo did not replace it.";
+  - an item is at the path again, as after a New Note with the same name, or
+    a draft is: "'`<name>`' is there again. Undo did not replace it.";
   - what the step kept is gone from the kept versions, as when another
     window sent it to the Trash: "'`<name>`' is in the Trash now. Restore
     it from there."
+- Undo brings the card information back also where something is in its folder
+  in `.bh/mirror/` by then, as a layout that another window wrote late. A file
+  that is in the place of one of the item's own gives way to it, as to the
+  files of an item that is moved onto the path
+  ([mirror file resilience](mirror-file-resilience.md#structural-operations)).
+  Every other file there stays. (Until 2026-12-03, all card information of the
+  item was lost then.)
+- An item with the name of a file that BaseHalf keeps for its folder, such as
+  `canvas.yaml`, has that file where its card information would be
+  ([canvas card placement](canvas-card-placement.md#limits)). A delete of the
+  item leaves the file as it is. Where such a file takes the place between a
+  delete and its undo, the undo brings the item back, and its card information
+  goes the way of one whose path is another card's
+  ([below](#when-the-kept-versions-go-to-the-trash)).
 
 ### When the kept versions go to the Trash
 
@@ -208,7 +223,9 @@ Not in scope, and unchanged:
 - A window marks what it keeps as its own and renews the mark every minute.
   When a window opens a workspace folder, it sends to the Trash what a
   window kept whose mark is more than five minutes old: one that crashed or
-  was stopped.
+  was stopped. It renames that window's folder first, so that no other window
+  sweeps it at the same time, and renews its mark while it goes. A folder that
+  cannot be swept keeps none of the others from it.
 - An item that the Trash refuses stays kept, and the next window that opens
   the folder tries again. BaseHalf never deletes for good what the Trash
   should have held.
@@ -232,11 +249,42 @@ Not in scope, and unchanged:
   ([editing media](media-editing.md#when-the-file-is-gone)). The layout, the
   description, and the reading aids go, as a delete has always taken them.
   Nothing of it stays when the item is deleted for good.
+- Card information is not left to another card. When the window closes, the
+  path may be another card's: an item is there again, a draft is, or an item of
+  that name was deleted later, whose card information waits there. What would
+  have stayed goes another way then: an original goes to the Trash, and so does
+  a file of more than 16 MiB; a color goes for good; and any other file, such
+  as the comments, is saved as a recovery copy. (Found on 2026-12-03, before
+  this: once the window had closed, a video that had been given the name of a
+  deleted one had its original and its edit record, and a note made under the
+  name of a deleted one had its comments.)
+- A folder that BaseHalf cannot list is never taken for an empty one, and what
+  it cannot look at is never taken for gone. What is in it stays kept, and the
+  next window that opens the folder tries again. (Until 2026-12-03, the kept
+  versions were deleted for good then.)
 - What a step that changed files in place kept is deleted for good when the
   window closes, also with the Trash on, when the step's feature keeps
   elsewhere what the user may want of it. In the Trash it would be files
   under BaseHalf's own names, whose Put Back place is a folder of the kept
   versions that is gone.
+
+### Links
+
+- Nothing in BaseHalf's own folder is moved, deleted, or written through a
+  symbolic link. A link there, as a project from elsewhere may bring one, can
+  lead to files that are not BaseHalf's. (Until 2026-12-03, opening a folder
+  whose `.bh/cache/kept` was a link deleted files in the folder it led to for
+  good.)
+- Where `.bh`, or a folder on the way to the kept versions or to the item's
+  card information, is a link, a delete is refused before anything is moved:
+  "BaseHalf's own folder is behind a symbolic link, and BaseHalf doesn't
+  change files through links." Of several items, none is moved when one is
+  refused. An undo is refused with the same words where one of these folders is
+  a link by then. What the step kept stays where it is.
+- What a window that is gone kept is left as it is where a folder on the way
+  to it is a link. A link among what it kept is deleted as a link, and what it
+  leads to stays. Where the path in a keep is none that an item can have, its
+  item goes to the Trash from the kept versions.
 
 ### What the canvas made
 
@@ -446,14 +494,38 @@ leave by the same rule.
 20. Shift+Cmd+Z pressed at once after Cmd+Z on the canvas undid a drop into
     a folder, before the card is drawn again, redoes the drop, and the next
     Cmd+Z undoes it again.
+21. A note with comments is deleted, and another is made under its name. Once
+    the window has closed, the other note has no comments, and the deleted
+    note's are in `.bh/cache/recovered/`. The same holds when a draft took the
+    name. When the other note was deleted in that window too, its comments are
+    the ones that wait at the path.
+22. A folder is deleted, and its layout is written again empty before the undo.
+    The undo gives its cards their places back, and the empty layout is in
+    `.bh/cache/recovered/`.
+23. A folder outside the workspace stays as it is when `.bh`, `.bh/cache`,
+    `.bh/cache/kept`, or anything in the kept versions is a link to it, and a
+    window opens the workspace. A delete or an undo there is refused, says why,
+    and moves nothing, also of a set of items with one behind a link.
+24. What a window that is gone kept stays kept while one of its folders cannot
+    be listed, and what another such window kept goes to the Trash all the
+    same. Of two windows that sweep at once, one takes it.
+25. A folder's layout stays as it is when an item named `canvas.yaml` in that
+    folder is deleted, and after its undo.
 
 ## Verification
 
 - Unit tests of the kept versions: delete, undo, and redo of a file, a large
   file, a folder, and card information; the refusals; the marks and the
-  sweep of old ones; a change of files in place, each version moved into
-  place with the time of then; and what the window is told of each step
+  sweep of old ones; what goes to the Trash and what stays in `.bh/mirror/`,
+  also where another card took the path (criterion 21); an undo where files
+  are in the way (criterion 22); folders that cannot be listed and two windows
+  that sweep at once (criterion 24); an item named like a file of BaseHalf's
+  (criterion 25); a change of files in place, each version moved into place
+  with the time of then; and what the window is told of each step
   (criterion 17).
+- Unit tests of the kept versions with links that lead out of the workspace at
+  each place there is (criterion 23). On 2026-12-03 a script checked the same
+  on a real disk.
 - Unit test of VS Code's file service: a move told as a delete, a creation,
   or a write sends that operation and no move, a move told as nothing sends
   nothing, and a move told as nothing else is still a move.
