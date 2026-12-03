@@ -12,7 +12,7 @@ import { URI } from '../../../../../base/common/uri.js';
 import { IBaseHalfProviderService } from '../../../../../platform/basehalfProviders/common/basehalfProviders.js';
 import { ICommandEvent, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IChecksumService } from '../../../../../platform/checksum/common/checksumService.js';
-import { createFileSystemProviderError, FileSystemProviderCapabilities, FileSystemProviderErrorCode, IFileChange, IFileService, IStat, IWatchOptions } from '../../../../../platform/files/common/files.js';
+import { createFileSystemProviderError, FileSystemProviderCapabilities, FileSystemProviderErrorCode, FileType, IFileChange, IFileService, IStat, IWatchOptions } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { IUndoRedoElement, IUndoRedoService } from '../../../../../platform/undoRedo/common/undoRedo.js';
 import { IBaseHalfCanvasMirrorService } from '../../../canvas/common/basehalfCanvasMirror.js';
@@ -82,6 +82,8 @@ export class BaseHalfTestFileSystemProvider extends InMemoryFileSystemProvider {
 	private readonly changes = this._register(new Emitter<readonly IFileChange[]>());
 	override readonly onDidChangeFile: Event<readonly IFileChange[]> = this.changes.event;
 	private readonly watches = new Set<{ readonly resource: URI; readonly recursive: boolean; readonly correlationId: number }>();
+	/** Paths that are symbolic links. */
+	readonly links = new Set<string>();
 	/** `mkdir:<path>` or `exclusive:<path>`, and how many more times it fails. */
 	readonly failures = new Map<string, number>();
 
@@ -103,6 +105,11 @@ export class BaseHalfTestFileSystemProvider extends InMemoryFileSystemProvider {
 	override get capabilities(): FileSystemProviderCapabilities {
 		const capabilities = super.capabilities & ~FileSystemProviderCapabilities.FileOpenReadWriteClose;
 		return this.options.caseInsensitive ? capabilities & ~FileSystemProviderCapabilities.PathCaseSensitive : capabilities;
+	}
+
+	override async stat(resource: URI): Promise<IStat> {
+		const stat = await super.stat(resource);
+		return this.links.has(resource.path) ? { ...stat, type: stat.type | FileType.SymbolicLink } : stat;
 	}
 
 	override async mkdir(resource: URI): Promise<void> {

@@ -377,6 +377,8 @@ export type SubmitResult =
 export interface TaskRef extends ProviderAccess {
 	readonly model: string;
 	readonly remoteId: string;
+	/** What the task makes. A task whose model left the catalog is asked about only as a video. */
+	readonly kind?: ModelKind;
 	/** As in {@link SubmitRequest.targets}, for a poll whose answer holds the files themselves. */
 	readonly targets?: readonly string[];
 }

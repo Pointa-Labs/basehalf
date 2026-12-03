@@ -11,7 +11,7 @@ import { isEqualOrParent, joinPath, relativePath } from '../../../../../base/com
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
-import { FileOperationError, FileOperationResult, IFileService } from '../../../../../platform/files/common/files.js';
+import { FileOperationError, FileOperationResult, FileType, IFileService, IStat } from '../../../../../platform/files/common/files.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { NullLogService } from '../../../../../platform/log/common/log.js';
 import { IBaseHalfFileClonesService } from '../../../../../platform/basehalfFiles/common/basehalfFileClones.js';
@@ -24,13 +24,27 @@ import { baseHalfNoteFileName, baseHalfNoteFreeName, baseHalfNoteNumberedName, b
 const WORKSPACE = URI.file('/workspace');
 const FOLDER = /^[a-z0-9]{10}$/;
 
+/** A disk on which some paths are symbolic links. */
+class LinkingFileSystemProvider extends InMemoryFileSystemProvider {
+	readonly links = new Set<string>();
+
+	override async stat(resource: URI): Promise<IStat> {
+		const stat = await super.stat(resource);
+		return this.links.has(resource.path) ? { ...stat, type: stat.type | FileType.SymbolicLink } : stat;
+	}
+}
+
 suite('BaseHalfMarkdownAttachment', () => {
 	const disposables = ensureNoDisposablesAreLeakedInTestSuite();
 
-	async function open(files: Record<string, string>) {
+	async function open(files: Record<string, string>, links: readonly string[] = []) {
 		const store = disposables.add(new DisposableStore());
 		const fileService = store.add(new FileService(new NullLogService()));
-		store.add(fileService.registerProvider(Schemas.file, store.add(new InMemoryFileSystemProvider())));
+		const provider = store.add(new LinkingFileSystemProvider());
+		store.add(fileService.registerProvider(Schemas.file, provider));
+		for (const link of links) {
+			provider.links.add(joinPath(WORKSPACE, ...link.split('/')).path);
+		}
 		for (const [path, content] of Object.entries(files)) {
 			await fileService.writeFile(joinPath(WORKSPACE, ...path.split('/')), VSBuffer.fromString(content));
 		}
@@ -266,6 +280,26 @@ suite('BaseHalfMarkdownAttachment', () => {
 				failures: [],
 			},
 			record: ['.bh/mirror/.bh/attachments/bbbbbbbbbb/a b.png/edit.yaml', '.bh/mirror/.bh/attachments/bbbbbbbbbb/a b.png/original.png'],
+		});
+	});
+
+	test('another note\'s stored file that is a symbolic link, or behind one, is not cloned: it stays linked and says so; a link from outside the store is the user\'s to put in', async () => {
+		const workspace = await open({
+			'note.md': '',
+			'.bh/attachments/aaaaaaaaaa/a.png': 'theirs',
+			'.bh/attachments/bbbbbbbbbb/b.png': 'theirs',
+		}, ['.bh/attachments/aaaaaaaaaa/a.png', '.bh/attachments/bbbbbbbbbb', '../outside/c.png']);
+		await workspace.fileService.writeFile(URI.file('/outside/c.png'), VSBuffer.fromString('from outside'));
+		const pasted = await workspace.rebase('note.md', '', ['.bh/attachments/aaaaaaaaaa/a.png', '.bh/attachments/bbbbbbbbbb/b.png']);
+		const put = await workspace.putItems('note.md', '', ['.bh/attachments/aaaaaaaaaa/a.png', '/outside/c.png']);
+		const files = await workspace.files();
+		assert.deepStrictEqual({ pasted, put: [put.items.map(item => item.name), put.failures], stored: Object.entries(files).filter(([path]) => /attachments\/(?!a{10}|b{10})/.test(path)).map(([, text]) => text) }, {
+			pasted: {
+				urls: ['.bh/attachments/aaaaaaaaaa/a.png', '.bh/attachments/bbbbbbbbbb/b.png'],
+				failures: [{ name: 'a.png', message: 'Could not add a.png: it could not be saved.' }, { name: 'b.png', message: 'Could not add b.png: it could not be saved.' }],
+			},
+			put: [['c.png'], [{ name: 'a.png', message: 'Could not add a.png: it could not be saved.' }]],
+			stored: ['from outside'],
 		});
 	});
 

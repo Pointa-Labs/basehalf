@@ -26,7 +26,7 @@ import { baseHalfAssertMirrorPathComponentsNotSymbolicLink, baseHalfWalkMirrorFi
 export const BASEHALF_MIRROR_FILE_MAX_BYTES = 1024 * 1024;
 
 /** Largest mirror file that is saved as a recovery copy before it gives way to one that moved to its path. */
-const RECOVERY_COPY_MAX_BYTES = 16 * 1024 * 1024;
+export const BASEHALF_RECOVERY_COPY_MAX_BYTES = 16 * 1024 * 1024;
 
 export const BASEHALF_BADGE_FILE_NAME = 'badge.yaml';
 export const BASEHALF_APPEARANCE_FILE_NAME = 'appearance.yaml';
@@ -37,8 +37,8 @@ const DELETED_WITH_ITEM: ReadonlySet<string> = new Set(['canvas.yaml', 'adhd.yam
 const MOVED_BY_NAME: ReadonlySet<string> = new Set([...DELETED_WITH_ITEM, BASEHALF_UPSTREAM_SIDECAR_FILE_NAME, BASEHALF_GENERATION_INFO_FILE, BASEHALF_GENERATION_MADE_FILE]);
 
 /** Whether a file in an item's mirror directory is card information: not a file of the system's, and not one that is still being written. */
-function isCardInformation(name: string): boolean {
-	return !BASEHALF_SYSTEM_FILE_NAMES.has(name) && !name.startsWith('._') && !name.endsWith(BASEHALF_MIRROR_TEMP_POSTFIX);
+export function baseHalfIsCardInformation(fileName: string): boolean {
+	return !BASEHALF_SYSTEM_FILE_NAMES.has(fileName) && !fileName.startsWith('._') && !fileName.endsWith(BASEHALF_MIRROR_TEMP_POSTFIX);
 }
 
 /**
@@ -49,7 +49,12 @@ function isCardInformation(name: string): boolean {
  * items, rule 4; mirror file resilience, "Structural operations").
  */
 export function baseHalfMovesAsItIs(fileName: string): boolean {
-	return isCardInformation(fileName) && !MOVED_BY_NAME.has(fileName);
+	return baseHalfIsCardInformation(fileName) && !MOVED_BY_NAME.has(fileName);
+}
+
+/** Whether a file in an item's mirror directory is card information that a delete to the Trash can leave there. */
+export function baseHalfMayStayOnTrash(fileName: string): boolean {
+	return baseHalfIsCardInformation(fileName) && !DELETED_WITH_ITEM.has(fileName);
 }
 
 /**
@@ -66,7 +71,7 @@ export function baseHalfStaysOnTrash(fileName: string, names: ReadonlySet<string
 	if (baseHalfIsEditOriginalName(fileName)) {
 		return names.has(BASEHALF_EDIT_RECORD_FILE);
 	}
-	return isCardInformation(fileName) && !DELETED_WITH_ITEM.has(fileName);
+	return baseHalfMayStayOnTrash(fileName);
 }
 
 /** Whether the file is an edit record or the original beside it, which a move keeps together. */
@@ -115,7 +120,7 @@ export async function baseHalfRecoverAndDeleteMirrorFile(fileService: IFileServi
 	const read = async () => {
 		await baseHalfAssertMirrorPathComponentsNotSymbolicLink(fileService, workspaceFolder, resource);
 		try {
-			return (await fileService.readFile(resource, { atomic: true, limits: { size: RECOVERY_COPY_MAX_BYTES } })).value;
+			return (await fileService.readFile(resource, { atomic: true, limits: { size: BASEHALF_RECOVERY_COPY_MAX_BYTES } })).value;
 		} catch (error) {
 			if (isFileNotFound(error) || toFileOperationResult(error) === FileOperationResult.FILE_TOO_LARGE) {
 				return undefined;

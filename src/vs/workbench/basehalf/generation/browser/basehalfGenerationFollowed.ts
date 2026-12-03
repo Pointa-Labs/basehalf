@@ -79,7 +79,7 @@ export class FollowedGeneration {
 
 	/** The task as the provider service is asked about it; a provider that answered at once gave no task id, and its outputs are found by their addresses. */
 	taskRef(): IBaseHalfVideoTaskRef {
-		return { ...this.access!, model: this.model!, remoteId: this.remoteId ?? '' };
+		return { ...this.access!, model: this.model!, kind: this.kind, remoteId: this.remoteId ?? '' };
 	}
 
 	/** The credential values, which no message may hold. */

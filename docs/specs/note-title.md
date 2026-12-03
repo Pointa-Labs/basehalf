@@ -335,18 +335,44 @@ above the card would say it a second time, or say the file's other name.
 
 - A new title is one step, whether it was typed on the card or in Card
   Detail: one undo on the canvas puts back the title in the note, the name of
-  its file, and the lists that name it. Text under the title stays. (Seen on
-  2026-12-03, before this: the undo gave `Old.md` its name back and the list
-  that named it, and left `# New title` in it; and once words had been typed
-  into the note after the rename, the rename could not be undone at all.)
+  its file, and the lists that name it. The text under the title and the
+  frontmatter stay as they are by then. (Seen on 2026-12-03, before this: the
+  undo gave `Old.md` its name back and the list that named it, and left
+  `# New title` in it; and once words had been typed into the note after the
+  rename, the rename could not be undone at all.)
+- **Words that moved.** An edit may move words between the title and the text
+  right under it: Backspace joins a line to the title, Enter cuts the title in
+  two, a first line is made the title. Where the edit did nothing else to
+  those lines, the undo puts them back as they were. What the user wrote
+  further down in the same edit stays.
+- **Words that would stand twice.** Where the user went on writing in those
+  lines, as in the line that Enter cut off the title, the undo puts back the
+  title alone. Words of it then stand in the text too, and none is lost. A
+  redo could lose them, so it is done only on the note as the undo left it.
+- **Words that would be lost.** Where the new title may hold words that the
+  text lost in the edit, as when Backspace joined a line to it and the user
+  went on writing there, the undo changes nothing, a notification says that
+  words may have moved, and the step is over.
+- A title that was written above another heading is taken away by the undo,
+  and one that was taken away from above a heading is put back. Where the note
+  held no title, and its text begins with a heading or with what would read as
+  frontmatter, the undo leaves an empty title line above it, `#`, as a title
+  emptied by hand does.
 - After New Note and a typed title, the first undo gives `untitled.md`
   without the title, and the second takes the note away
   ([exact undo](exact-undo.md#what-the-canvas-made)).
-- Redo writes the title and renames again.
+- Redo writes the title and renames again. A redo right after an undo gives
+  exactly the note that the undo found, and an undo right after a redo exactly
+  the one that the redo found.
 - The note is changed only as the step left it. When its title is another
-  one by then, when the file is not there any more, or when another item has
-  the name it would get, nothing is changed, a notification says why, and the
-  step is over.
+  one by then, when a line that would go or be joined is another one, when the
+  file is not there any more, or when another item has the name it would get,
+  nothing is changed, a notification says why, and the step is over.
+- The note is read and written in the encoding its editors use, and a file
+  that would not be written again byte for byte is left alone. (Seen on
+  2026-12-03, before this: a note was read and written as UTF-8 whatever its
+  encoding, so the undo would have turned each Chinese character of a GBK note
+  into a question mark.)
 - A title that another program wrote makes no step.
 - Undo in the note's editor undoes the typing. It does not rename.
 
@@ -468,11 +494,35 @@ The title line and the text under it (D136)
     Keep my edits and Escape leave the file named `alpha.md`, holding
     `# Alpha`.
 
+Undo of a title (2026-12-03)
+
+34. Enter in the middle of the title `How they form now`, and Backspace at
+    the start of the line under it, each followed by a press outside: the
+    file takes the name of the new title, one undo gives the note byte for
+    byte as it was before the edit, with its name, and a redo gives it as the
+    edit left it.
+35. After a note's title was changed, another program gives it an `upstream`
+    list and a line of text. One undo gives the old title and the old name,
+    and keeps the list and the line.
+36. With `files.encoding` set to `gbk`, the title of a Chinese note in GBK is
+    changed on its card. The file takes the new title's name, with its Chinese
+    characters, and one undo gives the note byte for byte as it was, with its
+    name.
+37. Enter before `title` in the title `Long title here`, and `, and more` at
+    the end of the new line: one undo gives the title `Long title here` and
+    keeps the line `title here, and more`, and a redo gives the note as the
+    edit left it.
+38. Backspace at the start of `Text.`, the line under the title `Old`, and
+    ` And more.` after it: one undo changes nothing, and a notification says
+    that words may have moved between the title and the text.
+
 ## Verification
 
 - Unit: `basehalfNoteTitle.test.ts` covers the title of a note and the name
-  of a title (criterion 10 and the Terms), and which notes the editor on a
-  card starts with a title line. The editor's commands test
+  of a title (criterion 10 and the Terms), which notes the editor on a
+  card starts with a title line, and what undo and redo of a title give
+  (criteria 34, 35, 37, and 38, and the rules of "Undo"). The editor's
+  commands test
   (`test.canvasMarkdownInlineCommands.mts`) covers the title line and the
   line under it, the empty heading that writes nothing, Backspace and Enter,
   a press below the title and on a fixed block, and the title line that
@@ -492,7 +542,7 @@ The title line and the text under it (D136)
   `basehalfCanvasReactScene.test.ts` covers the place of a note's toolbar
   (criterion 17).
 - Smoke, canvas suite: `canvas-note-title-names-file` covers criteria 1, 2,
-  4, 7 to 9, 11, 12, 15, and 16 in the real window, and
+  4, 7 to 9, 11, 12, 15, 16, 34, and 35 in the real window, and
   `canvas-create-from-connection` covers criterion 3: the note it makes from
   a line is given a title, and the step reads the file, the line, and the
   anchor row before and after the rename. `canvas-exact-undo` walks the two
@@ -511,6 +561,11 @@ The title line and the text under it (D136)
   handles of a card that appears (`basehalfCanvasReactScene.test.ts`).
 - Criteria 13, 14, 17, and 18 were measured in a development window on a
   disposable workspace: see below.
+- Criterion 36 was checked by hand on 2026-12-03 in a development window with
+  `files.encoding` set to `gbk`, on `jiu.md`, which held `# 旧题目` and a line
+  of Chinese in GBK. `新` typed at the end of its title on the card and a press
+  outside gave `旧题目新.md` in GBK. One undo on the canvas gave `jiu.md` byte
+  for byte as it was before, and a redo `旧题目新.md` byte for byte as it was.
 - Smoke, D136: the canvas suite's `canvas-note-title-line` covers criteria
   21 to 23 on the card, and `canvas-note-title-names-file` the line under
   the title of criterion 1. The Card Detail suite's `note-title-line` covers

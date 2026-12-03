@@ -339,8 +339,8 @@ crop:
   original are then of another file: the editor starts from the file as it
   is, and Revert to Original is not offered. The first change keeps the file
   as it is then as the new original, when it is written.
-- An original that is missing, or that cannot be read, is treated the same
-  way.
+- An original that is missing, that cannot be read, or that is a symbolic link
+  is treated the same way.
 - The originals that the card information holds then, the one before and one
   of another name, as `original.mov` after `shot.mov` was renamed
   `shot.mp4`, are of no version of the file that the change makes. They go
@@ -1172,6 +1172,12 @@ in Card Detail.
   its time of change, or that is moved, renamed, or deleted: nothing is
   written, and Card Detail shows the file anew as it is
   ([A file that changed outside BaseHalf](#a-file-that-changed-outside-basehalf)).
+- **A symbolic link on the way** to `.bh/cache/edit/`, to the record, or to the
+  original: nothing is written, moved, or deleted through it. The write fails
+  with "BaseHalf's own folder is behind a symbolic link, and BaseHalf doesn't
+  change files through links." A copy of an edited file gets no original there,
+  nor one that is a link, and the notes of originals whose file is gone are not
+  written there.
 
 ## Limits
 
@@ -1484,7 +1490,7 @@ original goes to the Trash with it, and its record is deleted.
   service on a file system in memory: the write after the rest and at a flush,
   one write at a time, the steps of undo and their names, undo and redo byte
   for byte from what was written, a first change, Revert to Original, a file
-  changed meanwhile, and a write that fails.
+  changed meanwhile, a write that fails, and a link at each place on the way.
 - Unit tests of the copy of a trim (D99): the samples kept with a key frame
   before the start, frames shown out of order, a sound that starts late or
   ends early, and the edit lists, sample tables, and places of the new index,

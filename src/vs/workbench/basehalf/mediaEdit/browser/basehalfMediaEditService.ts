@@ -25,7 +25,8 @@ import { IBaseHalfWorkspaceResource } from '../../navigation/common/basehalfCanv
 import { readBaseHalfFileRange } from '../../workspace/common/basehalfFileRange.js';
 import { baseHalfEnsureMirrorIgnoreFile } from '../../workspace/common/basehalfMirrorIgnore.js';
 import { baseHalfPreserveMirrorBytes } from '../../workspace/common/basehalfMirrorRecovery.js';
-import { baseHalfMirrorResource } from '../../workspace/common/basehalfMirrorTree.js';
+import { baseHalfAssertBhPathComponentsNotSymbolicLink, baseHalfAssertMirrorPathComponentsNotSymbolicLink, baseHalfMirrorResource } from '../../workspace/common/basehalfMirrorTree.js';
+import { baseHalfUserFacingErrorMessage } from '../../workspace/common/basehalfPlainFailureReason.js';
 import { baseHalfComputeFileFingerprint } from '../../upkeep/common/basehalfMovedItems.js';
 import { IBaseHalfMovedItemsService } from '../../upkeep/common/basehalfMovedItemsService.js';
 import { IBaseHalfWorkspaceMutationCoordinator } from '../../workspace/common/basehalfWorkspaceMutation.js';
@@ -475,7 +476,8 @@ export class BaseHalfMediaEditService extends Disposable implements IBaseHalfMed
 			return undefined;
 		}
 		const original = await this.fileService.stat(joinPath(folder, record.original)).catch(() => undefined);
-		if (!original?.isFile) {
+		// What a link leads to is no original.
+		if (!original?.isFile || original.isSymbolicLink) {
 			return undefined;
 		}
 		const fingerprint = await baseHalfComputeFileFingerprint({
@@ -758,7 +760,7 @@ export class BaseHalfMediaEditService extends Disposable implements IBaseHalfMed
 			// The file changed outside BaseHalf: what this write did is dropped, not a failure to tell.
 			return;
 		}
-		const message = error instanceof Error ? error.message : String(error);
+		const message = baseHalfUserFacingErrorMessage(error);
 		if (!(error instanceof BaseHalfMediaEditError)) {
 			this.logService.warn(`[BaseHalf] could not save the edit of ${entry.file.relativePath}`, error);
 		}
@@ -808,6 +810,10 @@ export class BaseHalfMediaEditService extends Disposable implements IBaseHalfMed
 			const folder = this.cardInformation(file);
 			const record = joinPath(folder, BASEHALF_EDIT_RECORD_FILE);
 			const original = joinPath(folder, baseHalfEditOriginalName(baseHalfMediaEditExtension(file.resource)));
+			// The record and the original are written and deleted in place, never through a link.
+			for (const resource of [record, original]) {
+				await baseHalfAssertMirrorPathComponentsNotSymbolicLink(this.fileService, file.workspaceFolder, resource);
+			}
 			// The file as it is stays in the cache, as what was written for its choices: undo to them puts it back, and so does a write that fails.
 			const before = await this.keepWritten(entry);
 			if (!encoded) {
@@ -1131,8 +1137,10 @@ export class BaseHalfMediaEditService extends Disposable implements IBaseHalfMed
 
 	/** The cache folder of edits, made ready, with what writes that a closed window stopped left in it deleted. */
 	private async cacheFolder(file: IBaseHalfWorkspaceResource): Promise<URI> {
-		await baseHalfEnsureMirrorIgnoreFile(this.fileService, file.workspaceFolder);
 		const folder = joinPath(file.workspaceFolder, '.bh', 'cache', 'edit');
+		// What is old here is deleted: what a link leads to is not what an edit left.
+		await baseHalfAssertBhPathComponentsNotSymbolicLink(this.fileService, file.workspaceFolder, joinPath(folder, COPIES_FOLDER));
+		await baseHalfEnsureMirrorIgnoreFile(this.fileService, file.workspaceFolder);
 		const listing = await this.fileService.resolve(folder, { resolveMetadata: true }).catch(() => undefined);
 		const now = Date.now();
 		const kept = new Set([...this.entries.values()].flatMap(entry => [...entry.writes.values()].map(written => written.resource.toString())));

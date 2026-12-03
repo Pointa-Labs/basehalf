@@ -6,18 +6,20 @@
 import { MessageType } from '../../../../../base/browser/ui/inputbox/inputBox.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { RunOnceScheduler, timeout } from '../../../../../base/common/async.js';
-import { VSBuffer } from '../../../../../base/common/buffer.js';
+import { bufferToStream, readableToBuffer, VSBuffer } from '../../../../../base/common/buffer.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { basename, dirname, joinPath, relativePath } from '../../../../../base/common/resources.js';
+import { consumeStream } from '../../../../../base/common/stream.js';
+import { hasKey } from '../../../../../base/common/types.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { FileChangeType } from '../../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IWorkspaceUndoRedoElement, UndoRedoElementType, UndoRedoGroup } from '../../../../../platform/undoRedo/common/undoRedo.js';
-import { TextFileEditorModelState } from '../../../../services/textfile/common/textfiles.js';
+import { ITextFileContent, TextFileEditorModelState } from '../../../../services/textfile/common/textfiles.js';
 import { baseHalfMarkdownRichDocumentKey } from '../../../markdown/common/basehalfMarkdownRichLiveDocument.js';
-import { baseHalfNoteTitle, baseHalfNoteTitleChange, baseHalfNoteTitleName, baseHalfNoteTitleNameNumbered, baseHalfNoteWithTitleChange, IBaseHalfNoteTitleChange } from '../../../markdown/common/basehalfNoteTitle.js';
+import { baseHalfNoteTitle, baseHalfNoteTitleName, baseHalfNoteTitleNameNumbered, BaseHalfNoteTitleSteps } from '../../../markdown/common/basehalfNoteTitle.js';
 import { baseHalfUserFacingErrorMessage } from '../../../workspace/common/basehalfPlainFailureReason.js';
 import { baseHalfNoteFileName, baseHalfNoteNameExtension, isBaseHalfMarkdownResource } from '../../../workspace/common/basehalfItems.js';
 import type { BaseHalfCanvasWorkbenchContribution } from '../basehalfCanvasWorkbench.contribution.js';
@@ -108,9 +110,9 @@ export class BaseHalfCanvasNoteTitles {
 			this.noteLetGo();
 		}
 		if (resource && key && !this.edits.has(key)) {
-			void this.readNote(resource).then(text => {
-				if (text !== undefined && this.detailKey === key) {
-					this.noteTakenUp(resource, text);
+			void this.readNote(resource).then(note => {
+				if (note !== undefined && this.detailKey === key) {
+					this.noteTakenUp(resource, note.value);
 				}
 			});
 		}
@@ -120,9 +122,11 @@ export class BaseHalfCanvasNoteTitles {
 		return this.view.uriIdentityService.extUri.getComparisonKey(resource);
 	}
 
-	private async readNote(resource: URI): Promise<string | undefined> {
+	/** A note's text as its editors read it: in the encoding the settings give for it, or the one the window holds for its text. */
+	private async readNote(resource: URI): Promise<ITextFileContent | undefined> {
+		const encoding = this.view.textFileService.files.get(resource)?.getEncoding();
 		try {
-			return (await this.view.fileService.readFile(resource)).value.toString();
+			return await this.view.textFileService.read(resource, { acceptTextOnly: true, ...(encoding ? { encoding } : {}) });
 		} catch {
 			// Moved or removed.
 			return undefined;
@@ -181,19 +185,12 @@ export class BaseHalfCanvasNoteTitles {
 		if (saving()) {
 			return;
 		}
-		let content: { readonly text: string; readonly etag: string };
-		try {
-			const file = await this.view.fileService.readFile(edit.resource);
-			content = { text: file.value.toString(), etag: file.etag };
-		} catch {
-			// Moved or removed.
+		const note = await this.readNote(edit.resource);
+		if (!note || this.edits.get(key) !== edit || saving()) {
 			return;
 		}
-		if (this.edits.get(key) !== edit || saving()) {
-			return;
-		}
-		const title = baseHalfNoteTitle(content.text);
-		edit.written = title === edit.titleSaved ? undefined : { title, etag: content.etag };
+		const title = baseHalfNoteTitle(note.value);
+		edit.written = title === edit.titleSaved ? undefined : { title, etag: note.etag };
 	}
 
 	private isHeld(key: string): boolean {
@@ -237,11 +234,11 @@ export class BaseHalfCanvasNoteTitles {
 		if (edit.written) {
 			return;
 		}
-		const text = await this.readNote(resource);
-		if (text === undefined) {
+		const note = await this.readNote(resource);
+		if (!note) {
 			return;
 		}
-		const title = baseHalfNoteTitle(text);
+		const title = baseHalfNoteTitle(note.value);
 		if (title === undefined || title === edit.titleBefore) {
 			return;
 		}
@@ -273,11 +270,11 @@ export class BaseHalfCanvasNoteTitles {
 		const target = joinPath(parent, name);
 		const group = new UndoRedoGroup();
 		await this.view.workingCopyFileService.move([{ file: { source: resource, target }, overwrite: false }], CancellationToken.None, { undoRedoGroupId: group.id });
-		const change = baseHalfNoteTitleChange(edit.textBefore, text);
+		const steps = new BaseHalfNoteTitleSteps(edit.textBefore, note.value);
 		this.view.undoRedoService.pushElement(new BaseHalfNoteTitleStep(
 			localize('basehalf.canvas.noteTitle.undo', "Rename {0} to {1}", fileName, name),
 			this.view.creation.confirmExplorerUndo(),
-			undo => undo ? this.applyTitle(target, resource, change, true) : this.applyTitle(resource, target, change, false)
+			undo => undo ? this.applyTitle(target, resource, steps, true) : this.applyTitle(resource, target, steps, false)
 		), group, this.view.canvasUndoRedoSource);
 		this.view.requestRender();
 	}
@@ -285,9 +282,10 @@ export class BaseHalfCanvasNoteTitles {
 	/**
 	 * Undo or redo of a new title: the title in the note, the note's name, and
 	 * with the name the lists that hold it. Returns whether it was done. A note
-	 * that is not as the step left it stays as it is, and the user hears why.
+	 * that is not as the step left it, or that could lose words of its text,
+	 * stays as it is, and the user hears why.
 	 */
-	private async applyTitle(source: URI, target: URI, change: IBaseHalfNoteTitleChange, undo: boolean): Promise<boolean> {
+	private async applyTitle(source: URI, target: URI, steps: BaseHalfNoteTitleSteps, undo: boolean): Promise<boolean> {
 		const refuse = (message: string) => {
 			this.view.instantiationService.invokeFunction(accessor => accessor.get(INotificationService).info(message));
 			return false;
@@ -303,8 +301,20 @@ export class BaseHalfCanvasNoteTitles {
 				return refuse(localize('basehalf.canvas.noteTitle.notThere', "'{0}' is not there any more.", basename(source)));
 			}
 			const file = await this.view.fileService.readFile(source);
-			const text = baseHalfNoteWithTitleChange(file.value.toString(), change, undo);
-			if (text === undefined) {
+			const note = await this.readNote(source);
+			// A file that does not read as text, or that would not be written as it is, is not the note the step left.
+			if (note?.etag !== file.etag || !file.value.equals(await this.bytesOf(source, note.value, note.encoding))) {
+				return changedMeanwhile();
+			}
+			const step = steps.next(note.value, undo);
+			if (hasKey(step, { refused: true })) {
+				return step.refused === 'changed' ? changedMeanwhile() : refuse(undo
+					? localize('basehalf.canvas.noteTitle.wordsUndo', "Words may have moved between the title and the text of '{0}'. Undo did not change it.", basename(source))
+					: localize('basehalf.canvas.noteTitle.wordsRedo', "Words may have moved between the title and the text of '{0}'. Redo did not change it.", basename(source)));
+			}
+			const bytes = await this.bytesOf(source, step.text, note.encoding);
+			// Read in another encoding by now, which does not have the characters of the title.
+			if (await this.textOf(source, bytes, note.encoding) !== step.text) {
 				return changedMeanwhile();
 			}
 			if (!this.view.uriIdentityService.extUri.isEqual(source, target) && await this.view.fileService.exists(target)) {
@@ -312,7 +322,7 @@ export class BaseHalfCanvasNoteTitles {
 					? localize('basehalf.canvas.noteTitle.takenUndo', "'{0}' is there again. Undo did not replace it.", basename(target))
 					: localize('basehalf.canvas.noteTitle.takenRedo', "'{0}' is there again. Redo did not replace it.", basename(target)));
 			}
-			const written = await this.view.fileService.writeFile(source, VSBuffer.fromString(text), { etag: file.etag, mtime: file.mtime });
+			const written = await this.view.fileService.writeFile(source, bytes, { etag: file.etag, mtime: file.mtime });
 			try {
 				await this.view.workingCopyFileService.move([{ file: { source, target }, overwrite: false }], CancellationToken.None, { isUndoing: undo });
 			} catch (error) {
@@ -320,11 +330,21 @@ export class BaseHalfCanvasNoteTitles {
 				await this.view.fileService.writeFile(source, file.value, { etag: written.etag, mtime: written.mtime });
 				throw error;
 			}
+			steps.done(note.value, step.text);
 			return true;
 		} catch (error) {
 			this.view.logService.warn(`[BaseHalf] could not ${undo ? 'undo' : 'redo'} the title of ${source.toString()}`, error);
 			return refuse(baseHalfUserFacingErrorMessage(error));
 		}
+	}
+
+	private async bytesOf(resource: URI, text: string, encoding: string): Promise<VSBuffer> {
+		const encoded = await this.view.textFileService.getEncodedReadable(resource, text, { encoding });
+		return encoded instanceof VSBuffer ? encoded : readableToBuffer(encoded);
+	}
+
+	private async textOf(resource: URI, bytes: VSBuffer, encoding: string): Promise<string> {
+		return consumeStream(await this.view.textFileService.getDecodedStream(resource, bufferToStream(bytes), { encoding }), parts => parts.join(''));
 	}
 
 	/** Saves what the editors of a note still hold of it. */

@@ -8,7 +8,9 @@ import { isEqual, joinPath, relativePath } from '../../../../base/common/resourc
 import { URI } from '../../../../base/common/uri.js';
 import { FileOperationError, FileOperationResult, IFileService, IFileStatWithMetadata } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
+import { baseHalfListFolder } from '../../workspace/common/basehalfFolderListing.js';
 import { baseHalfEnsureMirrorIgnoreFile } from '../../workspace/common/basehalfMirrorIgnore.js';
+import { baseHalfAssertBhPathComponentsNotSymbolicLink } from '../../workspace/common/basehalfMirrorTree.js';
 import { BASEHALF_NO_WORKSPACE_SETUP_MARKER } from './basehalfNoteFiles.js';
 
 // Leaving (files in notes, rules 36 to 43): nothing deletes a note's file at
@@ -53,7 +55,7 @@ export interface IBaseHalfNoteFileRetentionServices {
 
 /**
  * What a scan did: `released` and `noted` read everything; the others
- * released nothing, `unread` and `limit` after noting what they found.
+ * released nothing, and `unread` and `limit` noted no more files either.
  */
 export type BaseHalfNoteFileScanOutcome = 'released' | 'noted' | 'unread' | 'limit' | 'cloud' | 'marked' | 'recent' | 'locked' | 'none' | 'empty';
 
@@ -125,8 +127,16 @@ export async function baseHalfReleaseUnmentionedNoteFiles(services: IBaseHalfNot
 	if (walked.stores.length === 0 && Object.keys(before.unmentioned).length === 0) {
 		return nothing('empty');
 	}
-	await baseHalfEnsureMirrorIgnoreFile(fileService, workspaceFolder);
 	const lock = joinPath(cache, LOCK_FILE);
+	try {
+		// A write through a link would change a file that is not BaseHalf's.
+		await baseHalfAssertBhPathComponentsNotSymbolicLink(fileService, workspaceFolder, lock);
+		await baseHalfAssertBhPathComponentsNotSymbolicLink(fileService, workspaceFolder, notesResource);
+	} catch (error) {
+		services.logService.warn('[BaseHalf] could not note the files no note mentions', error);
+		return nothing('unread');
+	}
+	await baseHalfEnsureMirrorIgnoreFile(fileService, workspaceFolder);
 	if (!await takeLock(fileService, lock, now)) {
 		return nothing('locked');
 	}
@@ -157,9 +167,13 @@ async function scan(services: IBaseHalfNoteFileRetentionServices, workspaceFolde
 	for (const text of services.openTexts?.() ?? []) {
 		findMentions(text, names, mentioned);
 	}
-	const unmentioned: Record<string, number> = {};
+	// What could not be read may mention any file, and hold any: only a run that read everything notes a file, or
+	// forgets one that is gone (rule 41).
+	const unmentioned: Record<string, number> = unread ? { ...before.unmentioned } : {};
 	for (const file of stored) {
-		if (!mentioned.has(`${file.folderName}/${file.name}`)) {
+		if (mentioned.has(`${file.folderName}/${file.name}`)) {
+			delete unmentioned[file.path];
+		} else if (!unread) {
 			unmentioned[file.path] = before.unmentioned[file.path] ?? now;
 		}
 	}
@@ -210,14 +224,21 @@ async function walk(fileService: IFileService, workspaceFolder: URI, limits: IBa
 	while (queue.length > 0) {
 		const folder = queue.shift()!;
 		const stat = await fileService.resolve(folder, { resolveMetadata: true });
+		// What cannot be read is left out of it: a note there may mention any file (rule 41).
+		if ((await baseHalfListFolder(fileService, folder))?.length !== stat.children?.length) {
+			throw new Error(`Could not read all of ${folder.toString()}`);
+		}
 		for (const child of stat.children ?? []) {
 			if (child.isSymbolicLink) {
 				continue;
 			}
 			if (child.isDirectory) {
 				if (child.name === '.bh') {
-					if (await fileService.exists(joinPath(child.resource, 'attachments'))) {
-						stores.push(joinPath(child.resource, 'attachments'));
+					// What a link leads to is no store: the files there are not of notes (rule 41).
+					const store = joinPath(child.resource, 'attachments');
+					const storeStat = await fileService.stat(store).catch(() => undefined);
+					if (storeStat?.isDirectory && !storeStat.isSymbolicLink) {
+						stores.push(store);
 					}
 					// A deleted note waits in the kept versions, and its files with it (rule 36).
 					const kept = joinPath(child.resource, 'cache', 'kept');
@@ -326,13 +347,14 @@ function releaseItems(stored: readonly IStoredFile[], releasing: readonly IStore
 async function release(services: IBaseHalfNoteFileRetentionServices, workspaceFolder: URI, item: URI): Promise<void> {
 	const { fileService, trash } = services;
 	const path = relativePath(workspaceFolder, item);
+	// A note's edited file keeps its original at its own path in the workspace folder's mirror (rule 27).
+	const record = path ? joinPath(workspaceFolder, '.bh', 'mirror', ...path.split('/')) : undefined;
+	if (record) {
+		await baseHalfAssertBhPathComponentsNotSymbolicLink(fileService, workspaceFolder, record);
+	}
 	await fileService.del(item, { useTrash: trash, recursive: true });
-	if (path) {
-		// A note's edited file keeps its original at its own path in the workspace folder's mirror (rule 27).
-		const record = joinPath(workspaceFolder, '.bh', 'mirror', ...path.split('/'));
-		if (await fileService.exists(record)) {
-			await fileService.del(record, { useTrash: trash, recursive: true });
-		}
+	if (record && await fileService.exists(record)) {
+		await fileService.del(record, { useTrash: trash, recursive: true });
 	}
 }
 

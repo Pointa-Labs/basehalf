@@ -11,7 +11,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { SourceTargetPair } from '../../../services/workingCopy/common/workingCopyFileService.js';
-import { baseHalfMirrorPathSegments, baseHalfMirrorRoot, baseHalfWalkMirror } from '../../workspace/common/basehalfMirrorTree.js';
+import { baseHalfAssertMirrorPathComponentsNotSymbolicLink, baseHalfMirrorPathSegments, baseHalfMirrorRoot, baseHalfWalkMirror } from '../../workspace/common/basehalfMirrorTree.js';
 import { BASEHALF_EDIT_RECORD_FILE, parseBaseHalfEditRecord } from '../common/basehalfEditRecord.js';
 import { baseHalfIsWorkspaceFolderMarked } from '../../workspace/common/basehalfSourceTreeMarker.js';
 
@@ -53,7 +53,9 @@ export async function copyBaseHalfMediaEdits(services: IBaseHalfMediaEditCopySer
 			const rest = path === from.relativePath ? '' : path.slice(from.relativePath ? from.relativePath.length + 1 : 0);
 			const copyPath = rest ? (to.relativePath ? `${to.relativePath}/${rest}` : rest) : to.relativePath;
 			try {
-				await copyEdit(services, cardInformation(from.workspaceFolder, path), cardInformation(to.workspaceFolder, copyPath));
+				const copyFolder = cardInformation(to.workspaceFolder, copyPath);
+				await baseHalfAssertMirrorPathComponentsNotSymbolicLink(services.fileService, to.workspaceFolder, copyFolder);
+				await copyEdit(services, cardInformation(from.workspaceFolder, path), copyFolder);
 			} catch (error) {
 				services.logService.warn(`[BaseHalf] could not give ${copyPath} the original of ${path}`, error);
 				failed.push(rest ? URI.joinPath(target, ...rest.split('/')) : target);
@@ -71,8 +73,9 @@ async function copyEdit(services: IBaseHalfMediaEditCopyServices, from: URI, to:
 	const bytes = (await services.fileService.readFile(joinPath(from, BASEHALF_EDIT_RECORD_FILE))).value;
 	const record = parseBaseHalfEditRecord(bytes.toString());
 	const original = record ? joinPath(from, record.original) : undefined;
-	// A record that cannot be read, or whose original is gone, is of no edit that a copy could revert.
-	if (!record || !original || !(await services.fileService.stat(original).catch(() => undefined))?.isFile) {
+	const stat = original && await services.fileService.stat(original).catch(() => undefined);
+	// A record that cannot be read, or whose original is gone, is of no edit that a copy could revert. What a link leads to is no original.
+	if (!record || !original || !stat?.isFile || stat.isSymbolicLink) {
 		return;
 	}
 	await services.fileService.createFolder(to);

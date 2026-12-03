@@ -180,7 +180,8 @@ async function quickOpen(page: Awaited<ReturnType<typeof app.firstWindow>>, valu
 	await quickInput.fill(value);
 	await page.locator('.quick-input-list .monaco-list-row[role="option"]', { hasText: value }).first()
 		.waitFor({ state: 'visible', timeout: 15_000 });
-	await page.keyboard.press('Enter');
+	// The press takes the keyboard into the note's frame, and its own answer can be lost on the way. That the list closes shows that it arrived.
+	void page.keyboard.press('Enter').catch(() => undefined);
 	await quickInput.waitFor({ state: 'hidden', timeout: 15_000 });
 }
 

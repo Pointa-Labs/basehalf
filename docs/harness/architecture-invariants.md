@@ -292,6 +292,14 @@ D85, D127, and D139 in [decisions.md](../decisions.md).
   committed, unreadable canvas layout is skipped and preserved as a recovery
   copy, and the mirror cascade always offers Skip
   ([mirror file resilience](../specs/mirror-file-resilience.md), D40).
+- BaseHalf changes nothing under `.bh/` through a symbolic link, and copies
+  nothing out of one: a project from elsewhere can bring a link that leads to
+  the user's other files. Code that writes, moves, deletes, or copies there
+  first checks every part of the path
+  (`baseHalfAssertBhPathComponentsNotSymbolicLink`). Code that deletes what a
+  folder does not hold, or takes it to be gone, asks with `baseHalfListFolder`
+  and `baseHalfStatIfThere`: `IFileService.resolve` shows a folder that cannot
+  be read as an empty one, and `exists` says no on any error.
 - A BaseHalf operation that is carried out by moving files into storage that
   nothing shows, or back out of it, is told to the window as what it does:
   the delete of an item, its creation, or a write of a file, and a move

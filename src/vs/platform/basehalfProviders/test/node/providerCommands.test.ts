@@ -158,12 +158,13 @@ suite('BaseHalf providers: providerCommands', () => {
 				await providers.submit({ ...submitRequest(endpoint), prompt: [{ input: 'endFrame', label: 'x' }] }),
 				await providers.submit('not a request'),
 				await providers.poll({ ...submitRequest(endpoint), remoteId: 'has space' }),
+				await providers.poll({ ...submitRequest(endpoint), remoteId: 't-1', kind: 'film' }),
 				// A check takes the files, never counts of them.
 				await providers.check({ provider: 'testprovider', region: 'home', model: 'clip-1', mode: 'frames', params: {}, prompt: 'p', inputs: { startFrame: false, endFrame: false, images: 0, videos: 0, audios: 0, source: false } }),
 				await providers.check({ provider: 'nobody', region: 'home', model: 'clip-1', mode: 'frames', params: {}, prompt: '', inputs: NO_INPUTS })
 			].map(outcome => error<unknown>(outcome).code);
 			assert.deepEqual({ outcomes, received: server.received.length }, {
-				outcomes: ['unknownProvider', 'rejected', 'rejected', 'rejected', 'auth', 'auth', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'unknownProvider'],
+				outcomes: ['unknownProvider', 'rejected', 'rejected', 'rejected', 'auth', 'auth', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'rejected', 'unknownProvider'],
 				received: 0
 			});
 		} finally {
@@ -322,6 +323,47 @@ suite('BaseHalf providers: providerCommands', () => {
 				cancelled: { cancelled: true },
 				unknown: 'notFound',
 				videoKey: `Bearer ${KEY}`
+			});
+		} finally {
+			await server.close();
+		}
+	});
+
+	test('a video task whose model an update took out of the catalog is asked about, downloaded, and cancelled; a new request for that model, and any other task of it, is refused and sends nothing', async () => {
+		const video = isoMedia(2);
+		const server = await startServer((request, response) => {
+			if (request.path === '/v1/tasks/t-1') {
+				sendJson(response, 200, { status: 'done', url: `${server.url}/v1/tasks/t-1/video` });
+				return;
+			}
+			response.writeHead(200, { 'Content-Type': 'video/mp4' });
+			response.end(video);
+		});
+		try {
+			const providers = commands({ cancel: async () => true });
+			const ref = { provider: 'testprovider', region: 'home', endpoint: `${server.url}/v1`, credentials: { apiKey: KEY }, model: 'clip-0', remoteId: 't-1' };
+			const polled = value(await providers.poll({ ...ref, kind: 'video' }));
+			const target = join(folder, 'left.mp4.part');
+			const downloaded = value(await providers.download({ ...ref, kind: 'video', targetFsPath: target }));
+			const cancelled = value(await providers.cancel({ ...ref, kind: 'video' }));
+			const requests = server.received.length;
+			const url = `${server.url}/v1/tasks/t-1/video`;
+			const refused = [
+				await providers.submit(submitRequest(`${server.url}/v1`, { model: 'clip-0' })),
+				// A module would read their answers as a video's.
+				await providers.poll({ ...ref, kind: 'image' }),
+				await providers.poll({ ...ref, kind: 'audio' }),
+				await providers.poll(ref),
+				await providers.cancel({ ...ref, kind: 'image' }),
+				await providers.download({ ...ref, kind: 'image', url, targetFsPath: join(folder, 'left.png.part') }),
+			].map(outcome => error<unknown>(outcome));
+			assert.deepEqual({ polled, downloaded, same: readFileSync(target).equals(video), cancelled, refused, sentNothing: server.received.length === requests }, {
+				polled: { state: 'succeeded', videoUrl: `${server.url}/v1/tasks/t-1/video` },
+				downloaded: { size: video.byteLength, format: 'mp4' },
+				same: true,
+				cancelled: { cancelled: true },
+				refused: Array(6).fill({ code: 'rejected', message: 'Test Provider has no model "clip-0".' }),
+				sentNothing: true
 			});
 		} finally {
 			await server.close();

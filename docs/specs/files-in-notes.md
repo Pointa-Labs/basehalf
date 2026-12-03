@@ -296,6 +296,12 @@ one folder for every note of that folder:
     puts the files themselves on the clipboard for other places, as a file
     manager copies files; a cut does not.
 
+A stored file that is a symbolic link, or behind one, is not cloned by any of
+these rules: a workspace from elsewhere may bring a link that leads to a file
+which is of no note, and the clone would put that file into this workspace. It
+is a clone that fails. An edit record that is behind a link is not cloned, and
+neither is a link in one.
+
 ### Leaving
 
 36. Nothing deletes a note's file at once: a block removed in Rich, in Source,
@@ -324,9 +330,13 @@ one folder for every note of that folder:
 40. A stored file that nothing mentions gets a note of the time in
     `.bh/cache/note-files.json` (machine-local, ignored by git); a file that is
     mentioned again loses it.
-41. A run that could not read a file, reached a limit, or runs in a marked
-    folder notes and releases nothing. A window never releases files from a
-    store above its workspace folder.
+41. A run that could not read a file or list a folder, reached a limit, or
+    runs in a marked folder notes and releases nothing. The notes from before
+    stay, except that of a file it found mentioned. A window never releases
+    files from a store above its workspace folder, nor from one that is a
+    symbolic link. Nothing is written, moved, or deleted through a link: where
+    the lock or the notes are behind one, the run does nothing, and a file
+    whose edit record is behind one stays.
 42. Just before a release, BaseHalf reads again every text file that changed
     since the scan.
 43. **Release.** A file whose note is 30 days old goes to the Trash from
