@@ -21,9 +21,10 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { BASEHALF_CANVAS_VIDEO_PANEL_LAYOUT_EVENT, IBaseHalfCanvasSceneVideoPanelLayout } from '../../canvas/common/basehalfCanvasScene.js';
+import { baseHalfUpstreamSidecarResource } from '../../references/common/basehalfReferenceStore.js';
 import { baseHalfUserFacingErrorMessage } from '../../workspace/common/basehalfPlainFailureReason.js';
 import { BASEHALF_GENERATION_PROMPT_MAX_LENGTH } from '../common/basehalfGenerationInfo.js';
-import { IBaseHalfPromptMention } from '../common/basehalfGenerationMentions.js';
+import { baseHalfMadeWhereItsInputsAre, IBaseHalfPromptMention } from '../common/basehalfGenerationMentions.js';
 import { createBaseHalfGenerationRecordPresentation, IBaseHalfGenerationRecordInput, IBaseHalfGenerationRecordPresentation } from '../common/basehalfGenerationRecordPresentation.js';
 import { BaseHalfModelKind } from '../common/basehalfVideoCatalog.js';
 import { baseHalfRecordedVoiceList, IBaseHalfGenerationVoiceService } from '../common/basehalfGenerationVoices.js';
@@ -99,7 +100,10 @@ export class BaseHalfGenerationRecordPanel extends Disposable {
 	private readonly newVersionButton: HTMLButtonElement;
 
 	private readonly refreshScheduler = this._register(new RunOnceScheduler(() => { void this.refresh(); }, 0));
+	/** The card, with the inputs of its record named where they are now. */
 	private snapshot: IBaseHalfGenerationCardSnapshot | undefined;
+	/** The inputs as the record itself names them. */
+	private recordedInputs: readonly string[] = [];
 	private inputs: readonly IBaseHalfVideoResolvedInput[] = [];
 	private presentation: IBaseHalfGenerationRecordPresentation | undefined;
 	private readError: string | undefined;
@@ -221,13 +225,16 @@ export class BaseHalfGenerationRecordPanel extends Disposable {
 	async refresh(): Promise<void> {
 		const sequence = ++this.refreshSequence;
 		try {
-			const snapshot = await this.store.read(this.resource);
-			// The inputs of the record, as they are on disk now: one that is gone says so.
-			const inputs = await this.store.resolveInputs({ ...snapshot, upstream: snapshot.made?.inputs ?? [] });
+			const read = await this.store.read(this.resource);
+			// The inputs of the record, as they are on disk now: one that was renamed since is named where it is, and one that is gone says so.
+			const recorded = await this.store.resolveInputs({ ...read, upstream: read.made?.inputs ?? [] });
+			const made = read.made && baseHalfMadeWhereItsInputsAre(read.made, read.upstream, index => recorded[index].available);
+			const inputs = made === read.made ? recorded : await this.store.resolveInputs({ ...read, upstream: made?.inputs ?? [] });
 			if (this.disposed || sequence !== this.refreshSequence) {
 				return;
 			}
-			this.snapshot = snapshot;
+			this.recordedInputs = read.made?.inputs ?? [];
+			this.snapshot = made ? { ...read, made } : read;
 			this.inputs = inputs;
 			this.readError = undefined;
 			this.render();
@@ -284,8 +291,9 @@ export class BaseHalfGenerationRecordPanel extends Disposable {
 			}
 		}));
 		this._register(this.fileService.onDidFilesChange(event => {
-			// An input that is deleted, or comes back, changes what the row says of it.
-			if (event.affects(this.resource) || this.snapshot?.made?.inputs.some(path => event.affects(this.entryResource(path)))) {
+			// An input that is deleted, or comes back, changes what the row says of it, and so does one that is renamed, which the card's list follows.
+			const upstream = this.upstreamResource();
+			if (event.affects(this.resource) || (upstream && event.affects(upstream)) || [...this.recordedInputs, ...this.snapshot?.made?.inputs ?? []].some(path => event.affects(this.entryResource(path)))) {
 				this.scheduleRefresh();
 			}
 		}));
@@ -310,6 +318,12 @@ export class BaseHalfGenerationRecordPanel extends Disposable {
 	private entryResource(entry: string): URI {
 		const folder = this.workspaceContextService.getWorkspaceFolder(this.resource);
 		return folder ? URI.joinPath(folder.uri, ...entry.split('/')) : this.resource;
+	}
+
+	/** Where the card keeps its upstream list. */
+	private upstreamResource(): URI | undefined {
+		const folder = this.workspaceContextService.getWorkspaceFolder(this.resource);
+		return folder && this.snapshot ? baseHalfUpstreamSidecarResource(folder.uri, this.snapshot.path) : undefined;
 	}
 
 	private didLayout(layout: IBaseHalfCanvasSceneVideoPanelLayout): void {

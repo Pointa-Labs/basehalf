@@ -188,6 +188,27 @@ export function baseHalfPromptForEntries(prompt: string, recorded: readonly stri
 }
 
 /**
+ * What made a file, with its inputs named where they are now (generation
+ * cards, "The panel of a card with its file"). A record keeps the paths of its
+ * time, and the card's list follows a rename: a recorded input that is gone,
+ * at whose place the list has an entry that the record does not name, is that
+ * entry, in the inputs and in the prompt's mentions. An input that is still
+ * where the record says keeps its name, and a list that is not as long as the
+ * record changes nothing.
+ */
+export function baseHalfMadeWhereItsInputsAre<T extends { readonly prompt: string; readonly inputs: readonly string[] }>(made: T, entries: readonly string[], isThere: (index: number) => boolean): T {
+	if (made.inputs.length !== entries.length) {
+		return made;
+	}
+	const named = new Set(made.inputs.map(path => path.normalize('NFC')));
+	const inputs = made.inputs.map((path, index) => isThere(index) || named.has(entries[index].normalize('NFC')) ? path : entries[index]);
+	if (inputs.every((path, index) => path === made.inputs[index])) {
+		return made;
+	}
+	return { ...made, inputs, prompt: baseHalfPromptForEntries(made.prompt, made.inputs, inputs) };
+}
+
+/**
  * The prompt of a template's draft with each mention of a path of the
  * template written for the workspace, by `rebase`, as its references are; a
  * mention `rebase` does not know stays as it is.

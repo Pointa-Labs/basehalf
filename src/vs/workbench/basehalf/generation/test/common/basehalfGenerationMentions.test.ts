@@ -6,6 +6,7 @@
 import * as assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import {
+	baseHalfMadeWhereItsInputsAre,
 	baseHalfMentionLabels,
 	baseHalfPromptAsText,
 	baseHalfPromptForEntries,
@@ -102,6 +103,26 @@ suite('BaseHalf generation mentions (D74)', () => {
 			otherLength: '@[a.png]',
 			rebased: '@[projects/one/frames/start.png] comes alive.',
 			asText: 'a/hero.png meets b/hero.png and scene.'
+		});
+	});
+
+	test('a record names a recorded input that is gone where the card\'s list has it now, and nothing else', () => {
+		const made = { prompt: '@[a.png] turns to @[b.png].', inputs: ['a.png', 'b.png'] };
+		const inputsWith = (entries: readonly string[], there: readonly boolean[]) => baseHalfMadeWhereItsInputsAre(made, entries, index => there[index]);
+		assert.deepStrictEqual({
+			renamed: inputsWith(['a.png', 'shots/end.png'], [true, false]),
+			// The file is still there, so the list names another file: the record stays what it is.
+			replaced: inputsWith(['a.png', 'shots/end.png'], [true, true]) === made,
+			// The first input is gone from the list and from the disk; the other one is not it.
+			removedAndAnother: inputsWith(['b.png', 'c.png'], [false, true]) === made,
+			deleted: inputsWith(['a.png', 'b.png'], [true, false]) === made,
+			oneMore: inputsWith(['a.png', 'shots/end.png', 'c.png'], [true, false]) === made
+		}, {
+			renamed: { prompt: '@[a.png] turns to @[shots/end.png].', inputs: ['a.png', 'shots/end.png'] },
+			replaced: true,
+			removedAndAnother: true,
+			deleted: true,
+			oneMore: true
 		});
 	});
 

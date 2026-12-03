@@ -1341,7 +1341,10 @@ top to bottom:
    a draft's input row, with the Start and End marks the mode that made it
    gave them, without the buttons, a cross, an `@`, a swap
    arrow, or dragging. Pointing at a tile shows its larger look. An input
-   that is gone shows its glyph, and its look says it is gone.
+   that was renamed or moved since is shown where it is now, here and in the
+   prompt: the record keeps the path of its time, and the card's list follows
+   the file. An input that is gone shows its glyph, and its look says it is
+   gone.
 2. **Prompt**: the prompt it was made with, as text that can be selected and
    copied, five lines tall at most and then scrolling, with its mentions as
    chips of the inputs it was made from, as in a draft's prompt. A card made

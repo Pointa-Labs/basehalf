@@ -187,6 +187,20 @@ suite('BaseHalfGenerationRecordPanel', () => {
 		assert.deepStrictEqual([before, chipVersion()], ['1-10', '2-20']);
 	});
 
+	test('an input that was renamed since is shown where it is now, in the row and in the prompt', async () => {
+		gone.add('frames/b.png');
+		snapshot = { ...snapshot, made: { ...MADE, prompt: '@[frames/a.png] rides along the sea to @[frames/b.png].' }, upstream: ['frames/a.png', 'shots/end.png'] };
+		const panel = await createPanel();
+		const tiles = [...panel.element.querySelectorAll<HTMLElement>('.bh-input-tile')];
+		assert.deepStrictEqual({
+			gone: tiles.map(tile => tile.classList.contains('dimmed')),
+			chips: texts(panel, '.bh-prompt-chip')
+		}, {
+			gone: [false, false],
+			chips: ['a.png', 'end.png']
+		});
+	});
+
 	test('shows what made the file, from its record and not from a generation.yaml beside it, and nothing in it changes the card (criteria 42 and 58)', async () => {
 		gone.add('frames/b.png');
 		snapshot = { ...snapshot, made: { ...MADE, prompt: '@[frames/a.png] rides along the sea to @[frames/b.png].' } };
