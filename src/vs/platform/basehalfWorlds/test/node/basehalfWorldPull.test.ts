@@ -1,0 +1,86 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { BASEHALF_WORLD_HAND_FORCE } from '../../common/basehalfWorldHand.js';
+import { BaseHalfWorldPhysics } from '../../common/basehalfWorldPhysics.js';
+import { IBaseHalfWorldPhysicsEngine } from '../../common/basehalfWorldPhysicsEngine.js';
+import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
+import { buildBaseHalfWorldMeshes } from '../../node/basehalfWorldGather.js';
+import { loadBaseHalfWorldPhysics } from '../../node/basehalfWorldPhysicsLoader.js';
+
+/**
+ * A person's hand pulls a body that one joint holds to what stands
+ * (docs/specs/world-running.md, "A run in the world view", D217; criterion
+ * 70): the hand's spring is on what the joint moves, its actuator's rotor
+ * with it, so a carriage on a geared motor comes to the hand and stops there,
+ * and does not swing about it as a body of its own few grams would.
+ */
+suite('BaseHalf worlds: a hand pulls a body on a joint that an actuator drives (D217)', function () {
+	ensureNoDisposablesAreLeakedInTestSuite();
+	this.timeout(120000);
+
+	let engine: IBaseHalfWorldPhysicsEngine;
+	suiteSetup(async () => {
+		engine = await loadBaseHalfWorldPhysics();
+	});
+
+	/**
+	 * A carriage of 25 g on a slide of 300 mm along x, and an arm of 50 mm on
+	 * a hinge along y. The actuator of each turns once for 40 mm, or for a
+	 * turn of the arm, and its rotor is 5.5e-4 kg·m^2 at its shaft: 13.6 kg
+	 * at the slide, a small geared motor's.
+	 */
+	const physicsOf = async () => {
+		const reading = readBaseHalfWorld(JSON.stringify({
+			world: 1,
+			parameters: { travel: { value: 0, range: [0, 300] }, swing: { value: 0, range: [-170, 170] } },
+			objects: [
+				{ name: 'rail', steps: [{ name: 'bar', do: 'box', from: [-10, -5, -10], to: [340, 5, -2] }] },
+				{ name: 'carriage', density: 1, at: ['travel', 0, 0], steps: [{ name: 'block', do: 'box', from: [0, -15, 0], to: [30, 15, 28] }] },
+				{ name: 'arm', density: 1, turn: { around: 'y', at: [0, 100, 50], angle: 'swing' }, steps: [{ name: 'bar', do: 'box', from: [0, 95, 48], to: [50, 105, 52] }] }
+			]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		const { meshes } = await buildBaseHalfWorldMeshes(reading.world!, 'pull.world.json', async () => undefined, undefined);
+		return new BaseHalfWorldPhysics({ world: reading.world!, meshes, actuators: [{ name: 'M1', drives: [{ joint: 'travel', per: 40 }], rotor: 5.5e-4 }, { name: 'M2', drives: [{ joint: 'swing', per: 360 }], rotor: 5.5e-4 }], engine });
+	};
+
+	test('a carriage whose motor\'s rotor is 13.6 kg at its slide comes the 100 mm to the hand within half a second, passes it by less than a millimetre, and stays; the hand\'s force is along the slide alone', async () => {
+		const physics = await physicsOf();
+		const point: [number, number, number] = [15, 0, 28];
+		let furthest = 0, across = 0, most = 0;
+		const travel: number[] = [];
+		for (let step = 0; step < 1500; step++) {
+			// The place is 100 mm on, 30 mm to the side, and 40 mm up: the slide lets the point go along x only.
+			const force = physics.pullObject('carriage', point, [115, 30, 68], BASEHALF_WORLD_HAND_FORCE)!;
+			across = Math.max(across, Math.abs(force[1]), Math.abs(force[2]));
+			most = Math.max(most, Math.hypot(...force));
+			physics.step();
+			furthest = Math.max(furthest, physics.value('travel'));
+			travel.push(physics.value('travel'));
+		}
+		assert.ok(furthest < 101 && Math.abs(travel[499] - 100) < 1 && Math.abs(travel[1499] - 100) < 0.5, JSON.stringify([furthest, travel[499], travel[1499]]));
+		assert.ok(across < 1e-9 && most <= BASEHALF_WORLD_HAND_FORCE + 1e-9 && most > 39, JSON.stringify([across, most]));
+		physics.dispose();
+	});
+
+	test('an arm on a hinge with the same rotor turns to where the hand pulls its end, a quarter of a turn up, without passing it by a degree', async () => {
+		const physics = await physicsOf();
+		const end: [number, number, number] = [50, 100, 50];
+		let furthest = 0;
+		const swing: number[] = [];
+		for (let step = 0; step < 3000; step++) {
+			// The end of the arm 45 degrees up about y: x and z of the end turned.
+			physics.pullObject('arm', end, [50 * Math.SQRT1_2, 100, 50 + 50 * Math.SQRT1_2], BASEHALF_WORLD_HAND_FORCE);
+			physics.step();
+			swing.push(physics.value('swing'));
+			furthest = Math.max(furthest, Math.abs(physics.value('swing')));
+		}
+		assert.ok(furthest < 46 && Math.abs(Math.abs(swing[2999]) - 45) < 0.5, JSON.stringify([furthest, swing[999], swing[2999]]));
+		physics.dispose();
+	});
+});

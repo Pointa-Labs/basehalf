@@ -576,6 +576,8 @@ export class BaseHalfWorldPhysics {
 	private readonly values = new Map<string, number>();
 	private readonly dofs = new Map<string, IDof>();
 	private readonly followers = new Map<string, IFollower>();
+	/** What each joint that a hand pulled a body of moves, by its name (D217). */
+	private readonly movedByJoint = new Map<string, number>();
 	private readonly shafts: IShaft[] = [];
 	private readonly bodies: IBody[] = [];
 	private readonly bodyOfObject = new Map<string, IBody>();
@@ -1892,14 +1894,17 @@ export class BaseHalfWorldPhysics {
 	 * toward a place for the next step (D217): the point as the world stood
 	 * at the start and the place now, both in the world's millimetres. The
 	 * hand holds the point as it holds a joint (D210): by a spring of
-	 * `HAND_HERTZ`, critically damped, on what the body weighs at the point,
-	 * its mass less as a pull there turns it about its centre. It gives no
-	 * more than `most` newtons, and far from the place it comes no faster
-	 * than `most` stops in the way that is left while it carries the weight
-	 * of a free body. A body that a joint or a contact holds
-	 * answers a force less than a free one and never more, so the spring is
-	 * no stiffer on it. Answers the force the hand gives, in newtons, or
-	 * nothing for a body that no hand moves.
+	 * `HAND_HERTZ`, critically damped, on what the body weighs at the point.
+	 * Of a body that lies loose that is its mass, less as a pull there turns
+	 * it about its centre. Of a body that one joint holds to what stands it
+	 * is what the joint moves, its body, what hangs from it, and its
+	 * actuator's rotor, along the one way the joint lets the point go, and
+	 * the hand pulls along that way. A body on a joint of a moving body is
+	 * taken as loose: its spring is then softer than the hand's and swings.
+	 * The hand gives no more than `most` newtons, and far from the place it
+	 * comes no faster than `most` stops in the way that is left while it
+	 * carries the weight of a free body. Answers the force the hand gives,
+	 * in newtons, or nothing for a body that no hand moves.
 	 */
 	pullObject(object: string, point: BaseHalfWorldVec3, to: BaseHalfWorldVec3, most: number): BaseHalfWorldVec3 | undefined {
 		const body = this.bodyOfObject.get(object);
@@ -1912,6 +1917,28 @@ export class BaseHalfWorldPhysics {
 		const way = scaled(minus(to, now), MM);
 		const left = Math.hypot(...way);
 		const speed = this.solver.velocityAt(body.id, scaled(now, MM));
+		const omega = 2 * Math.PI * HAND_HERTZ;
+		// A body that one joint holds to what stands lets its point go one way only, and along that way the point weighs what the joint
+		// moves: its body, what hangs from it, and its actuator's rotor. The hand's spring is on that, and pulls along that way.
+		const joints = [...this.dofs.values()].filter(dof => dof.body === body.id && dof.kind !== 'rotor');
+		if (joints.length === 1 && joints[0].from === undefined) {
+			const dof = joints[0];
+			// How the point goes for each unit of the joint's coordinate: a metre of a slide, a radian of a hinge.
+			const goes = dof.kind === 'hinge' ? cross(dof.axis, scaled(minus(now, dof.point), MM)) : dof.axis;
+			const reach = Math.hypot(...goes);
+			if (!(reach > 1e-6)) {
+				// Held within a micrometre of its hinge's line: no pull there turns it.
+				return [0, 0, 0];
+			}
+			const along = scaled(goes, 1 / reach);
+			const weighs = this.movedBy(dof) / (reach * reach);
+			const ahead = dot(way, along);
+			const fastest = Math.sqrt(2 * most / weighs * Math.abs(ahead));
+			const wanted = Math.max(-fastest, Math.min(fastest, ahead * omega / 2));
+			const pull = scaled(along, Math.max(-most, Math.min(most, weighs * 2 * omega * (wanted - dot(speed, along)))));
+			this.pushObject(object, now, pull);
+			return pull;
+		}
 		// What a force at the point gives the point of speed, for each newton second: f / m + (I^-1 (r x f)) x r, the moments in their own axes.
 		const arm = scaled(minus(now, apply(move, body.centre)), MM);
 		const toOwn = inverse(matrixOfPose([0, 0, 0], body.axes)), toBody = inverse(move);
@@ -1928,7 +1955,6 @@ export class BaseHalfWorldPhysics {
 		const volume = dot(a, cross(b, c));
 		const rows = [scaled(cross(b, c), 1 / volume), scaled(cross(c, a), 1 / volume), scaled(cross(a, b), 1 / volume)];
 		const forceFor = (change: BaseHalfWorldVec3): [number, number, number] => [dot(rows[0], change), dot(rows[1], change), dot(rows[2], change)];
-		const omega = 2 * Math.PI * HAND_HERTZ;
 		// The speed the spring wants of the point, half its frequency times the way, and no more than `most` stops in that way.
 		let wanted = scaled(way, omega / 2);
 		if (left > 0) {
@@ -1950,6 +1976,32 @@ export class BaseHalfWorldPhysics {
 		}
 		this.pushObject(object, now, force);
 		return force;
+	}
+
+	/** What a joint moves, as its coordinate has it (D217): its body and every body that hangs from it by joints, and its actuator's rotor; kg along a slide, kg·m^2 about a hinge, as the bodies stood at the start. */
+	private movedBy(dof: IDof): number {
+		let moved = this.movedByJoint.get(dof.name);
+		if (moved === undefined) {
+			const below = new Set<number>([dof.body]);
+			for (let grew = true; grew;) {
+				grew = false;
+				for (const each of this.dofs.values()) {
+					if (each.from !== undefined && below.has(each.from) && !below.has(each.body)) {
+						below.add(each.body);
+						grew = true;
+					}
+				}
+			}
+			moved = dof.rotor;
+			for (const body of this.bodies) {
+				if (below.has(body.id)) {
+					moved += dof.kind === 'hinge' ? this.momentAbout(body, dof.point, dof.axis) : body.mass;
+				}
+			}
+			moved = Math.max(moved, dof.kind === 'hinge' ? 1e-9 : 1e-6);
+			this.movedByJoint.set(dof.name, moved);
+		}
+		return moved;
 	}
 
 	/** A hand lets go of a joint that it held at a value (D217): from the next step on the joint is the mechanism's alone. */

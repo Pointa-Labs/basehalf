@@ -97,8 +97,12 @@ suite('BaseHalf boards: a hand pulls a body of a running world (D217)', function
 		assert.strictEqual(runner.pull({ object: 'box', point: top, to }), true);
 		// 40 N move 100 g over these 116 mm and stop it there in some 34 ms: 2 sqrt(d m / F). The hand holds a point and no turning, so the box hangs from it and swings as on a thread, and the swing moves the hand's spring by a few millimetres about the place.
 		runner.advance(0.2);
+		assert.strictEqual(runner.pullForce() !== undefined, true);
 		const held = heldAt(runner, 0.2, 0.6, 'box', top, to);
 		assert.ok(held.furthest < 5 && held.mean < 1.5, JSON.stringify(held));
+		// What the hand gave over those 0.6 s, on the mean: no less than the box's weight, 0.98 N, and the some newtons that holding its swing takes.
+		const carried = runner.pullForce()!;
+		assert.ok(carried > 0.98 && carried < 6, String(carried));
 		// The hand moves after it is there: the box follows.
 		const on: [number, number, number] = [60, -40, 70];
 		runner.pull({ object: 'box', point: top, to: on });
@@ -107,7 +111,9 @@ suite('BaseHalf boards: a hand pulls a body of a running world (D217)', function
 		assert.ok(followed.furthest < 5 && followed.mean < 1.5, JSON.stringify(followed));
 		// Let go 30 mm over the floor, it falls and lies: its lowest corner on the floor again.
 		runner.pull(undefined);
+		runner.pullForce();
 		runner.advance(3.2);
+		assert.strictEqual(runner.pullForce(), undefined);
 		const corners = ([[-20, -20, 0], [20, -20, 0], [20, 20, 0], [-20, 20, 0], [-20, -20, 40], [20, -20, 40], [20, 20, 40], [-20, 20, 40]] as const).map(corner => pointOf(runner, 'box', corner)[2]);
 		assert.ok(Math.abs(Math.min(...corners)) < 0.2, JSON.stringify(corners));
 		runner.dispose();
@@ -122,6 +128,8 @@ suite('BaseHalf boards: a hand pulls a body of a running world (D217)', function
 		runner.advance(0.6);
 		const after = pointOf(runner, 'block', top);
 		assert.ok(apart(before, after) < 0.05, JSON.stringify([before, after]));
+		// The hand gave its most all the while.
+		assert.ok(Math.abs(runner.pullForce()! - 40) < 0.01);
 		// The floor and the post stand, a name is no object, and a place that is no place is none.
 		assert.deepStrictEqual([
 			runner.pull({ object: 'floor', point: [0, 0, 0], to: [0, 0, 50] }),

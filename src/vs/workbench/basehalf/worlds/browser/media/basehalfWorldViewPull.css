@@ -29,6 +29,20 @@
 	stroke-width: 1;
 }
 
+/* The force the hand gives, beside the pointer: at a person's most, in the colour of a warning. */
+.monaco-workbench .basehalf-world-view-pull text {
+	fill: var(--vscode-foreground);
+	stroke: var(--vscode-editor-background);
+	stroke-width: 3;
+	paint-order: stroke;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+.monaco-workbench .basehalf-world-view-pull text.most {
+	fill: var(--vscode-editorWarning-foreground);
+}
+
 /* A body that a hand can take, under the pointer, and while the hand has it. */
 .monaco-workbench .basehalf-world-view-stage.over-loose {
 	cursor: grab;

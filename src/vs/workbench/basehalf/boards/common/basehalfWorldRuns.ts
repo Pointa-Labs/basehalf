@@ -75,6 +75,8 @@ interface IWorldRun extends IBaseHalfRunSlicing {
 	readonly streams: Map<string, string>;
 	/** Where the moving objects were when the window was last told, as twelve numbers each (D193). */
 	poses: Float32Array;
+	/** The force of the hand that pulls as the window was last told it, in newtons (D217). */
+	hand: number | undefined;
 }
 
 /** A value of a number of the run to the figures the view shows. */
@@ -255,7 +257,8 @@ export class BaseHalfWorldRuns {
 			numbers: new Map(),
 			trails: runner.trails.map(name => ({ name, told: 0, open: new Float32Array(0) })),
 			streams: new Map(),
-			poses: Float32Array.from(runner.poses())
+			poses: Float32Array.from(runner.poses()),
+			hand: undefined
 		};
 		const numbers = run.numbersNow();
 		for (const number of numbers) {
@@ -522,7 +525,12 @@ export class BaseHalfWorldRuns {
 		if (moved) {
 			run.poses = poses;
 		}
-		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && streams.length === 0 && !moved && !displays && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
+		// What the hand that pulls gave since the window was last told, to two figures (D217).
+		const given = runner.pullForce();
+		const hand = given === undefined ? undefined : Number(given.toPrecision(2));
+		const pulls = hand !== run.hand;
+		run.hand = hand;
+		if (Object.keys(joints).length === 0 && Object.keys(lights).length === 0 && serial.length === 0 && findings.length === 0 && numbers.length === 0 && Object.keys(trails).length === 0 && streams.length === 0 && !moved && !displays && !pulls && now - run.toldAt < BASEHALF_BOARD_RUN_TIME_MS) {
 			return;
 		}
 		run.toldAt = now;
@@ -532,7 +540,8 @@ export class BaseHalfWorldRuns {
 			behind: Math.round(Math.max(0, (now - run.origin) / 1000 - runner.time) * 1000) / 1000,
 			joints, lights, serial, findings, numbers, trails, streams,
 			...moved ? { poses } : {},
-			...displays ? { displays } : {}
+			...displays ? { displays } : {},
+			...pulls && hand !== undefined ? { hand } : {}
 		});
 	}
 }

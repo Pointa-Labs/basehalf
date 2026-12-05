@@ -721,6 +721,9 @@ export class BaseHalfWorldViewRun extends Disposable {
 			// The line of a hand that pulls starts at its body, which moved.
 			this.pull.show();
 		}
+		if (frame.hand !== undefined) {
+			this.pull.given(frame.hand);
+		}
 		let lit = false;
 		for (const [board, lights] of Object.entries(frame.lights)) {
 			for (const [part, strength] of Object.entries(lights)) {

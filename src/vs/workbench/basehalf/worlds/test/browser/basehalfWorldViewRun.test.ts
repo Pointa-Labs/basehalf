@@ -179,6 +179,13 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		const pulledTo = shown(first.to);
 		assert.deepStrictEqual([started.pulls.length, first.object, near(first.point, [15, 15, 30], 0.01), near([pulledTo.x, pulledTo.y], [parcel.x + 40, parcel.y - 30], 0.01), Math.abs(first.to.reduce((sum, value, axis) => sum + (value - first.point[axis]) * facing[axis], 0)) < 0.01], [1, 'parcel', true, true, true]);
 		assert.deepStrictEqual([stage.classList.contains('pulling'), root.getAttribute('data-world-pulled'), line()], [true, 'parcel', true]);
+		// The run tells the force the hand gives: it stands beside the pointer, and at a person's most as a warning.
+		const force = () => root.querySelector('.basehalf-world-view-pull text')!;
+		assert.strictEqual(force().textContent, '');
+		started.events.frame(frameOf({ time: 0.6, hand: 4.2 }));
+		assert.deepStrictEqual([force().textContent, force().classList.contains('most')], ['4.2 N', false]);
+		started.events.frame(frameOf({ time: 0.7, hand: 40 }));
+		assert.deepStrictEqual([force().textContent, force().classList.contains('most')], ['40 N', true]);
 		// The run moves the parcel 20 mm along x: the hand has the same point of it, and the next place is in the plane through where that point is now.
 		started.events.frame(frameOf({ time: 1, poses: new Float32Array([1, 0, 0, 20, 0, 1, 0, 0, 0, 0, 1, 0]) }));
 		await nextFrame();
@@ -204,8 +211,10 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		// Arrange while the hand pulls: it lets go, and in Arrange a drag on the parcel pulls nothing.
 		const now = shown([35, 15, 30]);
 		pointer('pointerdown', now.x, now.y);
+		// A force told while no hand pulls is of the hand before: it is not shown, and a new pull starts with none.
+		started.events.frame(frameOf({ time: 1.1, hand: 7 }));
 		pointer('pointermove', now.x + 30, now.y);
-		assert.deepStrictEqual([started.pulls.length, started.pulls[3]?.object], [4, 'parcel']);
+		assert.deepStrictEqual([started.pulls.length, started.pulls[3]?.object, force().textContent], [4, 'parcel', '']);
 		word('arrange').click();
 		await nextFrame();
 		assert.deepStrictEqual([started.pulls.length, started.pulls[4], stage.classList.contains('pulling'), line()], [5, undefined, false, false]);

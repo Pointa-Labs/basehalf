@@ -1703,7 +1703,20 @@ What a run in the view is, where the list above leaves it open (decided
     critically damped, on what the body weighs at that point, and with no
     more than the 40 N of a person's push. Far from the place it comes no
     faster than those 40 N stop in the way that is left while they carry a
-    loose body's weight. What follows is the physics': a light body comes
+    loose body's weight.
+  - *What a body weighs at the point.* Of a loose body it is its mass, less
+    as a pull at that point turns it about its centre. A body that one
+    joint holds to what stands, a lid, a drawer, a carriage, lets the point
+    go one way only: along its slide, or around its hinge. Along that way
+    the point weighs what the joint moves, its body, the bodies that hang
+    from it by their joints, and its actuator's rotor as the joint sees it,
+    and the hand pulls along that way alone; what of the pull goes across,
+    the joint would take. So a carriage on a geared motor, whose rotor is
+    kilograms at the slide, comes to the hand and stops there, and turns
+    its motor as it goes. A body on a joint of a body that moves itself,
+    the second link of an arm, is taken as a loose body: the hand's spring
+    is softer on it than 20 Hz, and it swings about the place before it
+    rests. What follows is the physics': a light body comes
     to the pointer in some hundredths of a second and stays there 0.6 mm
     low, the give of that spring under its weight; one of some kilograms
     follows slowly; one that weighs more than 40 N is not lifted, and is
@@ -1722,7 +1735,12 @@ What a run in the view is, where the list above leaves it open (decided
     and falls, hangs, or lies.
   - *What shows it.* A dot at the point the hand took, and a line from it to
     the pointer's place, for as long as it pulls: the line's length is how
-    far the hand is ahead of what it pulls. The pointer is an open hand over what can be taken
+    far the hand is ahead of what it pulls. Beside the pointer stands the
+    force the hand gives, in newtons to two figures (`4.2 N`): its mean
+    since the window was last told, so that a body that swings does not
+    make the number flicker. At a person's most, `40 N`, it has the colour
+    of a warning: the hand pulls as hard as it can, and what does not come
+    is held by more than that. The pointer is an open hand over what can be taken
     and a closed one while it pulls.
   - *What it is not.* The pull is told to the run as it happens and is in
     no file and no report: the command's hand is `hand` of its request
@@ -3012,6 +3030,18 @@ after its key and START were pressed with the pointer:
     tells the run that the hand let go; a press let go where it began
     tells the run nothing and selects; and a body that stands, a control,
     and any body in Arrange are not taken.
+69. (D217) The run says the force the hand that pulls gave, its mean since
+    it was last asked: for a box of 100 g that hangs from the hand and
+    swings, its weight, 0.98 N, and no more than 6 N; 40 N on a block that the hand
+    does not lift; and nothing once the hand let go. The view shows the
+    force it is told beside the pointer (`4.2 N`), marks 40 N as the
+    hand's most, and shows none of a hand before.
+70. (D217) A carriage of 25 g on a slide whose actuator's rotor is 13.6 kg
+    at the slide, pulled toward a place 100 mm along the slide and beside
+    it, is there within 1 mm after half a second, passes it by less than
+    1 mm, and stays, the hand's force along the slide alone and 40 N at its
+    most; an arm on a hinge with the same rotor, pulled by its end to 45
+    degrees, comes within half a degree and passes it by less than one.
 
 ## Verification
 
@@ -3146,9 +3176,12 @@ after its key and START were pressed with the pointer:
   which go to Run by the switch and back to Arrange, by Escape and by the
   switch (criterion 63).
 - D217: tests of a run with the physics' engine, a box, a block, and a lid
-  (`basehalfWorldPull.test.ts`): criteria 65 to 67; and a test of the world
-  view with a run service of the tests (`basehalfWorldViewRun.test.ts`),
-  with the place a pointer pulls to: criterion 68; and the step
+  (`basehalfWorldPull.test.ts`): criteria 65 to 67, and 69; tests of the
+  physics with a carriage and an arm whose actuators have rotors (its
+  `basehalfWorldPull.test.ts`): criterion 70; and a test of
+  the world view with a run service of the tests
+  (`basehalfWorldViewRun.test.ts`), with the place a pointer pulls to:
+  criteria 68 and 69; and the step
   `world-hand-pulls-a-loose-body` of the smoke's suite `worlds`: in a
   window, a crate of 100 g pulled up by 90 pixels hangs under the pointer,
   and let go it falls back (criteria 65 and 68).

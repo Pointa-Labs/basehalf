@@ -182,6 +182,12 @@ export interface IBaseHalfWorldRunFrameData {
 	 * rows, in the order of the start's `moving`.
 	 */
 	readonly poses?: Float32Array;
+	/**
+	 * The force a person's hand pulls with, in newtons to two figures, where
+	 * it changed (D217): its mean since the window was last told, and
+	 * nothing in a frame after the hand let go.
+	 */
+	readonly hand?: number;
 }
 
 /** The window is told what changed of a running world at most this often, in milliseconds: what moves is seen at the rate of the screen. */

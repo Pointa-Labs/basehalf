@@ -275,6 +275,12 @@ export interface IBaseHalfWorldRunner {
 	 * object is a body that the run moves, which a hand pulls.
 	 */
 	pull(pull: IBaseHalfWorldRunPull | undefined): boolean;
+	/**
+	 * The force the hand that pulls gave, in newtons (D217): its mean over
+	 * the steps since this was last asked, or nothing where no hand pulled
+	 * in any of them. Asking begins the next mean.
+	 */
+	pullForce(): number | undefined;
 	/** Begins an action of the hand that the run's options give, by its place in them, now (D210). */
 	hand(index: number): void;
 	/** Ends an action of the hand by its place, where it still acts: its hand lets go now (D210). */
@@ -1345,6 +1351,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	const pushedOn = new Map<string, number>();
 	/** The object a person's hand has in the view, and where it pulls it to (D217). */
 	let pulled: IBaseHalfWorldRunPull | undefined;
+	/** What the hand that pulls gave in each step since it was last asked, summed, and how many steps (D217). */
+	let pullGiven = 0, pullSteps = 0;
 	// An action is held against the physics before the run: its joint is one a hand can take, its object a body.
 	for (const action of handActions) {
 		const joint = action.move ?? action.hold;
@@ -1475,6 +1483,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			const force = physics.pullObject(pulled.object, pulled.point, pulled.to, BASEHALF_WORLD_HAND_FORCE);
 			if (force) {
 				pushedOn.set(pulled.object, (pushedOn.get(pulled.object) ?? 0) + Math.hypot(...force));
+				pullGiven += Math.hypot(...force);
+				pullSteps++;
 			}
 		}
 	};
@@ -2142,6 +2152,11 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			}
 			const found = targetOf(target);
 			return found && !latching.has(`${given[found.board].object}.${found.part}`) ? boards[found.board].runner.release(found.part) : false;
+		},
+		pullForce: () => {
+			const mean = pullSteps > 0 ? pullGiven / pullSteps : undefined;
+			pullGiven = pullSteps = 0;
+			return mean;
 		},
 		pull: pull => {
 			if (!pull || reportedRun) {

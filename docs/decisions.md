@@ -13877,14 +13877,16 @@ more than that.
   go where it began is still a click. A control is pressed, not taken. What stands is not taken.
 - **Pulling.** The hand pulls the point toward where the pointer is, in the plane through the point that faces the eye. It
   holds the point as the hand of D210 holds a joint: by a spring of 20 Hz, critically damped, on what the body weighs at
-  the point, with no more than 40 N. Far from the place it comes no faster than 40 N stop in the way left while they carry
+  the point, with no more than 40 N. A body that one joint holds to what stands weighs there what its joint moves, its
+  actuator's rotor with it, and is pulled along the one way its joint lets it go. Far from the place it comes no faster than 40 N stop in the way left while they carry
   a loose body's weight.
 - **One point, no turning.** The hand holds a point and not how the body is turned. A body hangs from the point and swings
   as on a thread.
 - **One hand.** Taking a body lets go of a slider's hold on its joint. Letting go of the button, Stop, Arrange, and a new
   start let go of the body.
 - **What shows it.** A dot at the point, a line from it to the pointer's place, an open hand over what can be taken, a
-  closed one while it pulls.
+  closed one while it pulls. Beside the pointer stands the force the hand gives, in newtons, and at 40 N in the colour of
+  a warning.
 - **Not in the file, not in a report.** The pull is told to the run as it happens. The command's hand stays `hand` of its
   request (D210).
 
@@ -13909,18 +13911,24 @@ them. That this one came next, and the rest of this decision and its reasons, ar
 - A body of 1 kg pulled by its side over 116 mm at once tumbles and passes the place by some 35 mm once, then rests within
   2 mm: 40 N beside the centre of a kilogram spin it. A pointer moves by millimetres a frame, and the place a test gives
   at once is the hardest case.
+- In a window, the parcel of a conveyor pulled along its belt did not come: its motor and gear hold it against 40 N, and
+  nothing on the screen said that the hand was at its most. So the force stands beside the pointer.
+- From the side that parcel came, and swung: 212, 83, 149, 130, then 135 mm of travel, two and a half seconds. The spring
+  was on the parcel's 25 g, and the rotor of its motor is 13.6 kg at the belt. On what the joint moves it comes in a third
+  of a second and stays. Without the change the two tests of criterion 70 fail.
 - A box of 3.9 kg, 38 N of the hand's 40, rises at about a centimetre a second: the hand has 2 N left to move it with.
 - The slider's hold of a lid level against its weight gives 0.9 degrees, the give of D210's spring.
 
 **Tests.** New: `basehalfWorldPull.test.ts` of the boards' platform code (a run with the physics' engine: the box, the
-block, the lid; criteria 65 to 67 of running a world), and a test in `basehalfWorldViewRun.test.ts` (the view's hand and
-the place a pointer pulls to; criterion 68). In the smoke's suite `worlds`, the step `world-hand-pulls-a-loose-body`.
+block, the lid; criteria 65 to 67 of running a world), `basehalfWorldPull.test.ts` of the worlds' platform code (the physics alone: a carriage and an arm whose actuators have
+rotors; criterion 70), and a test in `basehalfWorldViewRun.test.ts` (the view's hand and
+the place a pointer pulls to, and the force shown; criteria 68 and 69). In the smoke's suite `worlds`, the step `world-hand-pulls-a-loose-body`.
 
 **Measured**, on 2026-12-06 on one machine, in a window of the development build: a crate of 100 g pulled up by 90 pixels
 hung with its point 1.3 pixels from the pointer 0.7 s later, and fell back when let go.
 
 **Not done here:**
+- the hand's spring on what a chain of joints moves: a body on a joint of a moving body is taken as loose, and swings;
 - a hand that holds a body's turning, or that turns it;
 - a pull toward or away from the eye without a change of the look;
-- the pull in a report, or a recorded run that plays it again;
-- a force the hand shows in numbers.
+- the pull in a report, or a recorded run that plays it again.
