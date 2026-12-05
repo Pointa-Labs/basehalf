@@ -32,6 +32,13 @@ export interface IBaseHalfWorldRun extends IDisposable {
 	stopStream(board: string, pin?: string): void;
 	/** Sets joints that no drive moves, as a hand turns a knob. */
 	set(values: ReadonlyMap<string, number>): void;
+	/**
+	 * A person's hand has an object at a point of it and pulls that point
+	 * toward a place, or, with nothing, lets go (D217): the point as the world
+	 * stood when the run began, the place as it is now, in the world's
+	 * millimetres.
+	 */
+	pull(pull: { readonly object: string; readonly point: readonly [number, number, number]; readonly to: readonly [number, number, number] } | undefined): void;
 }
 
 /**

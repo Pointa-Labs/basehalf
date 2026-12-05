@@ -194,13 +194,25 @@ export interface IBaseHalfBoardWorldSetRequest {
 	readonly values: Readonly<Record<string, number>>;
 }
 
+/**
+ * A person's hand has an object of a running world at a point of it and
+ * pulls that point toward a place, or, with no object, lets go (D217): the
+ * point as the world stood at the run's start, the place as it is now, in the
+ * world's millimetres.
+ */
+export interface IBaseHalfBoardWorldPullRequest {
+	readonly type: 'basehalf.board.world.pull';
+	readonly id: number;
+	readonly pull?: { readonly object: string; readonly point: readonly [number, number, number]; readonly to: readonly [number, number, number] };
+}
+
 /** Ends a run of a world. The worker says nothing of it afterwards. */
 export interface IBaseHalfBoardWorldStopRequest {
 	readonly type: 'basehalf.board.world.stop';
 	readonly id: number;
 }
 
-export type BaseHalfBoardWorldRequest = IBaseHalfBoardWorldRunRequest | IBaseHalfBoardWorldPressRequest | IBaseHalfBoardWorldSendRequest | IBaseHalfBoardWorldStreamRequest | IBaseHalfBoardWorldUnstreamRequest | IBaseHalfBoardWorldSetRequest | IBaseHalfBoardWorldStopRequest;
+export type BaseHalfBoardWorldRequest = IBaseHalfBoardWorldRunRequest | IBaseHalfBoardWorldPressRequest | IBaseHalfBoardWorldSendRequest | IBaseHalfBoardWorldStreamRequest | IBaseHalfBoardWorldUnstreamRequest | IBaseHalfBoardWorldSetRequest | IBaseHalfBoardWorldPullRequest | IBaseHalfBoardWorldStopRequest;
 
 export type BaseHalfBoardWorkerRequest = IBaseHalfBoardWorkerStart | IBaseHalfBoardBuildRequest | IBaseHalfBoardRunRequest | IBaseHalfBoardRunPressRequest | IBaseHalfBoardRunStopRequest | BaseHalfBoardWorldRequest;
 

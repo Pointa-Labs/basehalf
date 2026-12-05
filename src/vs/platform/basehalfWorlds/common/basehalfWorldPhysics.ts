@@ -1887,6 +1887,82 @@ export class BaseHalfWorldPhysics {
 		}
 	}
 
+	/**
+	 * A person's hand that took an object's body at a point pulls that point
+	 * toward a place for the next step (D217): the point as the world stood
+	 * at the start and the place now, both in the world's millimetres. The
+	 * hand holds the point as it holds a joint (D210): by a spring of
+	 * `HAND_HERTZ`, critically damped, on what the body weighs at the point,
+	 * its mass less as a pull there turns it about its centre. It gives no
+	 * more than `most` newtons, and far from the place it comes no faster
+	 * than `most` stops in the way that is left while it carries the weight
+	 * of a free body. A body that a joint or a contact holds
+	 * answers a force less than a free one and never more, so the spring is
+	 * no stiffer on it. Answers the force the hand gives, in newtons, or
+	 * nothing for a body that no hand moves.
+	 */
+	pullObject(object: string, point: BaseHalfWorldVec3, to: BaseHalfWorldVec3, most: number): BaseHalfWorldVec3 | undefined {
+		const body = this.bodyOfObject.get(object);
+		if (!body || (body.role !== 'jointed' && body.role !== 'free')) {
+			return undefined;
+		}
+		const pose = this.poses.get(body.id)!;
+		const move = matrixOfPose(pose.at, pose.turn);
+		const now = apply(move, point);
+		const way = scaled(minus(to, now), MM);
+		const left = Math.hypot(...way);
+		const speed = this.solver.velocityAt(body.id, scaled(now, MM));
+		// What a force at the point gives the point of speed, for each newton second: f / m + (I^-1 (r x f)) x r, the moments in their own axes.
+		const arm = scaled(minus(now, apply(move, body.centre)), MM);
+		const toOwn = inverse(matrixOfPose([0, 0, 0], body.axes)), toBody = inverse(move);
+		const fromOwn = matrixOfPose([0, 0, 0], body.axes);
+		const gives = (force: BaseHalfWorldVec3): [number, number, number] => {
+			const own = turnBy(toOwn, turnBy(toBody, cross(arm, force)));
+			const turns = turnBy(move, turnBy(fromOwn, [0, 1, 2].map(axis => body.moments[axis] > 0 ? own[axis] / body.moments[axis] : 0) as [number, number, number]));
+			const turned = cross(turns, arm);
+			return [force[0] / body.mass + turned[0], force[1] / body.mass + turned[1], force[2] / body.mass + turned[2]];
+		};
+		const columns = [gives([1, 0, 0]), gives([0, 1, 0]), gives([0, 0, 1])];
+		// The force that gives the point a change of speed in a second: the inverse of those three, by their cross products.
+		const [a, b, c] = columns;
+		const volume = dot(a, cross(b, c));
+		const rows = [scaled(cross(b, c), 1 / volume), scaled(cross(c, a), 1 / volume), scaled(cross(a, b), 1 / volume)];
+		const forceFor = (change: BaseHalfWorldVec3): [number, number, number] => [dot(rows[0], change), dot(rows[1], change), dot(rows[2], change)];
+		const omega = 2 * Math.PI * HAND_HERTZ;
+		// The speed the spring wants of the point, half its frequency times the way, and no more than `most` stops in that way.
+		let wanted = scaled(way, omega / 2);
+		if (left > 0) {
+			const along = scaled(way, 1 / left);
+			// The most it slows the point along the way while it carries the body: |K^-1 (d along - g)| = most, solved for d. A body on a joint, or one heavier than the hand carries, has its weight on something else.
+			const slowing = forceFor(along), carrying = body.role === 'free' ? forceFor(scaled(this.gravity, -MM * body.gravity)) : [0, 0, 0] as const;
+			const heavy = Math.hypot(...carrying) >= most;
+			const mixed = heavy ? 0 : dot(slowing, carrying), square = dot(slowing, slowing);
+			const stops = (-mixed + Math.sqrt(mixed * mixed - square * ((heavy ? 0 : dot(carrying, carrying)) - most * most))) / square;
+			const fastest = Math.sqrt(2 * stops * left);
+			if (left * omega / 2 > fastest) {
+				wanted = scaled(along, fastest);
+			}
+		}
+		let force = forceFor(scaled(minus(wanted, speed), 2 * omega));
+		const size = Math.hypot(...force);
+		if (size > most) {
+			force = scaled(force, most / size);
+		}
+		this.pushObject(object, now, force);
+		return force;
+	}
+
+	/** A hand lets go of a joint that it held at a value (D217): from the next step on the joint is the mechanism's alone. */
+	letGo(joint: string): void {
+		const dof = this.dofs.get(joint);
+		if (dof && dof.held !== undefined) {
+			dof.held = undefined;
+			if (!dof.grip) {
+				this.solver.motor(dof.joint, { position: 0, speed: 0, stiffness: 0, damping: 0, most: 0 });
+			}
+		}
+	}
+
 	// --- the step
 
 	/** One step of the physics: each actuator's torque and motor with its belts' load, the belts' surfaces, the placed bodies, then the solver; and the joints taken. */

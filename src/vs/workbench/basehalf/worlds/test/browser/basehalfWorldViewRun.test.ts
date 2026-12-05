@@ -9,6 +9,7 @@ import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { BaseHalfWorldVec3 } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { applyBaseHalfWorldMatrix } from '../../common/basehalfWorldJoints.js';
+import { baseHalfWorldToEyeFrom } from '../../common/basehalfWorldLook.js';
 import { IBaseHalfWorldRunFrameData, IBaseHalfWorldRunStartedData } from '../../common/basehalfWorldRunData.js';
 import { createWorldView, inView, onHandle, WORLD_RESOURCE } from './basehalfWorldViewHarness.js';
 
@@ -56,7 +57,8 @@ const STARTED: IBaseHalfWorldRunStartedData = {
 	findings: [],
 	bodies: [],
 	air: 25,
-	moving: []
+	moving: [],
+	byHand: []
 };
 
 function frameOf(more: Partial<IBaseHalfWorldRunFrameData>): IBaseHalfWorldRunFrameData {
@@ -155,6 +157,65 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		await until(() => started.disposed, 'the run stopped');
 		press(button.x, button.y);
 		assert.deepStrictEqual([(told.at(-1) as { world: { object?: string } }).world.object, started.presses.length, stage.classList.contains('over-control')], ['startButton', 2, false]);
+	});
+
+	test('in Run a press on a body the physics moves and a move of the pointer take it at the point under it: the run is told the pull and each next place, and that the hand let go; a click, a body that stands, a control, and Arrange take nothing (D217)', async () => {
+		const { root, scene, stage, begin, shown, pointer, told, press, word } = await open();
+		const started = await begin({ ...STARTED, moving: ['parcel'], byHand: ['parcel', 'startButton'] });
+		const parcel = shown([15, 15, 30]);
+		pointer('pointermove', parcel.x, parcel.y);
+		assert.deepStrictEqual([stage.classList.contains('over-loose'), stage.classList.contains('over-control')], [true, false]);
+		const line = () => !root.querySelector('.basehalf-world-view-pull')!.classList.contains('hidden');
+		// A press let go where it began is a click: it selects, and no hand took anything.
+		press(parcel.x, parcel.y);
+		assert.deepStrictEqual([(told.at(-1) as { world: { object?: string } }).world.object, started.pulls, line()], ['parcel', [], false]);
+		// The pointer moves on with the button down: the hand has the point under it and pulls it to where the pointer is, in the plane through the point that faces the eye.
+		pointer('pointerdown', parcel.x, parcel.y);
+		assert.strictEqual(started.pulls.length, 0);
+		pointer('pointermove', parcel.x + 40, parcel.y - 30);
+		const first = started.pulls[0]!;
+		const near = (a: readonly number[], b: readonly number[], within: number) => Math.hypot(...a.map((value, axis) => value - b[axis])) < within;
+		const facing = baseHalfWorldToEyeFrom(scene.look!, [15, 15, 30]);
+		const pulledTo = shown(first.to);
+		assert.deepStrictEqual([started.pulls.length, first.object, near(first.point, [15, 15, 30], 0.01), near([pulledTo.x, pulledTo.y], [parcel.x + 40, parcel.y - 30], 0.01), Math.abs(first.to.reduce((sum, value, axis) => sum + (value - first.point[axis]) * facing[axis], 0)) < 0.01], [1, 'parcel', true, true, true]);
+		assert.deepStrictEqual([stage.classList.contains('pulling'), root.getAttribute('data-world-pulled'), line()], [true, 'parcel', true]);
+		// The run moves the parcel 20 mm along x: the hand has the same point of it, and the next place is in the plane through where that point is now.
+		started.events.frame(frameOf({ time: 1, poses: new Float32Array([1, 0, 0, 20, 0, 1, 0, 0, 0, 0, 1, 0]) }));
+		await nextFrame();
+		pointer('pointermove', parcel.x + 60, parcel.y - 30);
+		const second = started.pulls[1]!;
+		const facingNow = baseHalfWorldToEyeFrom(scene.look!, [35, 15, 30]);
+		assert.deepStrictEqual([started.pulls.length, near(second.point, [15, 15, 30], 0.01), Math.abs(second.to.reduce((sum, value, axis) => sum + (value - [35, 15, 30][axis]) * facingNow[axis], 0)) < 0.01], [2, true, true]);
+		// Letting go, anywhere: the run is told that the hand let go, once, and nothing was selected by it.
+		const selections = told.length;
+		pointer('pointerup', 5, 5);
+		assert.deepStrictEqual([started.pulls.length, started.pulls[2], stage.classList.contains('pulling'), root.getAttribute('data-world-pulled'), line(), told.length], [3, undefined, false, null, false, selections]);
+		// The lamp stands, and the button is a control, which is pressed: no hand takes either.
+		const lamp = shown([45, -35, 10]), button = shown([-35, -35, 5]);
+		pointer('pointermove', lamp.x, lamp.y);
+		assert.strictEqual(stage.classList.contains('over-loose'), false);
+		pointer('pointerdown', lamp.x, lamp.y);
+		pointer('pointermove', lamp.x + 40, lamp.y);
+		pointer('pointerup', lamp.x + 40, lamp.y);
+		pointer('pointerdown', button.x, button.y);
+		pointer('pointermove', button.x + 40, button.y);
+		pointer('pointerup', button.x + 40, button.y);
+		assert.deepStrictEqual([started.pulls.length, started.presses.length], [3, 2]);
+		// Arrange while the hand pulls: it lets go, and in Arrange a drag on the parcel pulls nothing.
+		const now = shown([35, 15, 30]);
+		pointer('pointerdown', now.x, now.y);
+		pointer('pointermove', now.x + 30, now.y);
+		assert.deepStrictEqual([started.pulls.length, started.pulls[3]?.object], [4, 'parcel']);
+		word('arrange').click();
+		await nextFrame();
+		assert.deepStrictEqual([started.pulls.length, started.pulls[4], stage.classList.contains('pulling'), line()], [5, undefined, false, false]);
+		pointer('pointerup', now.x + 30, now.y);
+		const back = shown([15, 15, 30]);
+		pointer('pointermove', back.x, back.y);
+		pointer('pointerdown', back.x, back.y);
+		pointer('pointermove', back.x + 30, back.y);
+		pointer('pointerup', back.x + 30, back.y);
+		assert.deepStrictEqual([started.pulls.length, stage.classList.contains('over-loose')], [5, false]);
 	});
 
 	test('a light told lit is drawn on the faces of its part with its glow, and a lamp of the world that shows a light in its own colour; a light without either is said in a quiet line; findings are lines that select their board', async () => {
@@ -457,7 +518,8 @@ suite('BaseHalf: a run of a world in its view (D184)', () => {
 		findings: [],
 		bodies: [{ of: 'pcb.hotend', most: 285 }, { of: 'pcb.bed' }],
 		air: 25,
-		moving: []
+		moving: [],
+		byHand: []
 	};
 	/** Points as a frame tells them: four numbers each, the last 1 where the point begins a polyline. */
 	const told = (...points: readonly (readonly number[])[]) => new Float32Array(points.flat());

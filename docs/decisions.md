@@ -13868,3 +13868,59 @@ more than that.
   `CLAUDE.md` with a rule of its own fail the check. Three links that had led nowhere were corrected with it.
 - A branch cut before this decision has the table of routes with rows of its own. When it merges, the index of this
   decision is taken and each of those rows becomes a line; the check names the specifications that have none.
+
+## D217 — In Run the pointer is a person's hand that takes a body at a point and pulls it, with a person's force (NEW, 2026-12-06)
+
+**Decision.**
+- **Taking.** While a world runs in its view, the main button going down on a body that the physics moves, loose or on a
+  joint, and the pointer moving on by more than a click allows, takes the body at the point under the pointer. A press let
+  go where it began is still a click. A control is pressed, not taken. What stands is not taken.
+- **Pulling.** The hand pulls the point toward where the pointer is, in the plane through the point that faces the eye. It
+  holds the point as the hand of D210 holds a joint: by a spring of 20 Hz, critically damped, on what the body weighs at
+  the point, with no more than 40 N. Far from the place it comes no faster than 40 N stop in the way left while they carry
+  a loose body's weight.
+- **One point, no turning.** The hand holds a point and not how the body is turned. A body hangs from the point and swings
+  as on a thread.
+- **One hand.** Taking a body lets go of a slider's hold on its joint. Letting go of the button, Stop, Arrange, and a new
+  start let go of the body.
+- **What shows it.** A line from the point to the pointer's place, an open hand over what can be taken, a closed one while
+  it pulls.
+- **Not in the file, not in a report.** The pull is told to the run as it happens. The command's hand stays `hand` of its
+  request (D210).
+
+**Why.** The owner, on 2026-12-06: "继续迭代3D". D215 had left four things of the world view undone, a hand in Run among
+them. That this one came next, and the rest of this decision and its reasons, are the author's:
+- Run is the machine (D215), and until now a person could only press its controls and move the sliders of joints that no
+  drive moves. A box on a belt, a part in a gripper, a lid: nothing loose could be touched. A twin that cannot be handled
+  is watched, not tried.
+- The hand has no figure of its own. Its force is the 40 N of D210 and its spring the 20 Hz of D210's hold. So what the
+  view's hand can do to a machine is what the command's hand can, and a result seen in the view is one a request can ask
+  for.
+- A place under the pointer is two numbers and a place in the world is three. The plane that faces the eye through the
+  point keeps the third as it is, so the point stays under the pointer, and a person who wants the other direction looks
+  from another side, as with the handle of D215.
+- A hand that also held the turning would need the torque of a person's wrist on a grip of that size, a figure that no
+  decision has yet. Without it the honest hand is the fingers at a point.
+
+**Found.**
+- A pull planned as "the speed from which 40 N stops, along the way" overshot by 30 mm and shook: a pull beside the
+  centre turns the body, and what a body weighs at a point differs with the direction. The spring on what the body weighs
+  at the point in every direction, a matrix of three by three, comes in without going beyond.
+- A body of 1 kg pulled by its side over 116 mm at once tumbles and passes the place by some 35 mm once, then rests within
+  2 mm: 40 N beside the centre of a kilogram spin it. A pointer moves by millimetres a frame, and the place a test gives
+  at once is the hardest case.
+- A box of 3.9 kg, 38 N of the hand's 40, rises at about a centimetre a second: the hand has 2 N left to move it with.
+- The slider's hold of a lid level against its weight gives 0.9 degrees, the give of D210's spring.
+
+**Tests.** New: `basehalfWorldPull.test.ts` of the boards' platform code (a run with the physics' engine: the box, the
+block, the lid; criteria 65 to 67 of running a world), and a test in `basehalfWorldViewRun.test.ts` (the view's hand and
+the place a pointer pulls to; criterion 68). In the smoke's suite `worlds`, the step `world-hand-pulls-a-loose-body`.
+
+**Measured**, on 2026-12-06 on one machine, in a window of the development build: a crate of 100 g pulled up by 90 pixels
+hung with its point 1.3 pixels from the pointer 0.7 s later, and fell back when let go.
+
+**Not done here:**
+- a hand that holds a body's turning, or that turns it;
+- a pull toward or away from the eye without a change of the look;
+- the pull in a report, or a recorded run that plays it again;
+- a force the hand shows in numbers.

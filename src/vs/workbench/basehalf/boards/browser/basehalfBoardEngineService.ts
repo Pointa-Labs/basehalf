@@ -315,6 +315,11 @@ export class BaseHalfBoardEngineService extends Disposable implements IBaseHalfB
 					say({ type: 'basehalf.board.world.set', id, values: Object.fromEntries(values) });
 				}
 			},
+			pull: pull => {
+				if (live()) {
+					say({ type: 'basehalf.board.world.pull', id, ...(pull ? { pull } : {}) });
+				}
+			},
 			dispose: () => {
 				if (this.worldRuns.get(id) !== entry) {
 					return;

@@ -7,7 +7,7 @@
 // board runs firmware that the Arduino command line built goes from Arrange to Run; its start button, a control of the
 // world, is pressed in 3D; the belt's joint moves and carries the parcel to the end switch, which closes; the firmware
 // brakes the motor and lights its lamp, which a lamp of the world shows; Arrange puts everything back; and no file
-// changes.
+// changes. And a world with a loose crate, which the pointer takes in Run and pulls up as a person's hand does (D217).
 
 import fs from 'fs';
 import path from 'path';
@@ -480,6 +480,123 @@ export async function assertWorldRunsAndItsControlIsPressed(page) {
 	for (const { file, bytes } of files) {
 		if (!fs.readFileSync(path.join(workspacePath, file)).equals(bytes)) {
 			throw new Error(`A run in the view writes no file: ${file} changed`);
+		}
+	}
+}
+
+/** A floor, a loose crate of 100 g on it, and the conveyor's board, which makes it a world that runs. */
+const CRATE_PATH = `${FOLDER}/crate.world.json`;
+const CRATE_WORLD = `{
+	"world": 1,
+	"objects": [
+		{ "name": "floor", "color": "#9aa3ad", "steps": [{ "name": "slab", "do": "box", "from": [-120, -80, -8], "to": [120, 80, 0] }] },
+		{ "name": "crate", "color": "#b07d48", "moves": "free", "mass": 100, "steps": [{ "name": "box", "do": "box", "from": [20, -20, 0], "to": [60, 20, 40] }] },
+		{ "name": "pcb", "board": "conveyor.board.json", "at": [-80, 30, 0] }
+	]
+}
+`;
+
+/** The middle of the places of the window where the view shows that a hand can take a body, found as it finds them, by the pointer moving over the world. */
+async function loosePlace(page) {
+	return view(page).locator('.basehalf-world-view-stage').evaluate(stage => {
+		const box = stage.getBoundingClientRect();
+		const places = [];
+		for (let y = box.top + 4; y < box.bottom - 4; y += 6) {
+			for (let x = box.left + 4; x < box.right - 4; x += 6) {
+				stage.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true }));
+				if (stage.classList.contains('over-loose')) {
+					places.push({ x, y });
+				}
+			}
+		}
+		if (places.length === 0) {
+			return undefined;
+		}
+		const middle = { x: places.reduce((sum, place) => sum + place.x, 0) / places.length, y: places.reduce((sum, place) => sum + place.y, 0) / places.length };
+		return places.reduce((best, place) => Math.hypot(place.x - middle.x, place.y - middle.y) < Math.hypot(best.x - middle.x, best.y - middle.y) ? place : best);
+	});
+}
+
+/** What the view says of a hand that pulls: the object it has, and its line from the point it took to the pointer's place, in the window's pixels. */
+const readPull = page => view(page).evaluate(element => {
+	const stage = element.querySelector('.basehalf-world-view-stage');
+	const box = stage.getBoundingClientRect();
+	const drawing = element.querySelector('.basehalf-world-view-pull');
+	const line = drawing?.querySelector('line');
+	const number = name => Number(line?.getAttribute(name));
+	return {
+		pulled: element.getAttribute('data-world-pulled'),
+		pulling: stage.classList.contains('pulling'),
+		line: drawing && !drawing.classList.contains('hidden') ? { from: { x: box.left + number('x1'), y: box.top + number('y1') }, to: { x: box.left + number('x2'), y: box.top + number('y2') } } : null
+	};
+});
+
+/**
+ * Criteria 65 and 68 of running a world (D217), in a window: in Run the pointer over a loose crate is a hand; a press
+ * and a move take it, the crate comes up after the pointer and hangs under it, the line from the point taken to the
+ * pointer no longer than its swing; let go, it falls back to the floor; and no file changes.
+ */
+export async function assertWorldHandPullsALooseBody(page) {
+	fs.mkdirSync(path.join(workspacePath, FOLDER), { recursive: true });
+	fs.writeFileSync(path.join(workspacePath, FIRMWARE_PATH), `${CONVEYOR_FIRMWARE}\n`, 'utf8');
+	fs.writeFileSync(path.join(workspacePath, BOARD_PATH), CONVEYOR_BOARD, 'utf8');
+	fs.writeFileSync(path.join(workspacePath, CRATE_PATH), CRATE_WORLD, 'utf8');
+	const files = [CRATE_PATH, BOARD_PATH, FIRMWARE_PATH].map(file => ({ file, bytes: fs.readFileSync(path.join(workspacePath, file)) }));
+	await quickOpen(page, CRATE_PATH);
+	await assertCardDetail(page, CRATE_PATH);
+	await waitForReading(() => readRun(page), read => read.state === 'built', 'the crate\'s world to be built', 120_000);
+	if (await loosePlace(page)) {
+		throw new Error('In Arrange no hand takes a body: the pointer over the crate is no hand');
+	}
+	await view(page).locator('[data-testid="world-state-run"]').click();
+	await waitForReading(() => readRun(page), read => read.run === 'running' && /^[0-9.]+ /.test(read.time ?? '') && Number(read.time.split(' ')[0]) > 0.3, 'the crate\'s world to run', 30_000);
+	const place = await loosePlace(page);
+	if (!place) {
+		throw new Error(`The crate shows a hand where the pointer is over it, while the world runs: ${JSON.stringify(await readRun(page))}`);
+	}
+	// A press and no move takes nothing.
+	await page.mouse.move(place.x, place.y);
+	await page.mouse.down();
+	await page.waitForTimeout(100);
+	const pressed = await readPull(page);
+	if (pressed.pulled !== null || pressed.pulling || pressed.line !== null) {
+		throw new Error(`A press without a move takes no body: ${JSON.stringify(pressed)}`);
+	}
+	// The pointer goes up by 90 pixels, as a hand moves: the crate comes after it.
+	const lift = 90;
+	for (let moved = 10; moved <= lift; moved += 10) {
+		await page.mouse.move(place.x, place.y - moved);
+		await page.waitForTimeout(30);
+	}
+	await waitForReading(() => readPull(page), read => read.pulled === 'crate' && read.pulling && read.line !== null, 'the hand to have the crate');
+	await page.waitForTimeout(700);
+	const held = await readPull(page);
+	const apart = held.line ? Math.hypot(held.line.from.x - held.line.to.x, held.line.from.y - held.line.to.y) : Number.NaN;
+	const off = held.line ? Math.hypot(held.line.to.x - place.x, held.line.to.y - (place.y - lift)) : Number.NaN;
+	console.log(`[basehalf-smoke] the crate's point hangs ${apart.toFixed(1)} px from the pointer, 0.7 s after a pull of ${lift} px`);
+	if (!(apart < 20) || !(off < 2)) {
+		throw new Error(`The point of the crate that the hand took comes to the pointer and hangs there, and the line ends at the pointer: ${JSON.stringify({ held, place, apart, off })}`);
+	}
+	// Let go: the line goes, and the crate falls back to the floor, under where it hung.
+	await page.mouse.up();
+	await waitForReading(() => readPull(page), read => read.pulled === null && !read.pulling && read.line === null, 'the hand to let go');
+	await page.waitForTimeout(1200);
+	const fallen = await loosePlace(page);
+	if (!fallen || !(fallen.y > place.y - lift / 2)) {
+		throw new Error(`Let go, the crate falls back to the floor: ${JSON.stringify({ place, fallen })}`);
+	}
+	if (await readRun(page).then(read => read.selected) !== '') {
+		throw new Error('A pull selects nothing');
+	}
+	// Arrange puts the crate back, and a second Escape closes Card Detail.
+	await view(page).locator('.basehalf-world-view-stage').focus();
+	await page.keyboard.press('Escape');
+	await waitForReading(() => readRun(page), read => read.mode === 'arrange', 'Escape to go to Arrange');
+	await page.keyboard.press('Escape');
+	await page.locator('.basehalf-card-detail.visible').waitFor({ state: 'hidden', timeout: 10_000 });
+	for (const { file, bytes } of files) {
+		if (!fs.readFileSync(path.join(workspacePath, file)).equals(bytes)) {
+			throw new Error(`A pull in the view writes no file: ${file} changed`);
 		}
 	}
 }

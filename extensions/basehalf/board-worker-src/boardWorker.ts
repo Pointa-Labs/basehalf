@@ -126,6 +126,9 @@ scope.onmessage = event => {
 		case 'basehalf.board.world.set':
 			worlds?.set(request.id, request.values);
 			return;
+		case 'basehalf.board.world.pull':
+			worlds?.pull(request.id, request.pull);
+			return;
 		case 'basehalf.board.world.stop':
 			worlds?.stop(request.id);
 			return;

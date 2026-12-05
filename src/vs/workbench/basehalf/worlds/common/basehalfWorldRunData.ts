@@ -132,6 +132,8 @@ export interface IBaseHalfWorldRunStartedData {
 	readonly air: number;
 	/** The objects that move in the run, in the order of the file: those each frame's `poses` place (D193). */
 	readonly moving: readonly string[];
+	/** The objects a person's hand can pull (D217): those whose bodies lie loose or move on a joint. */
+	readonly byHand: readonly string[];
 }
 
 /**

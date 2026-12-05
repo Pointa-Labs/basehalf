@@ -7,7 +7,7 @@ import type { BaseHalfBoardFootprintLibrary } from '../../../../platform/basehal
 import { BASEHALF_BOARD_AMBIENT } from '../../../../platform/basehalfBoards/common/basehalfBoardRatings.js';
 import type { BaseHalfBoardChipMaker, IBaseHalfBoardRunner } from '../../../../platform/basehalfBoards/common/basehalfBoardRun.js';
 import type { IBaseHalfBoardStreamLine } from '../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
-import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
+import { type IBaseHalfWorldRunBoard, type IBaseHalfWorldRunPull, type IBaseHalfWorldRunner, startBaseHalfWorldRun } from '../../../../platform/basehalfBoards/common/basehalfWorldRun.js';
 import { readBaseHalfBoardEeprom } from '../../../../platform/basehalfBoards/common/basehalfBoardFirmware.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../../../platform/basehalfBoards/common/basehalfWorldRunBoards.js';
 import type { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBodySense } from '../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
@@ -270,7 +270,8 @@ export class BaseHalfWorldRuns {
 			findings: [...this.worldFindings(runner.findings), ...run.boards.flatMap(board => this.boardFindings(board.object, board.runner.findings))],
 			bodies,
 			air: BASEHALF_BOARD_AMBIENT,
-			moving: runner.moving
+			moving: runner.moving,
+			byHand: runner.byHand
 		});
 		run.timer = this.host.setTimeout(() => this.step(run), 0);
 	}
@@ -335,6 +336,19 @@ export class BaseHalfWorldRuns {
 		}
 		try {
 			run.runner.set(new Map(Object.entries(values)));
+		} catch (error) {
+			this.end(run, baseHalfRunMessageOf(error));
+		}
+	}
+
+	/** A person's hand pulls an object of the run toward a place, or lets go (D217). */
+	pull(id: number, pull: IBaseHalfWorldRunPull | undefined): void {
+		const run = this.runs.get(id);
+		if (!run) {
+			return;
+		}
+		try {
+			run.runner.pull(pull);
 		} catch (error) {
 			this.end(run, baseHalfRunMessageOf(error));
 		}

@@ -1,0 +1,33 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+/* A person's hand in a world that runs (D217): the line from the point it took to where it pulls it. */
+.monaco-workbench .basehalf-world-view-pull {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.monaco-workbench .basehalf-world-view-pull.hidden {
+	display: none;
+}
+
+.monaco-workbench .basehalf-world-view-pull line {
+	stroke: var(--vscode-focusBorder);
+	stroke-width: 1.5;
+	stroke-linecap: round;
+}
+
+/* A body that a hand can take, under the pointer, and while the hand has it. */
+.monaco-workbench .basehalf-world-view-stage.over-loose {
+	cursor: grab;
+}
+
+.monaco-workbench .basehalf-world-view-stage.pulling {
+	cursor: grabbing;
+}

@@ -226,6 +226,8 @@ export interface ITestRun {
 	readonly streamed: { readonly board: string; readonly pin?: string; readonly lines: readonly IBaseHalfBoardStreamLine[]; readonly after: string; readonly file: string }[];
 	readonly stopped: { readonly board: string; readonly pin?: string }[];
 	readonly set: ReadonlyMap<string, number>[];
+	/** What a hand pulled, and each time it let go (D217). */
+	readonly pulls: ({ readonly object: string; readonly point: readonly [number, number, number]; readonly to: readonly [number, number, number] } | undefined)[];
 	disposed: boolean;
 }
 
@@ -237,7 +239,7 @@ export class TestRunService implements IBaseHalfWorldRunService {
 		return this.runs.at(-1);
 	}
 	run(files: IBaseHalfWorldRunFiles, events: IBaseHalfWorldRunEvents): IBaseHalfWorldRun {
-		const run: ITestRun = { files, events, presses: [], sent: [], streamed: [], stopped: [], set: [], disposed: false };
+		const run: ITestRun = { files, events, presses: [], sent: [], streamed: [], stopped: [], set: [], pulls: [], disposed: false };
 		this.runs.push(run);
 		return {
 			press: (object, down) => { run.presses.push({ object, down }); },
@@ -245,6 +247,7 @@ export class TestRunService implements IBaseHalfWorldRunService {
 			stream: (board, pin, lines, after, file) => { run.streamed.push({ board, ...(pin !== undefined ? { pin } : {}), lines, after, file }); },
 			stopStream: (board, pin) => { run.stopped.push({ board, ...(pin !== undefined ? { pin } : {}) }); },
 			set: values => { run.set.push(new Map(values)); },
+			pull: pull => { run.pulls.push(pull); },
 			dispose: () => { run.disposed = true; }
 		};
 	}

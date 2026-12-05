@@ -57,6 +57,7 @@ import { applyBaseHalfWorldMatrix, BaseHalfWorldMatrix, baseHalfWorldMatrixAfter
 import { baseHalfWorldPointInView, IBaseHalfWorldLook, IBaseHalfWorldViewPoint } from '../common/basehalfWorldLook.js';
 import type { BaseHalfWorldView } from './basehalfWorldView.js';
 import { IBaseHalfWorldViewGrab } from './basehalfWorldViewGestures.js';
+import { BaseHalfWorldViewPull } from './basehalfWorldViewPull.js';
 import { IBaseHalfWorldSceneDisplay, IBaseHalfWorldSceneHeat, IBaseHalfWorldSceneLight } from './basehalfWorldViewScene.js';
 import { baseHalfBoardApplyDisplay, baseHalfBoardShownPixels, BASEHALF_BOARD_DISPLAY_PAGE, IBaseHalfBoardShownDisplay } from '../../boards/common/basehalfBoardDisplays.js';
 import { baseHalfWorldDisplayPlace } from '../../../../platform/basehalfWorlds/common/basehalfWorldDisplayPlace.js';
@@ -158,6 +159,9 @@ export class BaseHalfWorldViewRun extends Disposable {
 	/** How each body stood when the run began, by its place, from where the world is drawn, and the places of the bodies the run moves (D193). */
 	private movesAtRun: readonly (BaseHalfWorldMatrix | undefined)[] = [];
 	private movingBodies: readonly number[] = [];
+	/** The bodies a person's hand can pull, by their places in the view, and the hand (D217). */
+	private byHand: ReadonlySet<number> = new Set();
+	private readonly pull: BaseHalfWorldViewPull;
 	/** The bodies of the boards of the run as it began, with the most each takes, and the air of the run. */
 	private bodies: readonly IBaseHalfWorldRunBodyData[] = [];
 	private air = BASEHALF_BOARD_AMBIENT;
@@ -208,6 +212,7 @@ export class BaseHalfWorldViewRun extends Disposable {
 		@IFileDialogService private readonly fileDialogService: IFileDialogService
 	) {
 		super();
+		this.pull = new BaseHalfWorldViewPull(view);
 		// The numbers of the run stand at the top of the panel, while the world runs.
 		this.panel = $('.basehalf-world-view-panel-part.basehalf-world-view-run-numbers.hidden');
 		this.panel.setAttribute('data-testid', 'world-run-numbers');
@@ -625,6 +630,9 @@ export class BaseHalfWorldViewRun extends Disposable {
 
 	/** Takes the run out of the worker, with what the view shows of a world that runs: a held control is let go, and the lights go out. */
 	private dropRun(): void {
+		this.pull.letGo();
+		this.byHand = new Set();
+		this.view.stageElement.classList.remove('over-loose');
 		this.run?.dispose();
 		this.run = undefined;
 		if (this.pressed !== undefined) {
@@ -670,6 +678,7 @@ export class BaseHalfWorldViewRun extends Disposable {
 		// The bodies each frame's poses place, by their places in the view (D193).
 		const objects = this.view.shownObjects();
 		this.movingBodies = run.moving.map(name => objects.findIndex(object => object.name === name));
+		this.byHand = new Set(run.byHand.map(name => objects.findIndex(object => object.name === name)).filter(body => body >= 0));
 		this.air = run.air;
 		this.setState('running');
 		this.view.controls.setRunTime(baseHalfBoardRunTimeText(0, 0));
@@ -709,6 +718,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 				}
 			});
 			this.view.joints.setRunMoves(moves);
+			// The line of a hand that pulls starts at its body, which moved.
+			this.pull.show();
 		}
 		let lit = false;
 		for (const [board, lights] of Object.entries(frame.lights)) {
@@ -1105,9 +1116,21 @@ export class BaseHalfWorldViewRun extends Disposable {
 		return hit && object !== undefined && this.controls.has(object) ? { object, body: hit.body } : undefined;
 	}
 
-	/** The pointer moved over the view: a hand over a control while the world runs. */
+	/** The body that a person's hand can take under a place of the view, while the world runs (D217): one that lies loose or moves on a joint, and is no control. */
+	private looseAt(at: IBaseHalfWorldViewPoint): { readonly object: string; readonly body: number; readonly built: BaseHalfWorldVec3 } | undefined {
+		if (this.state !== 'running' || !this.run || this.byHand.size === 0) {
+			return undefined;
+		}
+		const hit = this.view.pick(at);
+		const object = hit ? this.view.shownObjects()[hit.body]?.name : undefined;
+		return hit && object !== undefined && this.byHand.has(hit.body) && !this.controls.has(object) ? { object, body: hit.body, built: hit.builtPoint } : undefined;
+	}
+
+	/** The pointer moved over the view: a hand over a control while the world runs, and an open hand over a body it can take. */
 	hover(at: IBaseHalfWorldViewPoint): void {
-		this.view.stageElement.classList.toggle('over-control', this.controlAt(at) !== undefined);
+		const control = this.controlAt(at) !== undefined;
+		this.view.stageElement.classList.toggle('over-control', control);
+		this.view.stageElement.classList.toggle('over-loose', !control && this.looseAt(at) !== undefined);
 	}
 
 	/**
@@ -1120,7 +1143,9 @@ export class BaseHalfWorldViewRun extends Disposable {
 		const control = this.controlAt(at);
 		const run = this.run;
 		if (!control || !run) {
-			return undefined;
+			// On a body that lies loose or moves on a joint, a hand takes it there and pulls it (D217).
+			const loose = run ? this.looseAt(at) : undefined;
+			return loose && run ? this.pull.take(run, loose.object, loose.body, loose.built, this.movesAtRun[loose.body], at) : undefined;
 		}
 		this.view.host.noteUserInteraction();
 		const set = (down: boolean) => {

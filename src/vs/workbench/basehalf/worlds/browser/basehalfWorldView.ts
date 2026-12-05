@@ -260,7 +260,7 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 			this.handle.hover(event.buttons === 0 ? at : undefined);
 		}));
 		this._register(addDisposableListener(this.stage, 'pointerleave', () => {
-			this.stage.classList.remove('over-control');
+			this.stage.classList.remove('over-control', 'over-loose');
 			this.handle.hover(undefined);
 		}));
 

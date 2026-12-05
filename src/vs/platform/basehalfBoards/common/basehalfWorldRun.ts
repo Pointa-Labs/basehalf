@@ -8,7 +8,7 @@ import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBas
 import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldBodySense, IBaseHalfWorldSense, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
 import { BASEHALF_WORLD_PHYSICS_STEP, BASEHALF_WORLD_PHYSICS_SUBSTEPS, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, IBaseHalfWorldPhysicsNote } from '../../basehalfWorlds/common/basehalfWorldPhysics.js';
 import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
-import { BASEHALF_WORLD_HAND_STALL, BASEHALF_WORLD_PUSH_BUTTON_MOST, IBaseHalfWorldHandAction, baseHalfWorldHandJoints, baseHalfWorldHandMost, baseHalfWorldHandPath, baseHalfWorldHandTypical } from '../../basehalfWorlds/common/basehalfWorldHand.js';
+import { BASEHALF_WORLD_HAND_FORCE, BASEHALF_WORLD_HAND_STALL, BASEHALF_WORLD_PUSH_BUTTON_MOST, IBaseHalfWorldHandAction, baseHalfWorldHandJoints, baseHalfWorldHandMost, baseHalfWorldHandPath, baseHalfWorldHandTypical } from '../../basehalfWorlds/common/basehalfWorldHand.js';
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
 import { BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_SERVO_BAND, BASEHALF_BOARD_STEPPER, IBaseHalfBoardActuatorMotion, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoBand, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
@@ -226,6 +226,15 @@ const TOUCH_FORCE = 0.5;
 /** How far an encoder's cycles move before a sense of them is taken again at a step of the physics: a millionth of a cycle, far below a quarter, above what the solver's arithmetic leaves of a joint at rest (D210). */
 const ENCODER_STILL = 1e-6;
 
+/** Where a person's hand has an object and pulls it to (D217), in the world's millimetres. */
+export interface IBaseHalfWorldRunPull {
+	readonly object: string;
+	/** The point of the object's body that the hand took, as the world stood at the run's start: it moves with the body. */
+	readonly point: BaseHalfWorldVec3;
+	/** The place the hand pulls that point toward now. */
+	readonly to: BaseHalfWorldVec3;
+}
+
 /**
  * A run of a world that is advanced step by step, as a board's runner is:
  * to a time, with a control pressed and let go and text sent at any moment
@@ -239,6 +248,8 @@ export interface IBaseHalfWorldRunner {
 	readonly joints: readonly string[];
 	/** The objects that move in the run, in the order of the file: those a view draws where the physics has them (D193). */
 	readonly moving: readonly string[];
+	/** The objects a person's hand can pull (D217): those whose bodies lie loose or move on a joint, in the order of the file. */
+	readonly byHand: readonly string[];
 	/** How long the world has run, in seconds: the time it was last advanced to. */
 	readonly time: number;
 	advance(to: number): void;
@@ -256,6 +267,14 @@ export interface IBaseHalfWorldRunner {
 	press(target: string, finger?: { readonly in?: number; readonly most?: number }): boolean;
 	/** Lets a control go. For a control a finger presses along its joint (D210), answers whether its part's sense closed while the finger held it. */
 	release(target: string): boolean;
+	/**
+	 * A person's hand takes an object at a point of it and pulls that point
+	 * toward a place, from the next step on, until it is given another pull
+	 * or none, which lets go (D217): with at most a person's force, as fast
+	 * as that moves the body, and to rest at the place. Answers whether the
+	 * object is a body that the run moves, which a hand pulls.
+	 */
+	pull(pull: IBaseHalfWorldRunPull | undefined): boolean;
 	/** Begins an action of the hand that the run's options give, by its place in them, now (D210). */
 	hand(index: number): void;
 	/** Ends an action of the hand by its place, where it still acts: its hand lets go now (D210). */
@@ -1324,6 +1343,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	const stiffKeys = new Set<string>();
 	/** What a person's pushes press each object with in the step, in newtons, which a touch of it reads (D210). */
 	const pushedOn = new Map<string, number>();
+	/** The object a person's hand has in the view, and where it pulls it to (D217). */
+	let pulled: IBaseHalfWorldRunPull | undefined;
 	// An action is held against the physics before the run: its joint is one a hand can take, its object a body.
 	for (const action of handActions) {
 		const joint = action.move ?? action.hold;
@@ -1449,6 +1470,12 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		for (const push of pushes.values()) {
 			physics.pushObject(push.object, physics.pointOf(push.object, push.point), push.force);
 			pushedOn.set(push.object, (pushedOn.get(push.object) ?? 0) + Math.hypot(...push.force));
+		}
+		if (pulled) {
+			const force = physics.pullObject(pulled.object, pulled.point, pulled.to, BASEHALF_WORLD_HAND_FORCE);
+			if (force) {
+				pushedOn.set(pulled.object, (pushedOn.get(pulled.object) ?? 0) + Math.hypot(...force));
+			}
 		}
 	};
 	/** After a step of the physics: what each grip gave, whether it came where it was to go, and whether it is held; how far each push moved its point. */
@@ -2031,6 +2058,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		boards,
 		joints: reported,
 		moving: physics.moving,
+		byHand: world.objects.map(object => object.name).filter(name => physics.roles.get(name) === 'free' || physics.roles.get(name) === 'jointed'),
 		get time() {
 			return time;
 		},
@@ -2114,6 +2142,26 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			}
 			const found = targetOf(target);
 			return found && !latching.has(`${given[found.board].object}.${found.part}`) ? boards[found.board].runner.release(found.part) : false;
+		},
+		pull: pull => {
+			if (!pull || reportedRun) {
+				pulled = undefined;
+				return false;
+			}
+			const role = physics.roles.get(pull.object);
+			if ((role !== 'free' && role !== 'jointed') || ![...pull.point, ...pull.to].every(Number.isFinite)) {
+				pulled = undefined;
+				return false;
+			}
+			if (pulled?.object !== pull.object) {
+				// The hand that takes a body is the one that held its joint at the value a person set: it holds the body now (D217).
+				const joint = physics.jointOfObject(pull.object);
+				if (joint !== undefined) {
+					physics.letGo(joint);
+				}
+			}
+			pulled = { object: pull.object, point: [pull.point[0], pull.point[1], pull.point[2]], to: [pull.to[0], pull.to[1], pull.to[2]] };
+			return true;
 		},
 		hand: index => beginHand(index),
 		endHand: index => endHand(index),

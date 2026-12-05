@@ -223,7 +223,8 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189, D1
 			bodies: [],
 			air: 25,
 			// Its objects have no bodies here: no body moves (D193).
-			moving: []
+			moving: [],
+			byHand: []
 		}], 1]);
 		machine.pass(1000);
 		const frames = machine.frames;

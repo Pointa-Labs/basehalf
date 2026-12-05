@@ -48,7 +48,8 @@ display's pixels, a touch presses a switch as a finger does, so that one
 closed at rest opens, and a servo's dead band is a band of its error, of
 its data sheet's width, in place of a band between two commands; and D215,
 2026-12-03: the world view has two states, Arrange and Run, and a run is
-the second)
+the second; and D217, 2026-12-06: in Run the pointer is a person's hand
+that takes a body and pulls it)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
@@ -62,7 +63,8 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D207](../decisions.md#d207--a-sensor-chip-on-a-bus-is-a-part-file-of-its-register-map-that-reads-the-world-spi-is-a-bus-of-its-own-and-an-ssd1306-shows-its-pixels-new-2026-12-01),
 [D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01),
 [D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01),
-[D215](../decisions.md#d215--the-world-view-has-two-states-arrange-and-run-shows-the-ground-the-axes-and-near-and-far-and-one-handle-moves-and-turns-what-is-selected-new-2026-12-03)
+[D215](../decisions.md#d215--the-world-view-has-two-states-arrange-and-run-shows-the-ground-the-axes-and-near-and-far-and-one-handle-moves-and-turns-what-is-selected-new-2026-12-03),
+[D217](../decisions.md#d217--in-run-the-pointer-is-a-persons-hand-that-takes-a-body-at-a-point-and-pulls-it-with-a-persons-force-new-2026-12-06)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -1684,6 +1686,47 @@ What a run in the view is, where the list above leaves it open (decided
   After Stop the sliders move the joints as in Arrange, from where the run
   left them, for the next Run, and Reset puts a joint back where the file
   has it.
+- *A body taken by hand* (D217). While the world runs, the pointer over a
+  body that the physics moves, one that lies loose or one on a joint, is a
+  hand that can take it, and looks so. The main button going down on it and
+  the pointer moving on, by more than a click allows, takes the body at the
+  point of it under the pointer; a press let go where it began is a click
+  and selects, as before. A control is pressed and is not taken, and what
+  stands is not taken.
+  - *Where the hand pulls.* The point follows the pointer across the view:
+    the hand pulls it toward where the line under the pointer meets the
+    plane through the point, where it is now, that faces the eye. So a pull
+    brings the point neither nearer the eye nor farther from it, and a look
+    from another side pulls along other directions.
+  - *With what.* The hand holds the point as [a person's
+    hand](#a-persons-hand) holds a joint (D210): by a spring of 20 Hz,
+    critically damped, on what the body weighs at that point, and with no
+    more than the 40 N of a person's push. Far from the place it comes no
+    faster than those 40 N stop in the way that is left while they carry a
+    loose body's weight. What follows is the physics': a light body comes
+    to the pointer in some hundredths of a second and stays there 0.6 mm
+    low, the give of that spring under its weight; one of some kilograms
+    follows slowly; one that weighs more than 40 N is not lifted, and is
+    dragged only where the ground's friction lets 40 N drag it; a lid
+    turns on its hinge and stops at its end; and what the body touches is
+    pushed by it.
+  - *What the hand does not hold.* It holds one point and no turning. A
+    body taken away from its centre turns as it is pulled, and hangs from
+    the point and swings as on a thread; nothing of the hand stops the
+    swing.
+  - *A joint a slider holds.* Taking a body whose joint the person's slider
+    holds lets go of that hold: one hand has it. The slider keeps the
+    number the person gave it, and a drag of it holds the joint again.
+  - *Letting go.* The button let go, Stop, Arrange, and a new start of the
+    run each let go: from the next step on the body is the physics' alone,
+    and falls, hangs, or lies.
+  - *What shows it.* A line from the point the hand took to the pointer's
+    place, for as long as it pulls: its length is how far the hand is ahead
+    of what it pulls. The pointer is an open hand over what can be taken
+    and a closed one while it pulls.
+  - *What it is not.* The pull is told to the run as it happens and is in
+    no file and no report: the command's hand is `hand` of its request
+    (D210). The run in the view with a pull is no longer the command's run.
 - *A control.* An object named in `controls` of the world's own file. The
   main button going down on its body, where the body is shown (a press
   passes what is hidden and what is seen through, as a click does), presses
@@ -2951,6 +2994,24 @@ after its key and START were pressed with the pointer:
     Stop leaves the world where the run left it and Run goes on from there;
     a changed file starts the run again; and a file that leaves nothing to
     run goes to Arrange.
+65. (D217) In a run, a hand that takes a loose box of 100 g at the middle
+    of its top and pulls that point to a place 116 mm away has it within
+    5 mm of the place from 0.2 s on, for as long as it holds, and within
+    1.5 mm on the mean; a place given next is followed the same; and let go
+    over the floor the box falls and lies on it.
+66. (D217) A block of 20 kg, which weighs 196 N, pulled up by its top stays
+    on the floor within 0.05 mm; and an object that stands, a name that is
+    no object's, and a place that is no number are taken by no hand.
+67. (D217) A lid on a hinge that a slider holds level, taken at the middle
+    of its far edge and pulled to where that edge is with the lid 45 degrees
+    up, stands within 1 degree of 45 with the edge within 1 mm of the
+    place; and let go, with neither hand nor slider on it, it hangs down.
+68. (D217) In the view, in Run, a press on a loose body and a move of the
+    pointer by more than a click tells the run the pull, its object, its
+    point, and its place, and each further move the next place; letting go
+    tells the run that the hand let go; a press let go where it began
+    tells the run nothing and selects; and a body that stands, a control,
+    and any body in Arrange are not taken.
 
 ## Verification
 
@@ -3084,6 +3145,13 @@ after its key and START were pressed with the pointer:
   `world-printer-heats-and-its-trail-grows` of the smoke's suite `worlds`,
   which go to Run by the switch and back to Arrange, by Escape and by the
   switch (criterion 63).
+- D217: tests of a run with the physics' engine, a box, a block, and a lid
+  (`basehalfWorldPull.test.ts`): criteria 65 to 67; and a test of the world
+  view with a run service of the tests (`basehalfWorldViewRun.test.ts`),
+  with the place a pointer pulls to: criterion 68; and the step
+  `world-hand-pulls-a-loose-body` of the smoke's suite `worlds`: in a
+  window, a crate of 100 g pulled up by 90 pixels hangs under the pointer,
+  and let go it falls back (criteria 65 and 68).
 
 ## Unresolved
 
