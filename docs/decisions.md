@@ -13975,3 +13975,30 @@ gone 0.025 mm and the shoulder 0.024 degrees. Bent 150 degrees: 0.0001 mm and 0.
 - the give itself, which is the solver's: it is less by the square of the substeps, and not nothing;
 - a hinge alone that holds weight aside: its body leans by the give, nothing turns, and it keeps the world's substeps;
 - a slide that holds weight aside of its line: not measured.
+
+## D219 — A ball's centre of mass is its middle (NEW, 2026-12-06)
+
+**Decision.** An object that is one ball, which touches as a true ball
+([world physics, "The shape that touches"](specs/world-physics.md#the-shape-that-touches)), has its centre of mass at the
+ball's middle. Its mass and its inertia stay those of its solid's triangles
+([world physics, "Mass"](specs/world-physics.md#mass)).
+
+**Why.** The owner, on 2026-12-06: "继续迭代3D". This was found by leaving things on a level floor and looking for what
+moved with nothing to move it.
+- A ball of 10 mm radius put on a level floor rolled: 0.55 mm after 1 s, 2.2 after 2 s, 13 after 5 s, the same at 50 g
+  and at 500 g, and at 4, 16, and 64 substeps. One of 30 mm stayed.
+- Its centre of mass, worked out from the triangles of its built solid, lay 0.00156 mm from its middle, 0.00187 mm at a
+  radius of 12 mm, and 1e-11 mm at 30 mm. The ball touches as a true ball, so it rolled its heavy side down, as fast as
+  an unbalanced ball of that figure does: 5/7 of g by the offset over the radius.
+- The middle of a ball is known from its file. The triangles' answer is the tessellation's, not the ball's.
+
+**Not done here:**
+- a ball's exact volume and moments in place of its triangles': they change what a ball weighs by its density, by the
+  share of the sphere its triangles leave out;
+- a cylinder lying on a level floor, whose centre is exact, rolls away at some 35 mm/s², as on a slope of 0.2 degrees,
+  and a cart of 182 g on four hinged wheels went 33 mm in 5 s. That is in how the solver finds where a cylinder's side
+  touches a face, in BaseHalf's Rapier, and is not changed here. No test sees it: on the slopes of the tests it is under
+  their 1%.
+
+**Tests.** New: `basehalfWorldBallAtRest.test.ts` (criterion 58 of world physics). Without the change the two balls of
+the test have gone 13.1 and 13.3 mm after 5 s.

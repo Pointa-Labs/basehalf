@@ -955,7 +955,10 @@ export class BaseHalfWorldPhysics {
 				this.notes.push({ object: info.object.name, message: `${info.object.name} is of ${info.object.material}, whose friction no table read gives, and its surface takes a typical ${BASEHALF_WORLD_FRICTION}: give its "friction".` });
 			}
 			// In kilograms and metres: the centre from millimetres, the inertia of grams times mm^2 to kg m^2.
-			const scaledMass = baseHalfWorldMassScaled({ ...solid, volume }, grams / 1000);
+			// A ball's centre is its middle (D219): its triangles put it some ten-thousandth of its radius aside, and a ball that
+			// touches as a true ball then rolls its heavy side down on a level floor.
+			const ball = primitiveOf(info.object, info.start);
+			const scaledMass = baseHalfWorldMassScaled({ ...solid, volume, ...ball?.kind === 'ball' ? { centre: scaled(ball.middle, 1 / MM) } : {} }, grams / 1000);
 			return { volume: scaledMass.volume, centre: scaled(scaledMass.centre, MM), inertia: scaledMass.inertia.map(value => value * 1e-6) as unknown as IBaseHalfWorldMassProperties['inertia'] };
 		};
 		const makeBody = (role: BaseHalfWorldPhysicsRole, kind: 'fixed' | 'dynamic' | 'kinematic', members: readonly IObjectInfo[], extra?: { readonly armature?: { readonly axis: BaseHalfWorldVec3; readonly kind: 'hinge' | 'slide'; readonly inertia: number } }): IBody => {
