@@ -1707,19 +1707,17 @@ What a run in the view is, where the list above leaves it open (decided
   - *What a body weighs at the point.* Of a loose body it is its mass, less
     as a pull at that point turns it about its centre. A body that joints
     hold to what stands, a lid, a drawer, a carriage, the arm of a pan and
-    tilt, lets the point go only as its joints slide and turn. Through each
-    joint the point weighs what that joint moves, its body, the bodies that
-    hang from it by their joints, and its actuator's rotor as the joint
-    sees it, and the hand pulls along the ways the joints let the point go
-    and no other; what of the pull goes across them, the joints would take.
-    The joints are taken one by one, as if none moved what another moves.
-    So a carriage on a geared motor, whose rotor is kilograms at the slide,
+    tilt, lets the point go only as its joints slide and turn. The point
+    weighs there what the whole mechanism weighs at it as it stands now:
+    every body of it, through every joint of it, each joint's actuator's
+    rotor as the joint sees it. The hand pulls along the ways the joints
+    let the point go and no other; what of the pull goes across them, the
+    joints would take. So a carriage on a geared motor, whose rotor is kilograms at the slide,
     comes to the hand and stops there, and turns its motor as it goes. A
-    loose body with the bodies on its joints, a cart with its wheels, is in
-    the hand as one piece, whichever of them the hand took: the point weighs
-    what the whole of them weighs there, as they stand now, and through
-    each joint between the point and the loose body it goes besides, by
-    what that joint moves. So a cart lifted by a wheel hangs from the hand
+    loose body with the bodies on its joints, a cart with its wheels, is one
+    mechanism in the hand in the same way, whichever of them the hand
+    took, with the loose body's three moves and three turns beside its
+    joints. So a cart lifted by a wheel hangs from the hand
     as it would by its body, and the wheel still turns in the hand. What follows is the physics': a light body comes
     to the pointer in some hundredths of a second and stays there 0.6 mm
     low, the give of that spring under its weight; one of some kilograms
@@ -3051,7 +3049,10 @@ after its key and START were pressed with the pointer:
     inside a second and a half and never 2 mm from it afterwards; and a
     cart of 500 g with two wheels of 10 g, taken by the middle of a wheel
     and lifted 20 mm, hangs from the second second on within 1.5 mm of
-    the place on the mean and never 3 mm from it.
+    the place on the mean and never 3 mm from it; and the end of two
+    links on hinges with no rotor, in a line, bent 90 degrees, and bent
+    150, taken 5 mm aside from rest, has after one step the speed that a
+    spring of 20 Hz gives it, 79 mm/s, within a tenth.
 
 ## Verification
 
@@ -3187,7 +3188,7 @@ after its key and START were pressed with the pointer:
   switch (criterion 63).
 - D217: tests of a run with the physics' engine, a box, a block, and a lid
   (`basehalfWorldPull.test.ts`): criteria 65 to 67, and 69; tests of the
-  physics with a carriage, an arm, and a pan and tilt whose actuators have rotors, and a cart taken by a wheel (its
+  physics with a carriage, an arm, and a pan and tilt whose actuators have rotors, a cart taken by a wheel, and two links (its
   `basehalfWorldPull.test.ts`): criterion 70; and a test of
   the world view with a run service of the tests
   (`basehalfWorldViewRun.test.ts`), with the place a pointer pulls to:

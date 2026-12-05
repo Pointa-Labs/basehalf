@@ -142,4 +142,37 @@ suite('BaseHalf worlds: a hand pulls a body on a joint that an actuator drives (
 		assert.ok(Math.max(...held) < 3 && mean < 1.5 && most < BASEHALF_WORLD_HAND_FORCE + 1e-9, JSON.stringify([Math.max(...held), mean, most, Math.max(...apart)]));
 		physics.dispose();
 	});
+
+	test('the hand\'s spring is on what the whole mechanism weighs at the point as it stands: the end of two links, in a line or bent, taken 5 mm aside, gains in a step the speed that a spring of 20 Hz gives it, 79 mm/s, within a tenth', async () => {
+		for (const elbow of [0, 90, 150]) {
+			const reading = readBaseHalfWorld(JSON.stringify({
+				world: 1,
+				parameters: { shoulder: { value: 0, range: [-170, 170], friction: 0 }, elbow: { value: elbow, range: [-170, 170], friction: 0 } },
+				objects: [
+					{ name: 'foot', steps: [{ name: 'plate', do: 'box', from: [-40, -40, -20], to: [-20, -20, -10] }] },
+					{ name: 'upper', density: 1, turn: { around: 'z', at: [0, 0, 0], angle: 'shoulder' }, steps: [{ name: 'bar', do: 'box', from: [0, -5, -2], to: [60, 5, 2] }] },
+					{ name: 'fore', density: 1, turn: [{ around: 'z', at: [60, 0, 0], angle: 'elbow' }, { around: 'z', at: [0, 0, 0], angle: 'shoulder' }], steps: [{ name: 'bar', do: 'box', from: [60, -4, 2], to: [120, 4, 6] }] }
+				]
+			}));
+			assert.deepStrictEqual(reading.errors, undefined);
+			const { meshes } = await buildBaseHalfWorldMeshes(reading.world!, 'pull.world.json', async () => undefined, undefined);
+			const physics = new BaseHalfWorldPhysics({ world: reading.world!, meshes, actuators: [], engine });
+			// The end of the second link as the file has it, and where it stands at the start with its elbow bent: a hand takes a point of the world as it stood at the start.
+			const end: [number, number, number] = [120, 0, 4];
+			const start = physics.pointOf('fore', end);
+			// Aside: across the line from the shoulder to the end, in the plane the links turn in.
+			const reach = Math.hypot(start[0], start[1]);
+			const aside: [number, number, number] = [-start[1] / reach, start[0] / reach, 0];
+			physics.pullObject('fore', start, [start[0] + 5 * aside[0], start[1] + 5 * aside[1], start[2]], BASEHALF_WORLD_HAND_FORCE);
+			physics.step();
+			const first = physics.pointOf('fore', end);
+			physics.step();
+			const second = physics.pointOf('fore', end);
+			const speed = [(second[0] - first[0]) / 0.001, (second[1] - first[1]) / 0.001, (second[2] - first[2]) / 0.001];
+			const along = speed[0] * aside[0] + speed[1] * aside[1], across = speed[1] * aside[0] - speed[0] * aside[1];
+			const wanted = (2 * Math.PI * 20) ** 2 * 5 * 0.001;
+			assert.ok(Math.abs(along - wanted) < 0.1 * wanted && Math.abs(across) < 0.1 * wanted, JSON.stringify([elbow, along, across, wanted]));
+			physics.dispose();
+		}
+	});
 });
