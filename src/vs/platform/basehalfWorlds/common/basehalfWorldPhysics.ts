@@ -255,6 +255,47 @@ function poseOfMatrix(matrix: BaseHalfWorldPhysicsMatrix): { readonly at: BaseHa
 	return { at: [matrix[3] * MM, matrix[7] * MM, matrix[11] * MM], turn: quaternionOfMatrix(matrix) };
 }
 
+/**
+ * The axes of a symmetric matrix of three by three, by rows, and what it
+ * gives along each: its eigenvalues and eigenvectors, by Jacobi's turns, each
+ * of which takes one pair of entries beside the diagonal to nothing.
+ */
+function symmetricAxes(matrix: readonly number[]): { readonly values: [number, number, number]; readonly vectors: [number, number, number][] } {
+	const a = [...matrix];
+	const v = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+	for (let sweep = 0; sweep < 32; sweep++) {
+		const beside = Math.abs(a[1]) + Math.abs(a[2]) + Math.abs(a[5]);
+		if (!(beside > 1e-300) || beside < 1e-15 * (Math.abs(a[0]) + Math.abs(a[4]) + Math.abs(a[8]))) {
+			break;
+		}
+		for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+			const off = a[p * 3 + q];
+			if (off === 0) {
+				continue;
+			}
+			const theta = (a[q * 3 + q] - a[p * 3 + p]) / (2 * off);
+			const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+			const c = 1 / Math.sqrt(t * t + 1), sine = t * c;
+			for (let k = 0; k < 3; k++) {
+				const kp = a[k * 3 + p], kq = a[k * 3 + q];
+				a[k * 3 + p] = c * kp - sine * kq;
+				a[k * 3 + q] = sine * kp + c * kq;
+			}
+			for (let k = 0; k < 3; k++) {
+				const pk = a[p * 3 + k], qk = a[q * 3 + k];
+				a[p * 3 + k] = c * pk - sine * qk;
+				a[q * 3 + k] = sine * pk + c * qk;
+			}
+			for (let k = 0; k < 3; k++) {
+				const kp = v[k * 3 + p], kq = v[k * 3 + q];
+				v[k * 3 + p] = c * kp - sine * kq;
+				v[k * 3 + q] = sine * kp + c * kq;
+			}
+		}
+	}
+	return { values: [a[0], a[4], a[8]], vectors: [[v[0], v[3], v[6]], [v[1], v[4], v[7]], [v[2], v[5], v[8]]] };
+}
+
 function cross(a: BaseHalfWorldVec3, b: BaseHalfWorldVec3): [number, number, number] {
 	return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
@@ -1896,10 +1937,11 @@ export class BaseHalfWorldPhysics {
 	 * hand holds the point as it holds a joint (D210): by a spring of
 	 * `HAND_HERTZ`, critically damped, on what the body weighs at the point.
 	 * Of a body that lies loose that is its mass, less as a pull there turns
-	 * it about its centre. Of a body that one joint holds to what stands it
-	 * is what the joint moves, its body, what hangs from it, and its
-	 * actuator's rotor, along the one way the joint lets the point go, and
-	 * the hand pulls along that way. A body on a joint of a moving body is
+	 * it about its centre. Of a body that joints hold to what stands it is
+	 * what each joint moves, its body, what hangs from it, and its
+	 * actuator's rotor, along the way that joint lets the point go, and the
+	 * hand pulls along those ways alone; the joints are taken one by one, as
+	 * if none moved what another moves. A body on joints of a loose body is
 	 * taken as loose: its spring is then softer than the hand's and swings.
 	 * The hand gives no more than `most` newtons, and far from the place it
 	 * comes no faster than `most` stops in the way that is left while it
@@ -1918,24 +1960,47 @@ export class BaseHalfWorldPhysics {
 		const left = Math.hypot(...way);
 		const speed = this.solver.velocityAt(body.id, scaled(now, MM));
 		const omega = 2 * Math.PI * HAND_HERTZ;
-		// A body that one joint holds to what stands lets its point go one way only, and along that way the point weighs what the joint
-		// moves: its body, what hangs from it, and its actuator's rotor. The hand's spring is on that, and pulls along that way.
-		const joints = [...this.dofs.values()].filter(dof => dof.body === body.id && dof.kind !== 'rotor');
-		if (joints.length === 1 && joints[0].from === undefined) {
-			const dof = joints[0];
-			// How the point goes for each unit of the joint's coordinate: a metre of a slide, a radian of a hinge.
-			const goes = dof.kind === 'hinge' ? cross(dof.axis, scaled(minus(now, dof.point), MM)) : dof.axis;
-			const reach = Math.hypot(...goes);
-			if (!(reach > 1e-6)) {
-				// Held within a micrometre of its hinge's line: no pull there turns it.
+		// A body that joints hold to what stands lets its point go only as they turn and slide, and at each the point weighs what the
+		// joint moves: its body, what hangs from it, and its actuator's rotor. The hand's spring is on that, and pulls those ways alone.
+		const chain = this.jointsToGround(body.id);
+		if (chain) {
+			// What a force at the point gives the point of speed through each joint, the joints taken one by one: t t^T / J, with t how
+			// the point goes for a unit of the joint's coordinate, a metre of a slide or a radian of a hinge, as its parent stands now.
+			const gives = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+			for (const dof of chain) {
+				const from = dof.from === undefined ? undefined : this.poses.get(dof.from);
+				const parent = from ? matrixOfPose(from.at, from.turn) : undefined;
+				const axis = parent ? turnBy(parent, dof.axis) : dof.axis;
+				const goes = dof.kind === 'hinge' ? cross(axis, scaled(minus(now, parent ? apply(parent, dof.point) : dof.point), MM)) : axis;
+				const moved = this.movedBy(dof);
+				for (let row = 0; row < 3; row++) {
+					for (let column = 0; column < 3; column++) {
+						gives[row * 3 + column] += goes[row] * goes[column] / moved;
+					}
+				}
+			}
+			// The ways the point can go, and what it weighs along each: the axes of that matrix, those along which it gives next to nothing left out.
+			const { values, vectors } = symmetricAxes(gives);
+			const least = Math.max(...values) * 1e-6;
+			const free = [0, 1, 2].filter(index => values[index] > least && values[index] > 0);
+			const within = (vector: BaseHalfWorldVec3, weigh: boolean): [number, number, number] => free.reduce<[number, number, number]>((sum, index) => {
+				const share = dot(vector, vectors[index]) / (weigh ? values[index] : 1);
+				return [sum[0] + share * vectors[index][0], sum[1] + share * vectors[index][1], sum[2] + share * vectors[index][2]];
+			}, [0, 0, 0]);
+			const ahead = within(way, false);
+			const far = Math.hypot(...ahead);
+			if (!(far > 0)) {
+				// Held where no joint lets the point go toward the place, as on a hinge's line: no pull moves it.
 				return [0, 0, 0];
 			}
-			const along = scaled(goes, 1 / reach);
-			const weighs = this.movedBy(dof) / (reach * reach);
-			const ahead = dot(way, along);
-			const fastest = Math.sqrt(2 * most / weighs * Math.abs(ahead));
-			const wanted = Math.max(-fastest, Math.min(fastest, ahead * omega / 2));
-			const pull = scaled(along, Math.max(-most, Math.min(most, weighs * 2 * omega * (wanted - dot(speed, along)))));
+			const along = scaled(ahead, 1 / far);
+			const fastest = Math.sqrt(2 * most / Math.hypot(...within(along, true)) * far);
+			const wanted = scaled(along, Math.min(far * omega / 2, fastest));
+			let pull = within(scaled(minus(wanted, within(speed, false)), 2 * omega), true);
+			const size = Math.hypot(...pull);
+			if (size > most) {
+				pull = scaled(pull, most / size);
+			}
 			this.pushObject(object, now, pull);
 			return pull;
 		}
@@ -1976,6 +2041,20 @@ export class BaseHalfWorldPhysics {
 		}
 		this.pushObject(object, now, force);
 		return force;
+	}
+
+	/** The joints from a body down to what stands, its own first (D217): nothing where a body on the way has no joint or several, as a loose body that carries others. */
+	private jointsToGround(body: number): IDof[] | undefined {
+		const chain: IDof[] = [];
+		for (let at: number | undefined = body; at !== undefined;) {
+			const own = [...this.dofs.values()].filter(dof => dof.body === at && dof.kind !== 'rotor');
+			if (own.length !== 1 || chain.includes(own[0])) {
+				return undefined;
+			}
+			chain.push(own[0]);
+			at = own[0].from;
+		}
+		return chain;
 	}
 
 	/** What a joint moves, as its coordinate has it (D217): its body and every body that hangs from it by joints, and its actuator's rotor; kg along a slide, kg·m^2 about a hinge, as the bodies stood at the start. */

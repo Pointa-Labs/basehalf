@@ -1705,18 +1705,19 @@ What a run in the view is, where the list above leaves it open (decided
     faster than those 40 N stop in the way that is left while they carry a
     loose body's weight.
   - *What a body weighs at the point.* Of a loose body it is its mass, less
-    as a pull at that point turns it about its centre. A body that one
-    joint holds to what stands, a lid, a drawer, a carriage, lets the point
-    go one way only: along its slide, or around its hinge. Along that way
-    the point weighs what the joint moves, its body, the bodies that hang
-    from it by their joints, and its actuator's rotor as the joint sees it,
-    and the hand pulls along that way alone; what of the pull goes across,
-    the joint would take. So a carriage on a geared motor, whose rotor is
-    kilograms at the slide, comes to the hand and stops there, and turns
-    its motor as it goes. A body on a joint of a body that moves itself,
-    the second link of an arm, is taken as a loose body: the hand's spring
-    is softer on it than 20 Hz, and it swings about the place before it
-    rests. What follows is the physics': a light body comes
+    as a pull at that point turns it about its centre. A body that joints
+    hold to what stands, a lid, a drawer, a carriage, the arm of a pan and
+    tilt, lets the point go only as its joints slide and turn. Through each
+    joint the point weighs what that joint moves, its body, the bodies that
+    hang from it by their joints, and its actuator's rotor as the joint
+    sees it, and the hand pulls along the ways the joints let the point go
+    and no other; what of the pull goes across them, the joints would take.
+    The joints are taken one by one, as if none moved what another moves.
+    So a carriage on a geared motor, whose rotor is kilograms at the slide,
+    comes to the hand and stops there, and turns its motor as it goes. A
+    body on joints of a loose body, a wheel of a cart, is taken as a loose
+    body: the hand's spring is softer on it than 20 Hz, and it swings about
+    the place before it rests. What follows is the physics': a light body comes
     to the pointer in some hundredths of a second and stays there 0.6 mm
     low, the give of that spring under its weight; one of some kilograms
     follows slowly; one that weighs more than 40 N is not lifted, and is
@@ -3041,7 +3042,10 @@ after its key and START were pressed with the pointer:
     it, is there within 1 mm after half a second, passes it by less than
     1 mm, and stays, the hand's force along the slide alone and 40 N at its
     most; an arm on a hinge with the same rotor, pulled by its end to 45
-    degrees, comes within half a degree and passes it by less than one.
+    degrees, comes within half a degree and passes it by less than one;
+    and the arm of a pan and tilt, each joint with that rotor, pulled by
+    its end to a place that both joints turn for, is within 1 mm of it
+    inside a second and a half and never 2 mm from it afterwards.
 
 ## Verification
 
@@ -3177,7 +3181,7 @@ after its key and START were pressed with the pointer:
   switch (criterion 63).
 - D217: tests of a run with the physics' engine, a box, a block, and a lid
   (`basehalfWorldPull.test.ts`): criteria 65 to 67, and 69; tests of the
-  physics with a carriage and an arm whose actuators have rotors (its
+  physics with a carriage, an arm, and a pan and tilt whose actuators have rotors (its
   `basehalfWorldPull.test.ts`): criterion 70; and a test of
   the world view with a run service of the tests
   (`basehalfWorldViewRun.test.ts`), with the place a pointer pulls to:

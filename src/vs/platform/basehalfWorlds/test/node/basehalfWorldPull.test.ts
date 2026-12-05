@@ -83,4 +83,33 @@ suite('BaseHalf worlds: a hand pulls a body on a joint that an actuator drives (
 		assert.ok(furthest < 46 && Math.abs(Math.abs(swing[2999]) - 45) < 0.5, JSON.stringify([furthest, swing[999], swing[2999]]));
 		physics.dispose();
 	});
+
+	test('the arm of a pan and tilt, each joint with that rotor, pulled by its end to a place that both must turn for, comes within a millimetre in a second and a half and does not swing about it', async () => {
+		const reading = readBaseHalfWorld(JSON.stringify({
+			world: 1,
+			parameters: { pan: { value: 0, range: [-170, 170] }, tilt: { value: 0, range: [-80, 80] } },
+			objects: [
+				{ name: 'foot', steps: [{ name: 'plate', do: 'box', from: [-30, -30, -10], to: [30, 30, -2] }] },
+				{ name: 'head', density: 1, turn: { around: 'z', at: [0, 0, 0], angle: 'pan' }, steps: [{ name: 'post', do: 'box', from: [-8, -8, 0], to: [8, 8, 36] }] },
+				{ name: 'arm', density: 1, turn: [{ around: 'y', at: [0, 0, 40], angle: 'tilt' }, { around: 'z', at: [0, 0, 0], angle: 'pan' }], steps: [{ name: 'bar', do: 'box', from: [0, -5, 38], to: [60, 5, 42] }] }
+			]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		const { meshes } = await buildBaseHalfWorldMeshes(reading.world!, 'pull.world.json', async () => undefined, undefined);
+		const physics = new BaseHalfWorldPhysics({ world: reading.world!, meshes, actuators: [{ name: 'M1', drives: [{ joint: 'pan', per: 360 }], rotor: 5.5e-4 }, { name: 'M2', drives: [{ joint: 'tilt', per: 360 }], rotor: 5.5e-4 }], engine });
+		// The end of the arm with the tilt 30 degrees up and the pan 40 degrees round.
+		const end: [number, number, number] = [60, 0, 40];
+		const reach = 60 * Math.cos(Math.PI / 6);
+		const place: [number, number, number] = [reach * Math.cos(40 * Math.PI / 180), reach * Math.sin(40 * Math.PI / 180), 70];
+		const apart: number[] = [];
+		for (let step = 0; step < 3000; step++) {
+			physics.pullObject('arm', end, place, BASEHALF_WORLD_HAND_FORCE);
+			physics.step();
+			const at = physics.pointOf('arm', end);
+			apart.push(Math.hypot(at[0] - place[0], at[1] - place[1], at[2] - place[2]));
+		}
+		const there = apart.findIndex(each => each < 1);
+		assert.ok(there >= 0 && there < 1500 && Math.max(...apart.slice(there)) < 2 && apart[2999] < 0.5, JSON.stringify([there, Math.max(...apart.slice(Math.max(there, 0))), apart[2999], Math.abs(physics.value('pan')), Math.abs(physics.value('tilt'))]));
+		physics.dispose();
+	});
 });
