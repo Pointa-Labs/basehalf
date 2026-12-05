@@ -1720,9 +1720,9 @@ What a run in the view is, where the list above leaves it open (decided
   - *Letting go.* The button let go, Stop, Arrange, and a new start of the
     run each let go: from the next step on the body is the physics' alone,
     and falls, hangs, or lies.
-  - *What shows it.* A line from the point the hand took to the pointer's
-    place, for as long as it pulls: its length is how far the hand is ahead
-    of what it pulls. The pointer is an open hand over what can be taken
+  - *What shows it.* A dot at the point the hand took, and a line from it to
+    the pointer's place, for as long as it pulls: the line's length is how
+    far the hand is ahead of what it pulls. The pointer is an open hand over what can be taken
     and a closed one while it pulls.
   - *What it is not.* The pull is told to the run as it happens and is in
     no file and no report: the command's hand is `hand` of its request

@@ -30,17 +30,19 @@ interface IHeld {
  * A person's hand in a world that runs (docs/specs/world-running.md, "A run
  * in the world view", D217): the pointer takes a body that the run moves at
  * the point under it and pulls that point after it, with a person's force,
- * and a line from the point to the pointer shows how far the hand is ahead of
- * what it pulls.
+ * a dot marks the point it has, and a line from the dot to the pointer shows
+ * how far the hand is ahead of what it pulls.
  */
 export class BaseHalfWorldViewPull {
 	private readonly drawing: SVGSVGElement;
 	private readonly line: SVGLineElement;
+	private readonly point: SVGCircleElement;
 	private held: IHeld | undefined;
 
 	constructor(private readonly view: BaseHalfWorldView) {
 		this.drawing = view.stageElement.appendChild($.SVG<SVGSVGElement>('svg', { class: 'basehalf-world-view-pull hidden', 'aria-hidden': 'true' }));
 		this.line = this.drawing.appendChild($.SVG<SVGLineElement>('line'));
+		this.point = this.drawing.appendChild($.SVG<SVGCircleElement>('circle', { r: '3.5' }));
 	}
 
 	/** The object the hand has, once it pulls. */
@@ -102,7 +104,7 @@ export class BaseHalfWorldViewPull {
 		return move ? applyBaseHalfWorldMatrix(move, held.built) : held.built;
 	}
 
-	/** Draws the line from the point the hand took to where it pulls it: after a frame of the run, and after the pointer moved. */
+	/** Draws the dot at the point the hand took and the line from it to where the hand pulls it: after a frame of the run, and after the pointer moved. */
 	show(): void {
 		const held = this.held;
 		const look = this.view.look;
@@ -114,6 +116,8 @@ export class BaseHalfWorldViewPull {
 			this.line.setAttribute('y1', from.y.toFixed(1));
 			this.line.setAttribute('x2', to.x.toFixed(1));
 			this.line.setAttribute('y2', to.y.toFixed(1));
+			this.point.setAttribute('cx', from.x.toFixed(1));
+			this.point.setAttribute('cy', from.y.toFixed(1));
 		}
 	}
 }

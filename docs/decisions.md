@@ -13883,8 +13883,8 @@ more than that.
   as on a thread.
 - **One hand.** Taking a body lets go of a slider's hold on its joint. Letting go of the button, Stop, Arrange, and a new
   start let go of the body.
-- **What shows it.** A line from the point to the pointer's place, an open hand over what can be taken, a closed one while
-  it pulls.
+- **What shows it.** A dot at the point, a line from it to the pointer's place, an open hand over what can be taken, a
+  closed one while it pulls.
 - **Not in the file, not in a report.** The pull is told to the run as it happens. The command's hand stays `hand` of its
   request (D210).
 
