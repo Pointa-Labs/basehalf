@@ -1715,9 +1715,12 @@ What a run in the view is, where the list above leaves it open (decided
     The joints are taken one by one, as if none moved what another moves.
     So a carriage on a geared motor, whose rotor is kilograms at the slide,
     comes to the hand and stops there, and turns its motor as it goes. A
-    body on joints of a loose body, a wheel of a cart, is taken as a loose
-    body: the hand's spring is softer on it than 20 Hz, and it swings about
-    the place before it rests. What follows is the physics': a light body comes
+    loose body with the bodies on its joints, a cart with its wheels, is in
+    the hand as one piece, whichever of them the hand took: the point weighs
+    what the whole of them weighs there, as they stand now, and through
+    each joint between the point and the loose body it goes besides, by
+    what that joint moves. So a cart lifted by a wheel hangs from the hand
+    as it would by its body, and the wheel still turns in the hand. What follows is the physics': a light body comes
     to the pointer in some hundredths of a second and stays there 0.6 mm
     low, the give of that spring under its weight; one of some kilograms
     follows slowly; one that weighs more than 40 N is not lifted, and is
@@ -3045,7 +3048,10 @@ after its key and START were pressed with the pointer:
     degrees, comes within half a degree and passes it by less than one;
     and the arm of a pan and tilt, each joint with that rotor, pulled by
     its end to a place that both joints turn for, is within 1 mm of it
-    inside a second and a half and never 2 mm from it afterwards.
+    inside a second and a half and never 2 mm from it afterwards; and a
+    cart of 500 g with two wheels of 10 g, taken by the middle of a wheel
+    and lifted 20 mm, hangs from the second second on within 1.5 mm of
+    the place on the mean and never 3 mm from it.
 
 ## Verification
 
@@ -3181,7 +3187,7 @@ after its key and START were pressed with the pointer:
   switch (criterion 63).
 - D217: tests of a run with the physics' engine, a box, a block, and a lid
   (`basehalfWorldPull.test.ts`): criteria 65 to 67, and 69; tests of the
-  physics with a carriage, an arm, and a pan and tilt whose actuators have rotors (its
+  physics with a carriage, an arm, and a pan and tilt whose actuators have rotors, and a cart taken by a wheel (its
   `basehalfWorldPull.test.ts`): criterion 70; and a test of
   the world view with a run service of the tests
   (`basehalfWorldViewRun.test.ts`), with the place a pointer pulls to:

@@ -112,4 +112,34 @@ suite('BaseHalf worlds: a hand pulls a body on a joint that an actuator drives (
 		assert.ok(there >= 0 && there < 1500 && Math.max(...apart.slice(there)) < 2 && apart[2999] < 0.5, JSON.stringify([there, Math.max(...apart.slice(Math.max(there, 0))), apart[2999], Math.abs(physics.value('pan')), Math.abs(physics.value('tilt'))]));
 		physics.dispose();
 	});
+
+	test('a cart of half a kilogram taken by a wheel of 10 g and lifted hangs from the hand within a millimetre and a half of its place: the hand has the whole cart, not the wheel alone', async () => {
+		const reading = readBaseHalfWorld(JSON.stringify({
+			world: 1,
+			parameters: { left: { value: 0, friction: 0.001 }, right: { value: 0, friction: 0.001 } },
+			objects: [
+				{ name: 'chassis', moves: 'free', mass: 500, steps: [{ name: 'body', do: 'box', from: [-40, -25, 0], to: [40, 25, 16] }] },
+				{ name: 'wheelL', on: 'chassis', mass: 10, turn: { around: 'y', at: [0, 0, 8], angle: 'left' }, steps: [{ name: 'tyre', do: 'cylinder', from: [0, 26, 8], to: [0, 34, 8], radius: 12 }] },
+				{ name: 'wheelR', on: 'chassis', mass: 10, turn: { around: 'y', at: [0, 0, 8], angle: 'right' }, steps: [{ name: 'tyre', do: 'cylinder', from: [0, -34, 8], to: [0, -26, 8], radius: 12 }] }
+			]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		const { meshes } = await buildBaseHalfWorldMeshes(reading.world!, 'pull.world.json', async () => undefined, undefined);
+		const physics = new BaseHalfWorldPhysics({ world: reading.world!, meshes, actuators: [], engine });
+		// The middle of the left wheel's outer face, and a place 20 mm above it.
+		const hub: [number, number, number] = [0, 34, 8], place: [number, number, number] = [0, 34, 28];
+		const apart: number[] = [];
+		let most = 0;
+		for (let step = 0; step < 3000; step++) {
+			const force = physics.pullObject('wheelL', hub, place, BASEHALF_WORLD_HAND_FORCE)!;
+			most = Math.max(most, Math.hypot(...force));
+			physics.step();
+			const at = physics.pointOf('wheelL', hub);
+			apart.push(Math.hypot(at[0] - place[0], at[1] - place[1], at[2] - place[2]));
+		}
+		const held = apart.slice(1000);
+		const mean = held.reduce((sum, each) => sum + each, 0) / held.length;
+		assert.ok(Math.max(...held) < 3 && mean < 1.5 && most < BASEHALF_WORLD_HAND_FORCE + 1e-9, JSON.stringify([Math.max(...held), mean, most, Math.max(...apart)]));
+		physics.dispose();
+	});
 });

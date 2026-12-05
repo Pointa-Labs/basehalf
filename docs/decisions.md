@@ -13878,7 +13878,8 @@ more than that.
 - **Pulling.** The hand pulls the point toward where the pointer is, in the plane through the point that faces the eye. It
   holds the point as the hand of D210 holds a joint: by a spring of 20 Hz, critically damped, on what the body weighs at
   the point, with no more than 40 N. A body that joints hold to what stands weighs there, through each joint, what that
-  joint moves, its actuator's rotor with it, and is pulled along the ways its joints let it go and no other. Far from the place it comes no faster than 40 N stop in the way left while they carry
+  joint moves, its actuator's rotor with it, and is pulled along the ways its joints let it go and no other. A loose body with the bodies on its joints is in the hand as one piece, whichever of them it
+  took, and each joint between the point and the loose body lets the point go besides. Far from the place it comes no faster than 40 N stop in the way left while they carry
   a loose body's weight.
 - **One point, no turning.** The hand holds a point and not how the body is turned. A body hangs from the point and swings
   as on a thread.
@@ -13917,20 +13918,24 @@ them. That this one came next, and the rest of this decision and its reasons, ar
   was on the parcel's 25 g, and the rotor of its motor is 13.6 kg at the belt. On what the joint moves it comes in a third
   of a second and stays. Without the change the tests of criterion 70 fail: the arm of a pan and tilt taken as a loose
   body swung 49 mm about the place and was not within a millimetre of it after three seconds.
+- In a window, a cart of 182 g lifted by a wheel of 8 g came slowly and hung low: the spring was on the wheel alone. In
+  the test a cart of 520 g taken by a wheel of 10 g hung 32 mm below the hand's place on the mean, 36 mm at most; with the
+  whole cart in the hand it hangs 0.85 mm from it on the mean and 1.2 mm at most.
 - A box of 3.9 kg, 38 N of the hand's 40, rises at about a centimetre a second: the hand has 2 N left to move it with.
 - The slider's hold of a lid level against its weight gives 0.9 degrees, the give of D210's spring.
 
 **Tests.** New: `basehalfWorldPull.test.ts` of the boards' platform code (a run with the physics' engine: the box, the
 block, the lid; criteria 65 to 67 of running a world), `basehalfWorldPull.test.ts` of the worlds' platform code (the physics alone: a carriage, an arm, and a pan and tilt whose actuators
-have rotors; criterion 70), and a test in `basehalfWorldViewRun.test.ts` (the view's hand and
+have rotors, and a cart taken by a wheel; criterion 70), and a test in `basehalfWorldViewRun.test.ts` (the view's hand and
 the place a pointer pulls to, and the force shown; criteria 68 and 69). In the smoke's suite `worlds`, the step `world-hand-pulls-a-loose-body`.
 
 **Measured**, on 2026-12-06 on one machine, in a window of the development build: a crate of 100 g pulled up by 90 pixels
 hung with its point 1.3 pixels from the pointer 0.7 s later, and fell back when let go.
 
 **Not done here:**
-- the hand's spring on a body whose joints hang from a loose body, as a wheel of a cart: it is taken as loose, and swings;
-- the joints of a chain taken together: each is taken as if it moved nothing that another moves;
+- the joints of a chain taken together: each is taken as if it moved nothing that another moves, and a loose body with what
+  it carries as if no joint of it moved;
+- a loop of links that a pin closes: the pin is left out of what the point weighs;
 - a hand that holds a body's turning, or that turns it;
 - a pull toward or away from the eye without a change of the look;
 - the pull in a report, or a recorded run that plays it again.

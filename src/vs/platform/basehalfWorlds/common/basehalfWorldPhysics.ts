@@ -1941,8 +1941,10 @@ export class BaseHalfWorldPhysics {
 	 * what each joint moves, its body, what hangs from it, and its
 	 * actuator's rotor, along the way that joint lets the point go, and the
 	 * hand pulls along those ways alone; the joints are taken one by one, as
-	 * if none moved what another moves. A body on joints of a loose body is
-	 * taken as loose: its spring is then softer than the hand's and swings.
+	 * if none moved what another moves. A loose body with the bodies on its
+	 * joints is in the hand as one piece, whichever of them it took, and
+	 * through each joint between the point and the loose body the point goes
+	 * besides, by what that joint moves.
 	 * The hand gives no more than `most` newtons, and far from the place it
 	 * comes no faster than `most` stops in the way that is left while it
 	 * carries the weight of a free body. Answers the force the hand gives,
@@ -2004,15 +2006,33 @@ export class BaseHalfWorldPhysics {
 			this.pushObject(object, now, pull);
 			return pull;
 		}
+		// A loose body with the bodies on its joints is in the hand as one piece, and each joint between the point and the loose body
+		// lets the point go besides, by what it moves.
+		const whole = this.looseWhole(body.id);
+		const through = (whole?.chain ?? []).map(dof => {
+			const from = this.poses.get(dof.from!)!;
+			const parent = matrixOfPose(from.at, from.turn);
+			const axis = turnBy(parent, dof.axis);
+			return { goes: dof.kind === 'hinge' ? cross(axis, scaled(minus(now, apply(parent, dof.point)), MM)) : axis, moved: this.movedBy(dof) };
+		});
+		const loose = whole ? whole.root : body;
+		const mass = whole ? whole.mass : body.mass;
 		// What a force at the point gives the point of speed, for each newton second: f / m + (I^-1 (r x f)) x r, the moments in their own axes.
-		const arm = scaled(minus(now, apply(move, body.centre)), MM);
+		const arm = scaled(minus(now, whole ? whole.centre : apply(move, body.centre)), MM);
 		const toOwn = inverse(matrixOfPose([0, 0, 0], body.axes)), toBody = inverse(move);
 		const fromOwn = matrixOfPose([0, 0, 0], body.axes);
 		const gives = (force: BaseHalfWorldVec3): [number, number, number] => {
 			const own = turnBy(toOwn, turnBy(toBody, cross(arm, force)));
-			const turns = turnBy(move, turnBy(fromOwn, [0, 1, 2].map(axis => body.moments[axis] > 0 ? own[axis] / body.moments[axis] : 0) as [number, number, number]));
+			const turns = whole ? whole.turns(cross(arm, force)) : turnBy(move, turnBy(fromOwn, [0, 1, 2].map(axis => body.moments[axis] > 0 ? own[axis] / body.moments[axis] : 0) as [number, number, number]));
 			const turned = cross(turns, arm);
-			return [force[0] / body.mass + turned[0], force[1] / body.mass + turned[1], force[2] / body.mass + turned[2]];
+			const given: [number, number, number] = [force[0] / mass + turned[0], force[1] / mass + turned[1], force[2] / mass + turned[2]];
+			for (const { goes, moved } of through) {
+				const share = dot(goes, force) / moved;
+				given[0] += share * goes[0];
+				given[1] += share * goes[1];
+				given[2] += share * goes[2];
+			}
+			return given;
 		};
 		const columns = [gives([1, 0, 0]), gives([0, 1, 0]), gives([0, 0, 1])];
 		// The force that gives the point a change of speed in a second: the inverse of those three, by their cross products.
@@ -2025,7 +2045,7 @@ export class BaseHalfWorldPhysics {
 		if (left > 0) {
 			const along = scaled(way, 1 / left);
 			// The most it slows the point along the way while it carries the body: |K^-1 (d along - g)| = most, solved for d. A body on a joint, or one heavier than the hand carries, has its weight on something else.
-			const slowing = forceFor(along), carrying = body.role === 'free' ? forceFor(scaled(this.gravity, -MM * body.gravity)) : [0, 0, 0] as const;
+			const slowing = forceFor(along), carrying = loose.role === 'free' ? forceFor(scaled(this.gravity, -MM * loose.gravity)) : [0, 0, 0] as const;
 			const heavy = Math.hypot(...carrying) >= most;
 			const mixed = heavy ? 0 : dot(slowing, carrying), square = dot(slowing, slowing);
 			const stops = (-mixed + Math.sqrt(mixed * mixed - square * ((heavy ? 0 : dot(carrying, carrying)) - most * most))) / square;
@@ -2055,6 +2075,91 @@ export class BaseHalfWorldPhysics {
 			at = own[0].from;
 		}
 		return chain;
+	}
+
+	/**
+	 * A loose body with the bodies that its joints carry, for a hand that has
+	 * one of them (D217): the loose body, the joints from the taken body down
+	 * to it, its own first, and all of them as one piece as they stand now:
+	 * the mass, the centre in millimetres, and the turning that a moment about
+	 * the centre gives. Nothing for a body that carries none and hangs from
+	 * none, for one whose joints lead to what stands, and where a body on the
+	 * way has several joints.
+	 */
+	private looseWhole(body: number): { readonly root: IBody; readonly chain: readonly IDof[]; readonly mass: number; readonly centre: [number, number, number]; readonly turns: (moment: BaseHalfWorldVec3) => [number, number, number] } | undefined {
+		const chain: IDof[] = [];
+		let at = body;
+		for (; ;) {
+			const own = [...this.dofs.values()].filter(dof => dof.body === at && dof.kind !== 'rotor');
+			if (own.length === 0) {
+				break;
+			}
+			if (own.length !== 1 || chain.includes(own[0]) || own[0].from === undefined) {
+				return undefined;
+			}
+			chain.push(own[0]);
+			at = own[0].from;
+		}
+		const root = this.bodies.find(each => each.id === at);
+		if (!root || root.role !== 'free') {
+			return undefined;
+		}
+		const carried = new Set<number>([root.id]);
+		for (let grew = true; grew;) {
+			grew = false;
+			for (const each of this.dofs.values()) {
+				if (each.from !== undefined && carried.has(each.from) && !carried.has(each.body)) {
+					carried.add(each.body);
+					grew = true;
+				}
+			}
+		}
+		if (carried.size === 1) {
+			return undefined;
+		}
+		const parts = this.bodies.filter(each => carried.has(each.id)).map(each => {
+			const pose = this.poses.get(each.id)!;
+			const move = matrixOfPose(pose.at, pose.turn);
+			return { each, move, centre: apply(move, each.centre) };
+		});
+		let mass = 0;
+		const centre: [number, number, number] = [0, 0, 0];
+		for (const part of parts) {
+			mass += part.each.mass;
+			for (let axis = 0; axis < 3; axis++) {
+				centre[axis] += part.each.mass * part.centre[axis];
+			}
+		}
+		for (let axis = 0; axis < 3; axis++) {
+			centre[axis] /= mass;
+		}
+		// The moments of the piece about its centre, kg m^2, by rows: each body's own about its centre, and its mass at its distance.
+		const moments = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+		for (const part of parts) {
+			const fromOwn = matrixOfPose([0, 0, 0], part.each.axes);
+			for (let axis = 0; axis < 3; axis++) {
+				const along = turnBy(part.move, turnBy(fromOwn, [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0]));
+				for (let row = 0; row < 3; row++) {
+					for (let column = 0; column < 3; column++) {
+						moments[row * 3 + column] += part.each.moments[axis] * along[row] * along[column];
+					}
+				}
+			}
+			const off = scaled(minus(part.centre, centre), MM);
+			const square = dot(off, off);
+			for (let row = 0; row < 3; row++) {
+				for (let column = 0; column < 3; column++) {
+					moments[row * 3 + column] += part.each.mass * ((row === column ? square : 0) - off[row] * off[column]);
+				}
+			}
+		}
+		const a: [number, number, number] = [moments[0], moments[3], moments[6]], b: [number, number, number] = [moments[1], moments[4], moments[7]], c: [number, number, number] = [moments[2], moments[5], moments[8]];
+		const volume = dot(a, cross(b, c));
+		if (!(volume > 0)) {
+			return undefined;
+		}
+		const rows = [scaled(cross(b, c), 1 / volume), scaled(cross(c, a), 1 / volume), scaled(cross(a, b), 1 / volume)];
+		return { root, chain, mass, centre, turns: moment => [dot(rows[0], moment), dot(rows[1], moment), dot(rows[2], moment)] };
 	}
 
 	/** What a joint moves, as its coordinate has it (D217): its body and every body that hangs from it by joints, and its actuator's rotor; kg along a slide, kg·m^2 about a hinge, as the bodies stood at the start. */
