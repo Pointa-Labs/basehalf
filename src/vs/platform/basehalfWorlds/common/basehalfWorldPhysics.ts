@@ -1459,8 +1459,13 @@ export class BaseHalfWorldPhysics {
 	 * joints and pins join, where two or more hinges are among them, take as
 	 * many substeps as turn their fastest swing by no more than
 	 * `CHAIN_SWING_A_SUBSTEP`: of each hinge, the swing under gravity of all
-	 * that hangs from it, as a pendulum, √(M g d / I). Only their island takes
-	 * them.
+	 * that hangs from it, as a pendulum, √(M g d / I). A hinge whose line the
+	 * weight is along holds what hangs from it and lets nothing swing, and
+	 * the solver's joint gives under what it holds, by the square of the
+	 * substep: the next hinge's line then leans, and its link turns downhill
+	 * with nothing to turn it (D218). So the swing of a hinge is also how
+	 * fast that weight would tip what hangs from it over, across the hinge,
+	 * if nothing held it. Only their island takes them.
 	 */
 	private chainSubsteps(): void {
 		const moving = new Map(this.bodies.filter(body => body.role === 'jointed' || body.role === 'free').map(body => [body.id, body]));
@@ -1507,11 +1512,24 @@ export class BaseHalfWorldPhysics {
 				return 0;
 			}
 			const centre = scaled(below.reduce<[number, number, number]>((sum, body) => [sum[0] + body.centre[0] * body.mass, sum[1] + body.centre[1] * body.mass, sum[2] + body.centre[2] * body.mass], [0, 0, 0]), 1 / mass);
-			const reach = Math.hypot(...cross(minus(centre, dof.point), dof.axis)) * MM;
+			const from = minus(centre, dof.point);
+			const reach = Math.hypot(...cross(from, dof.axis)) * MM;
 			// What swings about the hinge: what hangs from it, and its armature, its actuator's rotor (D209).
 			const inertia = below.reduce((sum, body) => sum + this.momentAbout(body, dof.point, dof.axis), dof.armature);
 			const across = minus(g, scaled(dof.axis, dot(g, dof.axis)));
-			return inertia > 0 ? Math.sqrt(mass * Math.hypot(...across) * reach / inertia) : 0;
+			const swing = inertia > 0 ? Math.sqrt(mass * Math.hypot(...across) * reach / inertia) : 0;
+			// What the hinge holds, and does not let swing: the weight along its line tips what hangs from it over, about the line
+			// across both through the place of the hinge's line nearest the centre. As fast as it would tip if nothing held it (D218).
+			const along = dot(from, dof.axis);
+			const lever = minus(from, scaled(dof.axis, along));
+			if (!(reach > 0)) {
+				return swing;
+			}
+			const nearest: [number, number, number] = [dof.point[0] + dof.axis[0] * along, dof.point[1] + dof.axis[1] * along, dof.point[2] + dof.axis[2] * along];
+			const over = unit(cross(lever, dof.axis));
+			const tipped = below.reduce((sum, body) => sum + this.momentAbout(body, nearest, over), 0);
+			const tip = tipped > 0 ? Math.sqrt(mass * Math.abs(dot(g, dof.axis)) * reach / tipped) : 0;
+			return Math.max(swing, tip);
 		};
 		const groups = new Map<number, { hinges: number; swing: number }>();
 		for (const dof of this.dofs.values()) {

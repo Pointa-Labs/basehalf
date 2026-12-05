@@ -42,7 +42,8 @@ physics said so and stopped; D210: a person's hand at the machine's
 boundary, a grip of a joint by the solver's motor of the joint up to a
 person's force or torque and a force at a point of an object, with the
 mechanism deciding the motion and a hand that cannot move a jammed joint
-said with the force it pushed with)
+said with the force it pushed with; D218: a hinge that holds weight along
+its line counts in its chain's substeps)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
@@ -54,7 +55,8 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D203](../decisions.md#d203--a-contact-of-two-convex-shapes-that-turn-against-each-other-is-worked-out-again-at-each-substep-as-the-narrow-phase-works-it-out-new-2026-12-01),
 [D205](../decisions.md#d205--a-belts-surface-speed-and-coulombs-two-coefficients-are-solved-inside-rapier-by-a-hook-that-sets-each-contacts-friction-and-surface-speed-new-2026-12-01),
 [D209](../decisions.md#d209--the-physics-stays-physical-with-light-parts-joint-friction-acts-contact-figures-are-true-and-a-run-that-leaves-physics-says-so-new-2026-12-01),
-[D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01)
+[D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01),
+[D218](../decisions.md#d218--a-hinge-that-holds-weight-along-its-line-counts-in-its-chains-substeps-so-links-on-upright-hinges-do-not-turn-by-themselves-new-2026-12-06)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -700,8 +702,20 @@ gimbal, a loop of links.
   a pendulum, √(M g d / I), with M its mass, d the reach of its centre from
   the hinge's line, and I its moment about it. A double pendulum of rods of
   200 mm and 100 g swings at 8.6 radians a second about its lower hinge and
-  takes 29 substeps; a hinge whose line is upright has no swing under
-  gravity.
+  takes 29 substeps.
+- **And the substeps of what it holds** (D218). A hinge whose line the
+  weight is along lets nothing swing, and holds what hangs from it. The
+  solver's joint gives under what it holds, by the square of the substep;
+  the next hinge's line then leans, and its link turns downhill with
+  nothing to turn it. So the swing of a hinge is the faster of two: the
+  pendulum's, and how fast the weight along its line would tip what hangs
+  from it over, across the hinge, if nothing held it: √(M g∥ d / I), with
+  g∥ gravity along the hinge's line, d the reach of the centre from the
+  line, and I the moment about the line across both through the place of
+  the hinge's line nearest the centre. Two links of 60 mm on upright
+  hinges, bent 90 degrees, would tip at 15.7 radians a second and take 53
+  substeps. A hinge alone, with nothing but its own body, keeps the
+  world's four: its body leans by the give and nothing turns.
 - **Only its island takes them.** Rapier runs the island of a body that asks
   for more solver iterations (the bodies a joint joins or that touch it) as
   that many substeps; the rest of the world steps at four. What a contact's
@@ -1947,6 +1961,10 @@ mechanism ([unresolved](#unresolved)).
     the sweep of a fast body skips the bodies its joints keep it from
     touching; and the balancing robot of the trials, off the end of its floor,
     falls for its 10 s and does not leave physics.
+57. (D218) Two links of 60 mm on upright hinges, bent 90 degrees, with no
+    motor and no friction, take 53 substeps; after 2 s the end has sunk
+    less than 0.002 mm and gone less than 0.1 mm, and the shoulder has
+    turned less than 0.1 degrees.
 
 ## Verification
 
@@ -1994,6 +2012,8 @@ mechanism ([unresolved](#unresolved)).
   byte, and by `basehalfWorldSorterRunning.test.ts` and the tests of the
   same report twice; criterion 41 by the round's script, before and after
   in turn.
+- Links on upright hinges (D218): criterion 57 in
+  `basehalfWorldChainHolds.test.ts`.
 - A person's hand (D210): criterion 42 in `basehalfWorldHand.test.ts`, each
   scene a world run through the physics of a run, its figures worked by
   hand in the test; criterion 43 in `basehalfWorldHandRunning.test.ts`,

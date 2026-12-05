@@ -13941,3 +13941,37 @@ hung with its point 1.3 pixels from the pointer 0.7 s later, and fell back when 
 - a hand that holds a body's turning, or that turns it;
 - a pull toward or away from the eye without a change of the look;
 - the pull in a report, or a recorded run that plays it again.
+
+## D218 — A hinge that holds weight along its line counts in its chain's substeps, so links on upright hinges do not turn by themselves (NEW, 2026-12-06)
+
+**Decision.** The swing of a hinge, by which its chain takes its substeps (D197), is the faster of two: how fast what
+hangs from it swings about its line under gravity, as before, and how fast the weight along its line would tip what
+hangs from it over, across the hinge, if nothing held it: √(M g∥ d / I), with M the mass of what hangs, g∥ gravity along
+the hinge's line, d the reach of its centre from the line, and I its moment about the line across both, through the
+place of the hinge's line nearest the centre. The figure of D197 stays: no more than 0.0003 radians of it in a substep,
+from the world's four to 64
+([world physics, "Chains"](specs/world-physics.md#chains)).
+
+**Why.** The owner, on 2026-12-06: "继续迭代3D". This was found while the hand of D217 was tried on an arm.
+- The solver holds a hinge by pushing its two bodies back together in each substep, and gives under what it holds, by
+  the square of the substep. Two links of 60 mm on upright hinges, bent 90 degrees, with no motor and no friction: the
+  end sank 0.094 mm at the world's four substeps, 0.0059 mm at 16, and 0.0004 mm at 64.
+- The give leans the next hinge's line, and its link turns downhill. After 2 s the end had gone 8.5 mm and the shoulder
+  8.1 degrees, with nothing to turn them; at 16 substeps 0.55 mm, at 64 0.0001 mm. In a line the links sank 0.009 mm
+  and stayed.
+- D197 took an upright hinge to have no swing, so such a chain kept four substeps. What a hinge holds loads the solver's
+  joint as what it lets swing does, and D197's figure serves for both: these links would tip at 15.7 radians a second,
+  and take 53 substeps.
+- The reach is from the hinge's line, and the moment about a line through the place of it nearest the centre, not
+  through the place the file gives: a hinge's line has no place along itself, and a wheel whose hinge is written at the
+  middle of its axle is not a weight held aside.
+
+**Measured**, on 2026-12-06: with the rule those links take 53 substeps; the end sinks 0.0005 mm, and after 2 s it has
+gone 0.025 mm and the shoulder 0.024 degrees. Bent 150 degrees: 0.0001 mm and 0.052 mm.
+
+**Tests.** New: `basehalfWorldChainHolds.test.ts` (criterion 57 of world physics).
+
+**Not done here:**
+- the give itself, which is the solver's: it is less by the square of the substeps, and not nothing;
+- a hinge alone that holds weight aside: its body leans by the give, nothing turns, and it keeps the world's substeps;
+- a slide that holds weight aside of its line: not measured.
