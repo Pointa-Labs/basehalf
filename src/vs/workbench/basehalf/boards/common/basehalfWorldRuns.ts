@@ -233,7 +233,7 @@ export class BaseHalfWorldRuns {
 				boards.push(run.board);
 			}
 			// The bodies are the view's, where it had them when Run was pressed (D193).
-			const meshes = new Map<string, IBaseHalfWorldPhysicsMesh>(request.files.meshes.map(mesh => [mesh.object, { positions: mesh.positions, triangles: mesh.triangles, ...mesh.density !== undefined ? { density: mesh.density } : {} }]));
+			const meshes = new Map<string, IBaseHalfWorldPhysicsMesh>(request.files.meshes.map(mesh => [mesh.object, { positions: mesh.positions, triangles: mesh.triangles, ...mesh.density !== undefined ? { density: mesh.density } : {}, ...mesh.solid ? { solid: mesh.solid } : {} }]));
 			runner = startBaseHalfWorldRun(world, boards, this.makeChip, { engine, meshes }, { serialMost: BASEHALF_BOARD_RUN_SERIAL_MOST });
 		} catch (error) {
 			// A world that cannot be run, and a program larger than its chip's memory, are refused in words.

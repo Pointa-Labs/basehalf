@@ -44,7 +44,13 @@ person's force or torque and a force at a point of an object, with the
 mechanism deciding the motion and a hand that cannot move a jammed joint
 said with the force it pushed with; D218: a hinge that holds weight along
 its line counts in its chain's substeps; D219: a ball's centre of mass is its
-middle)
+middle; D220: a body's mass, centre, and inertia are its solid's own, not
+its drawing's; D221: Rapier in double precision, by which a slow body moves
+as its speed says and a body at rest stays, and a chain's substeps by what
+its joints lose alone; D222: the contact of a curved shape worked out as the
+shapes stand, by which a cylinder at rest stays and rolls by its law; D223:
+a body's inertia in the world worked out again at each substep, by which a
+spinning body whose axle is turned keeps its spin)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
@@ -58,7 +64,11 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D209](../decisions.md#d209--the-physics-stays-physical-with-light-parts-joint-friction-acts-contact-figures-are-true-and-a-run-that-leaves-physics-says-so-new-2026-12-01),
 [D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01),
 [D218](../decisions.md#d218--a-hinge-that-holds-weight-along-its-line-counts-in-its-chains-substeps-so-links-on-upright-hinges-do-not-turn-by-themselves-new-2026-12-06),
-[D219](../decisions.md#d219--a-balls-centre-of-mass-is-its-middle-new-2026-12-06)
+[D219](../decisions.md#d219--a-balls-centre-of-mass-is-its-middle-new-2026-12-06),
+[D220](../decisions.md#d220--a-body-weighs-by-its-solid-not-by-its-drawing-new-2026-12-07),
+[D221](../decisions.md#d221--the-solver-computes-in-double-precision-and-a-chain-takes-the-substeps-its-joints-loss-needs-new-2026-12-07),
+[D222](../decisions.md#d222--a-curved-shapes-contact-is-worked-out-as-the-shapes-stand-so-a-cylinder-at-rest-stays-and-rolls-by-its-law-new-2026-12-07),
+[D223](../decisions.md#d223--a-bodys-inertia-in-the-world-follows-its-turn-through-a-steps-substeps-new-2026-12-07)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -165,12 +175,27 @@ Never meant:
   holds tolerances of a fixed size in its own unit: with lengths in metres
   it found convex pieces of a few millimetres where they were not, and in
   millimetres it finds them where they are ([limits](#limits)).
+- **Rapier computes in double precision** (D221), as JavaScript does: a
+  number the run gives it reaches the solver as it is. In single precision
+  a place is known to one part in 17 million, and what a body moves in a
+  substep is added to its place: a body 300 mm from the world's origin
+  could be nowhere nearer than 0.00003 mm to where it was, so at 0.03 mm/s
+  it stood still, at 0.1 mm/s it went 22% too far, and with the 64 substeps
+  of a chain it stood still at 0.3 mm/s; a body turned by a radian did not
+  turn at 0.0001 rad/s; and the rounding of a contact's depth left a body
+  at rest a speed of some 0.0004 mm/s. In double precision the same bodies
+  move and turn by their speeds to four digits, and a body at rest stays
+  ([Rapier, built from its source](#rapier-built-from-its-source)).
 - **The step** is the run's millisecond (world-running.md, "The run"): the
   physics is stepped once at the end of each step of a millisecond, after
   every board ran to it, with fixed steps only. Rapier's solver takes four
   substeps of it, the island of a chain of hinges as many more as its swing
   needs ([chains](#chains), D197), and an island in which teeth meet as many
-  as its teeth's passing needs ([gears](#gears), D198).
+  as its teeth's passing needs ([gears](#gears), D198). At each substep a
+  body's inertia in the world is the body's own as it stands then (D223):
+  its joints, its contacts, and the torque it is given act through it, and
+  Rapier as published worked it out once, where the body stood as the step
+  started.
 - **Gravity** is the world's `gravity`, in millimetres per second squared,
   `[0, 0, -9810]` unless given: `z` is up (worlds.md, "Terms").
   `"gravity": [0, 0, 0]` runs a world without it.
@@ -267,11 +292,27 @@ millimetres taken to metres:
   drive's part is: a board that is none of the world's is an error of the
   file at the object's `part`, and a part that is no motor, stepper, or
   servo is refused when the world runs.
-- Its centre and its inertia are its solid's, worked out from its triangles
-  as for a body of one density, scaled to its mass. An object that is one
-  ball has its centre at the ball's middle (D219): its triangles put it
-  some ten-thousandth of the radius aside, and a ball that touches as a
-  true ball then rolls its heavy side down.
+- **Its volume, its centre, and its inertia are its solid's own, not its
+  drawing's** (D220), as for a body of one density, scaled to its mass. The
+  triangles a solid is drawn by are flats inside its curves: they hold less
+  than the solid (a ball of 10 mm radius 0.47% less, one of 3 mm 1.6%, a
+  cylinder of 12 mm radius 0.16%), and put a ball's centre some
+  ten-thousandth of its radius aside, so that a ball that touches as a true
+  ball rolled its heavy side down (D219).
+  - An object that touches as a ball, a box, or a cylinder itself ([the
+    shape that touches](#the-shape-that-touches)) has that shape's volume,
+    centre, and inertia by their formulas: a ball's 4/3 π r³ and 2/5 m r²,
+    a box's m (b² + c²) / 12, a cylinder's m r² / 2 about its axis and
+    m (3 r² + h²) / 12 across it.
+  - Any other closed solid has the volume and the centre the kernel
+    measures of the solid itself (worlds.md, "Building": true to a
+    millionth of itself, or a hundred-thousandth with a fitted face), which
+    the build gives beside its triangles, to the command and to the window
+    alike, so that a run weighs a body as a check does. Its
+    inertia is its triangles' about their own centre, in proportion to its
+    mass ([limits](#limits)).
+  - A solid that is not closed, or a build that gives no measure, weighs by
+    its triangles, as before.
 - A fixed body has no mass: nothing moves it.
 
 ### Materials
@@ -696,18 +737,24 @@ gimbal, a loop of links.
   keeps it less well at the same substeps.
 - **It takes the substeps its swing needs.** A body that swings moves along
   the line of its speed in a substep, off its circle, and the solver's push
-  back onto it takes energy, in proportion to the square of how far the body
-  turned in the substep; the solver's single precision gives a turning body
-  some 1e-7 of its speed in each substep ([limits](#limits)), more the more
-  substeps there are. Measured on double pendulums of rods of 100, 200, and
-  500 mm, the two balance where a substep turns the swing by some 0.0003 of
-  a radian. So a chain takes as many substeps as turn its fastest swing by
-  no more than 0.0003 radians in one, from the world's four to 64: the
-  swing of each of its hinges under gravity with all that hangs from it, as
-  a pendulum, √(M g d / I), with M its mass, d the reach of its centre from
-  the hinge's line, and I its moment about it. A double pendulum of rods of
-  200 mm and 100 g swings at 8.6 radians a second about its lower hinge and
-  takes 29 substeps.
+  back onto it takes energy, the less the more substeps there are. Measured
+  in double precision (D221) on a double pendulum of rods of 200 mm, of
+  2 m g L in 10 s: 6.7% at the world's four substeps, 5.2% at 8, 1.9% at
+  29, 1.0% at 58, 0.29% at 116, and 0.23% at 232. So a chain takes as many
+  substeps as turn its fastest swing by no more than 0.00008 radians in
+  one, from the world's four to 128: the swing of each of its hinges under
+  gravity with all that hangs from it, as a pendulum, √(M g d / I), with M
+  its mass, d the reach of its centre from the hinge's line, and I its
+  moment about it. A double pendulum of rods of 200 mm and 100 g swings at
+  8.6 radians a second about its lower hinge, takes 108 substeps, and keeps
+  its energy within 0.35%.
+  Until D221 the figure was 0.0003 radians and the most 64, measured in
+  single precision, where rounding gave a turning body some 1e-7 of its
+  speed in each substep, more the more substeps there were, and the two
+  balanced there: the pendulum kept its energy within 0.2% at 29 substeps
+  by one error making up for the other. At 108 substeps in single
+  precision it gained 7.9%. The figures of a multibody and of impulse
+  joints above were measured then, in single precision.
 - **And the substeps of what it holds** (D218). A hinge whose line the
   weight is along lets nothing swing, and holds what hangs from it. The
   solver's joint gives under what it holds, by the square of the substep;
@@ -718,8 +765,8 @@ gimbal, a loop of links.
   g∥ gravity along the hinge's line, d the reach of the centre from the
   line, and I the moment about the line across both through the place of
   the hinge's line nearest the centre. Two links of 60 mm on upright
-  hinges, bent 90 degrees, would tip at 15.7 radians a second and take 53
-  substeps. A hinge alone, with nothing but its own body, keeps the
+  hinges, bent 90 degrees, would tip at 15.7 radians a second, which asks
+  197 substeps, and take the most, 128. A hinge alone, with nothing but its own body, keeps the
   world's four: its body leans by the give and nothing turns.
 - **Only its island takes them.** Rapier runs the island of a body that asks
   for more solver iterations (the bodies a joint joins or that touch it) as
@@ -1191,9 +1238,7 @@ beside what it had:
 - `notModelled`: "Bodies are rigid, and a contact gives a little: some
   micrometres under a body's weight, more under the push of a stalled
   motor. A body catches where it slides from one fixed object onto another
-  that is not lower. A cylinder that rolls on its side rolls by the solver's
-  contact of a cylinder, which turns it on a little, most on a gentle slope.
-  A body turns no faster than 7,500 rpm. A coupling of two joints is felt at
+  that is not lower. A body turns no faster than 7,500 rpm. A coupling of two joints is felt at
   its actuator by inertia and weight, and not by what touches its second
   joint. The heat of motors and drivers, a stepper's coils, and wires
   between boards are not modelled." (D197: friction is no longer one
@@ -1304,8 +1349,9 @@ from D193 to D199, as its record of provenance on npm names it:
 
 | | |
 | --- | --- |
-| Rapier and its bindings | https://github.com/dimforge/rapier, tag `js-v0.20.0`, commit `3e12c2679cb1940a876bde93af9cec0cf2f57944`: the crate `rapier3d` 0.35.1 (`src/`, `crates/rapier3d/`) and rapier.js 0.20.0, its bindings (`typescript/`) |
-| The crates it builds from | from crates.io, each at the version and checksum of `build/basehalf/rapier/Cargo.lock`, among them parry3d 0.30.2, nalgebra 0.35.0, glam 0.33.3, glamx 0.3.0, simba 0.10.2, libm 0.2.16, and wasm-bindgen 0.2.127 |
+| Rapier and its bindings | https://github.com/dimforge/rapier, tag `js-v0.20.0`, commit `3e12c2679cb1940a876bde93af9cec0cf2f57944`: the crate `rapier3d-f64` 0.35.1 (`src/`, `crates/rapier3d-f64/`), the crate of double precision of the sources that are `rapier3d` 0.35.1 (D221), and rapier.js 0.20.0, its bindings (`typescript/`) |
+| parry, by which Rapier finds contacts | the crate `parry3d-f64` 0.30.2 as crates.io publishes it, by the checksum of crates.io's index, which `build.sh` names: the crate of double precision of the sources that are `parry3d` 0.30.2. It is unpacked beside Rapier and compiled from there with BaseHalf's patches (D222) |
+| The other crates it builds from | from crates.io, each at the version and checksum of `build/basehalf/rapier/Cargo.lock`, among them nalgebra 0.35.0, glam 0.33.3, glamx 0.3.0, simba 0.10.2, libm 0.2.16, and wasm-bindgen 0.2.127 |
 | The tools | Rust's compiler for `wasm32-unknown-unknown`, whose version the record names, and wasm-bindgen's command line at the version of the crate, 0.2.127 |
 
 rapier's repository keeps no `Cargo.lock`; its build resolves the crates as
@@ -1316,7 +1362,12 @@ indexmap, hashbrown, ena, smallvec, once_cell, js-sys, web-time, and
 wasm-bindgen) is at that version.
 
 **What is built.** The deterministic compat build, as rapier.js's own
-scripts make it:
+scripts make it, but in double precision (D221): rapier.js publishes no
+such build, and its bindings are written for single precision, so the build
+writes `f64` for `f32` and `Float64Array` for `Float32Array` in every file
+of the bindings, names the crate of double precision, and applies the
+patches of `patches/doubles/`, the three places that need more than that.
+A number of JavaScript reaches the solver and comes back as it is.
 - the bindings' crate as rapier.js's template writes it for three dimensions
   and determinism, with Rapier's features `serde-serialize`, `debug-render`,
   `profiler`, and `enhanced-determinism` (its arithmetic the same on every
@@ -1329,8 +1380,8 @@ scripts make it:
 
 Its `init` takes the module's bytes from the bundle that takes `rapier.js` in,
 which holds them within its JavaScript, as the compat package holds them in
-base64 (`esbuild.physicsEngine.mts`). It differs from npm's build only where
-the result is the same:
+base64 (`esbuild.physicsEngine.mts`). Beside its precision and BaseHalf's
+patches, it differs from npm's build only where the result is the same:
 - **no `wasm-opt`.** rapier.js runs Binaryen's optimizer over the module; it
   is not installed here, and the module is 4% larger;
 - the compiler's version may differ: npm's was built by Rust 1.97.1;
@@ -1356,8 +1407,9 @@ of the 84 crates the build fetches, against which BaseHalf's changes are a
 few files, and every crate is pinned by its checksum (D201).
 
 **BaseHalf's changes.** Each change is a patch under
-`build/basehalf/rapier/patches/`, a diff against the pinned commit, applied in
-the order of the names to a copy of the sources, as the world kernel's are.
+`build/basehalf/rapier/patches/`, a diff against the pinned commit, or, for
+parry, against the crate as published, applied in the order of the names to
+a copy of the sources, as the world kernel's are.
 A patch adds, at the top of each file it changes, a line that says BaseHalf
 changed the file and names the patch (the Apache License 2.0, section 4(b)),
 and says in its own comments what it changes and why. The record names each
@@ -1476,6 +1528,48 @@ off, or two links of one multibody without self-contacts or joined by a
 joint with its contacts off. Which bodies are swept, and against what else,
 is as before (D193).
 
+The seventh, `0007-contact-points-of-curved-shapes.diff` (D222), changes
+parry's contact of two convex shapes (`contact_manifold_pfm_pfm`), by which
+a cylinder, a cone, a hull, and a convex piece touch each other and a box:
+- **A contact of a shape with a curved feature is worked out again at every
+  step.** parry kept a contact's points as points of the two shapes, each
+  riding its shape, until the shapes had turned a degree against each
+  other. That is what a point of a flat face does. The side or the rim of
+  a cylinder or a cone, and a capsule's side, touch by a line or a point
+  that moves over them as they turn: such a shape's contact is not kept.
+  Its impulses are still carried from step to step.
+- **The normal, where it can be had exactly.** GJK, and EPA after it, give
+  the direction in which two shapes are nearest or least in each other
+  within a tolerance of a thousandth of their size. Where a shape of flat
+  features has a face before which the other shape's deepest part lies
+  over the face itself, the contact's normal is that face's normal; and
+  otherwise, of the direction found and the normal of the step before, the
+  one along which the shapes are farther apart or less in each other.
+- **The side's line.** The line of a cylinder's or a cone's side toward a
+  direction is the one at the direction's own azimuth, where parry took it
+  from the place the contact was found at, up to 0.16 mm beside the lowest
+  line of a cylinder lying on a face.
+- **The point found** is one of the contact's points only where it lies
+  deeper than every point the two shapes' features give, as the lowest
+  point of a tilted cylinder's rim does.
+
+The eighth, `0008-inertia-at-each-substep.diff` (D223), works a body's
+inverse inertia in the world out again after each substep's move, from its
+principal moments and where it stands then, and gives a torque from outside
+through it. Rapier worked it out once, as the step started, and kept it for
+every substep (its solver's bodies, its joints' own copy of it, and what
+each row of a contact had worked out from it). Each row of a joint and of a
+contact now takes it as it stands at its substep, by the lever arms and
+directions the row has, so that one body answers every row of a substep as
+one body. Not for a body with a rotation locked, whose inertia in the world
+is not its own turned, nor for a multibody's link.
+
+`patches/doubles/0001-bindings-in-doubles.diff` (D221) is applied after the
+bindings were written for double precision: the colours of Rapier's debug
+drawing, which stay single precision, given to JavaScript as doubles, and a
+voxel's place in its grid, an `i64` in double precision where the bindings
+take and give `i32`. The engine uses neither.
+
 **Building again.**
 
 ```sh
@@ -1484,8 +1578,8 @@ sh build/basehalf/rapier/build.sh
 
 It needs `cargo` and `rustc` with the target `wasm32-unknown-unknown`, and
 `wasm-bindgen` 0.2.127 (`cargo install wasm-bindgen-cli --version 0.2.127
---locked`), on `PATH`, and the repository's `node_modules` (esbuild and
-TypeScript). It stops when a tool is missing or at another version, when the
+--locked`), on `PATH`, the repository's `node_modules` (esbuild and
+TypeScript), and `curl` where Cargo holds no crate of parry yet. It stops when a tool is missing or at another version, when the
 checkout is not at the pinned commit, when a patch does not apply, or when a
 crate's license is outside the [dependency policy](../dependency-policy.md)
 and not named there. A build from nothing, which fetches the sources and the
@@ -1554,6 +1648,15 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
   in 3.38 s and 3.40 s, and 1.5 s of the rack at 60 rpm in 3.95 s and
   3.97 s; the double pendulum, 10 s in 0.37 s and 0.37 s. The check of each
   step's energy and the contacts' points cost some 1 to 2%.
+- (D221, D222, D223) In double precision with the seventh and eighth
+  patches, the module is 2,317,094 bytes against 2,188,983, and the physics'
+  bundle 3,269,294 against 3,095,302. Measured on 2026-12-07 in Node 24, a
+  bundle of each solver in turn, three times each, under a load average of
+  7 to 8, the median: 36 boxes falling into a bin, 5 s of the world in
+  4.95 s in single precision, 5.47 s in double before the eighth patch, and
+  5.47 s with it, a tenth longer. A chain pays for the substeps double
+  precision showed it needs ([chains](#chains)): a double pendulum's 10 s
+  take 0.42 s at D197's 29 substeps and 1.26 s at 116, the physics alone.
 
 ## The laws it keeps
 
@@ -1566,17 +1669,18 @@ mechanism ([unresolved](#unresolved)).
 
 | Law | Scope | Closed-form scene and tolerance | Test that holds it | Kept |
 | --- | --- | --- | --- | --- |
-| Newton and Euler for a rigid body | free bodies with no force from outside, and a body on a pivot | two balls that meet with no gravity keep their momentum within 1e-6 N·s and part at their bounce's share of the speed they met at, to 0.1 mm/s (1, 0.5, 0); a free box keeps its angular momentum within 0.5% over 10 s turning about each principal axis, and turns over about its middle one alone; a disc on a pivot of two hinges precesses at m g r / (I ω) within 2% over 4 s | `basehalfWorldLaws.test.ts` (two free balls; a free box; a disc on a pivot): measured 2e-8 N·s; 0.42, 0.30, 0.35%; 0.14% slow | kept: Rapier's gyroscopic forces are its own and on (D197); its single precision grows a turning body's speed by some 1e-7 of itself in each substep, 0.4% in 10 s at four |
+| Newton and Euler for a rigid body | free bodies with no force from outside, and a body on a pivot | two balls that meet with no gravity keep their momentum within 1e-6 N·s and part at their bounce's share of the speed they met at, to 0.1 mm/s (1, 0.5, 0); a free box keeps its angular momentum within 0.5% over 10 s turning about each principal axis, and turns over about its middle one alone; a disc on a pivot of two hinges precesses at m g r / (I ω) within 2% over 4 s | `basehalfWorldLaws.test.ts` (two free balls; a free box; a disc on a pivot; a slow body): measured 1e-17 N·s; 0.0002%, 0.12% about its middle axis, where its turn is not stable, and 0.0001%; 0.05% fast, the disc's spin about its axle within 0.0023% of what it was (D221, D223). In single precision, 2e-8 N·s; 0.42, 0.30, 0.35%; 0.14% slow | kept: Rapier's gyroscopic forces are its own and on (D197); in double precision (D221), with a body's inertia in the world worked out at each substep (D223). A body left 10 µm/s goes 20 µm in 2 s, and one left 0.0001 rad/s turns 0.0002 rad, each to a millionth of it; in single precision neither moved |
 | Gravity | every body | a box falls as g t² / 2, within 1 mm and 1 mm/s (criterion 2) | `basehalfWorldPhysics.test.ts` (a box dropped from 100 mm) | kept |
-| Joints that do not drift | hinges and slides, and chains of them | a chain of four links held level by its motors moves no joint by 0.001° from 1 s to 60 s, its links' ends together within 0.02 mm; a double pendulum's joints together within 0.02 mm over 10 s; a free chassis on two wheels hinged to it, tumbling as it falls to 17 m/s, its hinges together within 0.02 mm | `basehalfWorldLaws.test.ts` (a chain of four links; a double pendulum): measured no move to 1e-12°, 0.00014 mm; 0.00044 mm; `basehalfWorldPhysicsStable.test.ts` (a chassis that tumbles as it falls): measured 0.0029 mm at 17.8 m/s | kept: a fast body's sweep skips the bodies its joints keep it from touching (D209); before, it took the wheels its axle reaches into for an impact, and the hinges came 28.7 mm apart at 16.5 m/s |
+| Joints that do not drift | hinges and slides, and chains of them | a chain of four links held level by its motors moves no joint by 0.001° from 1 s to 60 s, its links' ends together within 0.02 mm; a double pendulum's joints together within 0.02 mm over 10 s; a free chassis on two wheels hinged to it, tumbling as it falls to 17 m/s, its hinges together within 0.02 mm | `basehalfWorldLaws.test.ts` (a chain of four links; a double pendulum): measured no move to 2e-10°, 0.000016 mm; 0.000024 mm (D221; in single precision 0.00014 and 0.00044 mm); `basehalfWorldPhysicsStable.test.ts` (a chassis that tumbles as it falls): measured 0.0029 mm at 17.8 m/s | kept: a fast body's sweep skips the bodies its joints keep it from touching (D209); before, it took the wheels its axle reaches into for an impact, and the hinges came 28.7 mm apart at 16.5 m/s |
 | Contact that does not sink beyond its tolerance | bodies at rest on each other | a box rests within 0.1 mm of where it rests by hand; a stack of four blocks of 33 g sinks less than 0.05 mm; cubes of 3 to 16 mm that touch by their hulls, one on a block and one on it, rest within 0.01 and 0.02 mm (D199) | `basehalfWorldPhysics.test.ts` (a box, and the cubes as hulls); `basehalfWorldBodies.test.ts` (a stack of four blocks) | yes (D199): with the solver in millimetres, cubes of 3 to 16 mm as hulls rest 0.007 mm deep on a block and 0.013 mm on two contacts, unthrown and unturned, as a box does; in metres those of 3, 5, and 12 mm fell through the block or off it, and those of 8 and 16 mm were thrown 2 to 6 mm sideways (D198, [limits](#limits)) |
 | Coulomb friction with two coefficients | a contact that sticks or slides | at rest below atan(μs), sliding above it with g (sin θ − μd cos θ), the friction it slides with within 1% of μd; a pull that rises slowly holds until it passes μs N, within 2%, and the block then slides against μd N, within 0.5% | `basehalfWorldLaws.test.ts` (a block on a slope, of a material and of a pair; a rising pull): measured 0.4200 and 0.4000 sliding, set off at 1.014 μs N, sliding against 0.39999 m g; `basehalfWorldMaterials.test.ts` (steel on steel held at 32°, sliding at 36° and 40°); (D205) in the solver, steel sliding with 0.42000 at 36° and 40°, the pair with 0.40000 and 0.39999, set off at 1.014 μs N, sliding against 0.40000 m g; `basehalfWorldPhysicsRun.test.ts` (a box held by a stop beneath a belt of 0.6 and 0.4: its motor carries 0.4 m g on the roller's radius, 0.1830 A against 0.1826 by hand) | kept: the solver holds both coefficients, the one a contact's slip chooses as each step starts (D205); before, the solver held the static one and the run gave back the difference a step late (D197) |
 | Restitution | an impact | a ball of bounce 0.5 rises to a quarter of its height, within 0.02 of it (criterion 5) | `basehalfWorldPhysics.test.ts` (a ball dropped) | kept |
-| Rolling without slipping | a ball or a cylinder on a slope | a ball rolls down with 5/7 g sin θ, a cylinder with 2/3, within 1%, where μ is at least (2/7) tan θ or (1/3) tan θ, and each slides with g (sin θ − μ cos θ) where it is not | `basehalfWorldLaws.test.ts` (a ball and a cylinder): measured a ball at 10° and 30° within 0.09%, a cylinder at 20° and 30° within 0.1% (D199), sliding within 0.2%; (D203) with contacts worked out at each substep, each within 0.02% of what it was, and the wheel of `basehalfWorldBodies.test.ts` on 0.5° turning within 0.15° of its way over its radius | partly: a cylinder lying on its side rolls by Rapier's contact of a cylinder, whose force acts some 0.1 mm behind its axis as it rolls and turns it on: within 1% at 20° and steeper, 1.2% fast at 10°, 5.9% at 5°, 21% at 2° (D199), and on the level its speed wanders by some 5%; a ball is exact |
-| Energy kept, and lost only to friction and damping | a conservative system | a pendulum keeps its energy within 0.5% over three and a half periods (criterion 4); a double pendulum within 0.5% of 2 m g L over 10 s | `basehalfWorldPhysics.test.ts` (a pendulum); `basehalfWorldLaws.test.ts` (a double pendulum of rods of 200 mm): measured 0.20% at its chain's 29 substeps, where four lost 11% | kept, at the substeps of its chain ([chains](#chains)): measured on rods of 100, 200, and 500 mm within 0.28, 0.20, and 0.23% |
+| Rolling without slipping | a ball or a cylinder on a slope | a ball rolls down with 5/7 g sin θ, a cylinder with 2/3, within 1%, where μ is at least (2/7) tan θ or (1/3) tan θ, and each slides with g (sin θ − μ cos θ) where it is not | `basehalfWorldLaws.test.ts` (a ball and a cylinder): measured (D221, D222) a ball at 10° and 30° within 0.006%, a cylinder at 0.5° within 0.034%, at 2° within 0.013%, and at 5°, 10°, 20°, and 30° within 0.006%, sliding within 0.00003%; the wheel of `basehalfWorldBodies.test.ts` on 0.5° rolls 114.15 mm in 2 s against 114.14 by hand, and turns by its way over its radius | kept (D222): a cylinder's contact is its lowest line as it stands. Before, its contact's points were kept from steps before, behind its axis, and turned it on: within 1% at 20° and steeper, 1.2% fast at 10°, 5.9% at 5°, 21% at 2° (D199), and the wheel on 0.5° rolled 198 mm in those 2 s |
+| Energy kept, and lost only to friction and damping | a conservative system | a pendulum keeps its energy within 0.5% over three and a half periods (criterion 4); a double pendulum within 0.5% of 2 m g L over 10 s | `basehalfWorldPhysics.test.ts` (a pendulum); `basehalfWorldLaws.test.ts` (a double pendulum of rods of 200 mm): measured 0.35% at its chain's 108 substeps, where four lost 6.7% (D221) | kept, at the substeps of its chain ([chains](#chains)) |
 | An Atwood machine | two masses on a rope over a pulley | they move with (m1 − m2) g / (m1 + m2 + I/r²), within 1% | none yet: no rope | not yet |
 | A four-bar linkage | a closed loop of four hinges | its rocker's angle by the Freudenstein equation, within 0.1°, over three turns of its crank | `basehalfWorldLaws.test.ts` (a four-bar linkage closed by a pin): measured within 0.0085° | kept: a loop closes by a pin ([pins](#pins), D197) |
 | A stack at rest | bodies on each other | a stack stands, and sinks within its tolerance | `basehalfWorldBodies.test.ts` (a stack of four blocks) | kept |
+| A body at rest stays | a body put on a level floor, with nothing to move it | a ball or a cylinder lying on a level floor is within a millionth of a millimetre of where it was put after 5 s; a box, or a cylinder on its end, settles less than 0.001 mm as it is put down and then stays within a millionth | `basehalfWorldAtRest.test.ts`: measured a ball 0 mm, cylinders of 3 and 12 mm radius, in the middle, aside, and turned, 0 to 4e-16 mm; a box 0.00033 mm and a cylinder on its end 0.00011 mm in the first second, and not a billionth more in the next four | kept (D219 to D222). Before: a ball of 10 mm rolled 13 mm in 5 s, its centre of mass taken from its triangles (D219, D220); a cylinder rolled 425 mm in 5 s, its contact behind its lowest line (D222); and in single precision a box, or a cylinder at rest, crept at 0.0003 to 0.0004 mm/s (D221). Left: a cylinder on a floor that touches by its triangles goes 0.00002 mm in 5 s, and a round body on a plate that itself lies free creeps at 0.0005 mm/s ([limits](#limits)) |
 | A gear pair through its teeth in contact | two gears of their standard on hinges, their teeth touching | the driven gear turns by the ratio of the teeth, steadily, at the speeds machines use, within 0.1% over 60 s, skipping no tooth, and its load's torque reaches the driver over the ratio | `basehalfWorldGears.test.ts` (D199): a pair of module 1 at 600 rpm for 1 s and a rack under its pinion at 60 rpm for 1.5 s, each within 0.1% of its ratio and slipping less than half a tooth; (D200) the pair with teeth of no friction at 60 rpm, its motor's line of 1 N·m of stall turning a rotor of 5e-4 kg·m², its motor's mean torque within 2% of the load's 0.05 N·m over the ratio (0.7% measured). Measured over 60 s by the round's scripts, 20 and 40 teeth of steel ([gears](#gears)): at module 1 and 5, at 60 and 600 rpm, the mean ratio within 8e-6 of 2, the phase within 0.16°, no tooth skipped, the teeth at most 0.031 mm in each other; the speed's ripple 9.6% at module 1 and 60 rpm, 0.6 to 2.0% else; the motor's mean torque, against the 0.05 N·m its load asks over the ratio, 0.090 and 0.067 N·m at module 1, 0.058 N·m and 2.5 N·m at module 5, and with teeth of no friction 0.084, 0.056, 0.052, and 1.03 N·m; (D203) with a contact worked out again at each substep, at 600 rpm with teeth of no friction 0.054 N·m at module 1 and 0.193 at module 5 (10 s, the motor's stall at 10 N·m), and with steel 0.525 at module 5 | partly (D199, D200): the ratio, the phase, and no tooth skipped are kept, and at 60 rpm the load's torque reaches the driver over the ratio within 1 to 4% with teeth of no friction (D199's 67% at module 1 was its motor's line, steeper than a substep, [limits](#limits)); at 600 rpm the teeth's contacts take power, the motor giving 12% more at module 1 and 21 times the load's at module 5, through the contacts the solver foresees across the pair's play, and since D203, which works a contact out again at each substep, 8% more and 3.9 times ([gears](#gears), [unresolved](#unresolved)); no mesh law was added |
 | Suction | a cup that seals on a body | it holds with its vacuum times its area, and slips sideways above its friction times that | none yet: Rapier has no such force | not yet |
 | A magnet's pull | a magnet near a body of steel | its pull against its distance, as its data sheet's curve | none yet: Rapier has no such force | not yet |
@@ -1605,19 +1709,23 @@ mechanism ([unresolved](#unresolved)).
   hook that may change a contact's normal before the solver takes it (D205),
   and no rule of the engine changes it yet. A surface a body slides over is
   one object, or the second lies lower.
-- **A cylinder that rolls on its side** (D197, not fixed) rolls by Rapier's
-  contact of a cylinder: as it rolls, its contact's force acts behind its
-  axis, which the change of its spin measured as some 0.06 to 0.15 mm on a
-  cylinder of 20 mm at 2°, and turns it on as a motor would. On a slope of
-  20° or steeper it rolls within 1% of 2/3 g sin θ; at 10° 1.2% fast, at 5°
-  5.9%, at 2° 21% (D199; with the solver in metres 0.3, 5.5, and 22%), and
-  rolled on the level its speed wanders by some 5%. A ball
-  rolls exactly. The points Rapier gives of a cylinder's contact lag its
-  lowest line by 0.2 to 0.4 mm and are not where its solver's force acts, so
-  the engine cannot take the force back to its line; a round cylinder, a
-  mesh under it, a stiffer contact, and another length unit change nothing.
-  BaseHalf's Rapier's hook may change a contact (D205); it changes a
-  cylinder's in nothing yet.
+- **A cylinder that rolls on its side** (D197, fixed by D222). parry, by
+  which Rapier finds contacts, kept the points of a contact of two convex
+  shapes as points of the two shapes, each riding its shape, until the
+  shapes had turned a degree against each other. A cylinder that rolls
+  touches by its lowest line, and the kept points were lines it had rolled
+  past, up to a degree behind: the floor held it up from behind its axis
+  and turned it on. It rolled within 1% of 2/3 g sin θ at 20° or steeper,
+  at 10° 1.2% fast, at 5° 5.9%, at 2° 21% (D199), and lying on a level
+  floor it rolled away by itself at some 35 mm/s², 425 mm in 5 s, whatever
+  its radius (D219). The direction of its contact, found within a tolerance
+  of a thousandth of the shapes' size, came out turned by more than 0.1° in
+  one step in thirty. In BaseHalf's parry the contact of a shape with a
+  curved feature is worked out again at every step, and its normal is a
+  face's own where a face is what it touches ([Rapier, built from its
+  source](#rapier-built-from-its-source)): a cylinder lying on a level
+  floor stays, and one on a slope rolls within 0.04% of its law from half a
+  degree up.
 - **Convex pieces at the size of millimetres** (D198, fixed by D199): the
   solver's test of two convex shapes, by which a moving body that is no
   ball, box, or cylinder touches, holds tolerances of a fixed size in
@@ -1647,13 +1755,59 @@ mechanism ([unresolved](#unresolved)).
   0.050. The pinion alone, its load on its shaft, gave 0.050. A gearmotor's
   rotor, seen at its shaft through its gears, is heavier by the square of
   their ratio.
-- **Single precision** (D197). Rapier computes in single precision, and its
-  gyroscopic correction of each substep grows a turning body's speed by some
-  1e-7 of itself: a free body turning keeps its angular momentum within 0.4%
-  over 10 s at four substeps, and a disc spinning at 600 rad/s in a chain of
-  33 substeps gained 1.3% of its speed in 4 s, which slows its precession by
-  as much. Linear momentum is exact. It is what bounds a chain's substeps
-  ([chains](#chains)).
+- **Single precision** (D197, fixed by D221). Rapier as published for
+  JavaScript computes in single precision: a turning body's speed grew by
+  some 1e-7 of itself in each substep (a free body kept its angular
+  momentum within 0.4% over 10 s at four substeps), a body that moved or
+  turned too little in a substep did not move at all, and a body at rest
+  crept ([units and the step](#units-and-the-step)). BaseHalf's Rapier
+  computes in double precision.
+- **A spinning body whose axle is turned** (D197, fixed by D223). Rapier
+  worked a body's inertia in the world out once a step, where the body
+  stood as the step started, and its joints and a torque given to it acted
+  through that one in every substep while the body turned on. A disc
+  spinning at 600 rad/s on a pivot, its axle turned round by its weight at
+  1.3 rad/s, gained 0.15 to 0.16% of its spin a second with nothing about
+  its axle to give it, at 121 substeps as at 484, and one at 60 rad/s,
+  turned round at 13 rad/s, 3.8% in its first second. D197 took the whole
+  gain for single precision's; at its 33 substeps a third of it was this.
+  With the inertia worked out at each substep the first loses 0.0006% a
+  second at 121 substeps and the second 0.015%, less the more substeps. A
+  contact's rows take it as the joints do: with the joints alone taking it,
+  a lid on a hinge that fell onto its post, pushed by its hinge through one
+  inertia and by the post through another, was thrown back a half turn
+  (`basehalfWorldPull.test.ts`, criterion 67 of world-running.md). A
+  contact's points, lever arms, and normal are still the step's start's, but
+  for the convex pairs of D203.
+- **A joint gives under what it holds** (D218, its cause found by D221, not
+  fixed). Each substep solves the joints from no impulse in one sweep, so a
+  chain that holds a load is held by what one sweep reaches: measured on
+  D218's two links, the end's sag is as 1 over the sweeps in a substep and
+  over the square of the substeps (at four substeps 0.092 mm with one
+  sweep, 0.023 mm with four, 0.0054 mm with sixteen; at eight substeps and
+  one sweep 0.023 mm; at the 128 its chain takes, 0.0001 mm). Rapier's own
+  switch for starting a joint from the impulse it held changes nothing,
+  since it gives each row's impulse back right before that row is solved;
+  giving every joint's back before the first is solved threw the arm about,
+  and is not applied (`build/basehalf/rapier/README.md`). The give is
+  bounded by a chain's substeps ([chains](#chains)).
+- **A round body on a body that itself lies free** (D221, not fixed): a
+  cylinder or a ball lying on a plate that lies free on the floor creeps
+  along the plate at some 0.0005 mm/s (0.0021 and 0.0028 mm in 5 s; the
+  plate 0.0001 mm). One sweep over the contacts of a stack leaves the plate
+  a turn rate of its own, though it does not turn; with four sweeps the
+  creep is 0.00003 mm/s. On a fixed floor the same bodies stay.
+- **What settles as a body is put down**: a box put on a level floor goes
+  0.00033 mm sideways in its first steps and a cylinder on its end
+  0.00011 mm, and then stay; a cylinder lying on a floor that touches by
+  its triangles goes 0.00002 mm in 5 s; a wheel that touches by a hull of
+  its triangles (a tyre with a hub) rolls 0.22 mm onto a flat of its
+  polygon and stays.
+- **The inertia of a solid that is no ball, box, or cylinder** is its
+  triangles' (D220), in proportion to its mass: the kernel's measure gives
+  a solid's volume and centre, and not yet its moments, though it works
+  them out. For a curved solid they are those of the flats inside its
+  curves.
 - **A body turns no faster than π/4 radians in a step** (D197): 785 rad/s,
   7,500 rpm. Rapier clamps a body's turn rate so, to keep its foresight of
   contacts sure, unless the body allows fast turns, which rapier.js 0.20
@@ -1966,13 +2120,43 @@ mechanism ([unresolved](#unresolved)).
     the sweep of a fast body skips the bodies its joints keep it from
     touching; and the balancing robot of the trials, off the end of its floor,
     falls for its 10 s and does not leave physics.
-57. (D218) Two links of 60 mm on upright hinges, bent 90 degrees, with no
-    motor and no friction, take 53 substeps; after 2 s the end has sunk
-    less than 0.002 mm and gone less than 0.1 mm, and the shoulder has
+57. (D218, D221) Two links of 60 mm on upright hinges, bent 90 degrees,
+    with no motor and no friction, take 128 substeps; after 2 s the end has
+    sunk less than 0.002 mm and gone less than 0.1 mm, and the shoulder has
     turned less than 0.1 degrees.
-58. (D219) Balls of 10 and 12 mm radius put on a level floor, one of them
-    placed aside by its object's `at`, lie within 0.001 mm of where they
-    were put after 5 s.
+58. (D219, D220) Balls of 10 and 12 mm radius put on a level floor, one of
+    them placed aside by its object's `at`, lie within a millionth of a
+    millimetre of where they were put after 5 s.
+59. (D220) A ball, a cylinder turned in the world, and a box, of 2.7 g a
+    cubic centimetre, each weigh their volume by its formula times that, to
+    a millionth of a millionth; and a shape's inertia is its formula's, a
+    cylinder's turned with it.
+60. (D220) A plate of 40 by 40 by 10 mm with a hole of 5 mm radius through
+    it 10 mm off its middle: the build gives its solid's volume within a
+    hundred-thousandth of 16,000 − 250 π mm³ and its centre within
+    0.0001 mm of where the hole's share puts it, the body weighs by them,
+    and its triangles hold more by over a ten-thousandth. A build in the
+    window gives each closed solid's volume and centre where a run asks
+    for them, and not otherwise.
+61. (D222) A cylinder lying on a level floor, of 12 or of 3 mm radius, put
+    aside, or turned about the upright, is within a millionth of a
+    millimetre of where it was put after 5 s, and on a floor that touches
+    by its triangles within 0.0001 mm. A cylinder rolls down slopes of 0.5,
+    2, 5, 10, and 20 degrees with 2/3 g sin θ within 1%, and a wheel on half
+    a degree rolls within 1% of that for 2 s, turning by its way over its
+    radius within half a degree.
+62. (D221) A box, and a cylinder on its end, put on a level floor go less
+    than 0.001 mm in their first second and no more than a millionth of a
+    millimetre from there in the next four. A cylinder and a ball on a
+    plate that itself lies free on the floor go less than 0.005 mm in 5 s,
+    and the plate less than 0.001 mm ([limits](#limits)).
+63. (D221) A ball 0.3 m from the world's origin, left 10 µm/s, goes 20 µm in
+    2 s, and one turned a radian and left 0.0001 rad/s turns 0.0002 rad,
+    each within a millionth of it. A double pendulum of rods of 200 mm takes
+    108 substeps and keeps its energy within 0.5% of 2 m g L over 10 s.
+64. (D223) A disc spinning at 600 rad/s on a pivot of two hinges, its axle
+    turned round by its weight for 4 s, keeps its spin about its axle
+    within a ten-thousandth.
 
 ## Verification
 
@@ -2022,7 +2206,20 @@ mechanism ([unresolved](#unresolved)).
   in turn.
 - Links on upright hinges (D218): criterion 57 in
   `basehalfWorldChainHolds.test.ts`.
-- A ball at rest (D219): criterion 58 in `basehalfWorldBallAtRest.test.ts`.
+- A body at rest (D219 to D222): criteria 58, 61, and 62 in
+  `basehalfWorldAtRest.test.ts`; the slopes of criterion 61 in
+  `basehalfWorldLaws.test.ts` and its wheel in
+  `basehalfWorldBodies.test.ts`.
+- A body weighs by its solid (D220): criteria 59 and 60 in
+  `basehalfWorldSolidMass.test.ts`, the window's build in
+  `basehalfWorldWorkerBuilds.test.ts`, and a motor between two loose
+  bodies, its wheel a cylinder by its formula, in
+  `basehalfWorldPhysicsStable.test.ts`.
+- Double precision and the inertia at each substep (D221, D223): criteria
+  63 and 64 in `basehalfWorldLaws.test.ts` (a slow body; a double pendulum;
+  a disc on a pivot). The figures of single precision and of the solver
+  before each patch were measured by the round's scripts, the same scenes
+  run on a bundle of each solver in turn.
 - A person's hand (D210): criterion 42 in `basehalfWorldHand.test.ts`, each
   scene a world run through the physics of a run, its figures worked by
   hand in the test; criterion 43 in `basehalfWorldHandRunning.test.ts`,
@@ -2048,7 +2245,8 @@ which follow from the laws.
 1. **The laws not yet kept**, in the order of [the laws it
    keeps](#the-laws-it-keeps). D197 kept Newton and Euler, joints that do
    not drift, a chain's energy, Coulomb's two coefficients, a four-bar
-   linkage, and a spring, and rolling but a cylinder's; left:
+   linkage, and a spring, and rolling but a cylinder's, which D222 kept;
+   left:
    - an Atwood machine, which needs a rope over a pulley;
    - the torque of a gear pair through its teeth at speed (D198 to D200):
      the pair keeps its ratio and its phase, and at 60 rpm its motor gives
@@ -2087,16 +2285,24 @@ which follow from the laws.
    - the laws Rapier lacks, as laws and not as one product's design:
      suction, its vacuum times its area while the cup seals; a magnet's pull
      against its distance;
-   - a cylinder that rolls on its side ([limits](#limits)): rapier.js does
-     not say where its solver's force of a cylinder's contact acts. Since D201
-     that is a change of Rapier's source, which is BaseHalf's: a cylinder's
-     contact in parry; and since D205 the bindings have Rapier's hook that
-     changes a contact before the solver takes it;
-   - Rapier's single precision, which grows a turning body's speed by some
-     1e-7 of itself in each substep, and its clamp of a body's turn to π/4 a
-     step, which rapier.js 0.20 cannot lift for a body. Since D201 both are
-     changes of Rapier's source: its build in double precision (Rapier's and
-     parry's crates of `f64`), and the clamp lifted for a body;
+   - Rapier's clamp of a body's turn to π/4 a step, which rapier.js 0.20
+     cannot lift for a body: since D201 a change of Rapier's source. (A
+     cylinder that rolls on its side and Rapier's single precision, which
+     stood here, are done: D222 and D221.)
+   - what D220 to D223 found and left ([limits](#limits)): a joint that
+     gives under what it holds, for which the joints would start a substep
+     from the forces they held, tried and not yet made to work; a round
+     body that creeps on a body that itself lies free, which more sweeps of
+     the solver over a stack's contacts would hold; the moments of a solid
+     that is no ball, box, or cylinder, which the kernel works out and its
+     measure does not give yet (a change of the kernel's module, built by a
+     tool that is not on the developer's machine); and a contact's points,
+     lever arms, and normal, which are the step's start's through its
+     substeps but for the convex pairs of D203;
+   - rolling resistance is not modelled: no material has a coefficient of
+     it, and what slows a body that rolls on a level floor is the solver's
+     own. Whether a material gets one, from a published table, is not
+     decided;
    - a chain in reduced coordinates (D201): BaseHalf's Rapier gives a
      multibody's hinge its damping, its motor, and its limits, and a
      multibody chain was measured ([chains](#chains)). It does not keep a

@@ -14002,3 +14002,174 @@ moved with nothing to move it.
 
 **Tests.** New: `basehalfWorldBallAtRest.test.ts` (criterion 58 of world physics). Without the change the two balls of
 the test have gone 13.1 and 13.3 mm after 5 s.
+
+## D220 — A body weighs by its solid, not by its drawing (NEW, 2026-12-07)
+
+**Decision.** A moving body's volume, centre, and inertia are its solid's own
+([world physics, "Mass"](specs/world-physics.md#mass)):
+- an object that touches as a ball, a box, or a cylinder itself has that shape's volume, centre, and inertia by their
+  formulas;
+- any other closed solid has the volume and the centre the kernel measures of the solid, which a build gives beside its
+  triangles, to the command and to the window alike; its inertia is its triangles' about their own centre, in proportion
+  to its mass;
+- a solid that is not closed weighs by its triangles, as before.
+
+D219's rule for an object that is one ball is no longer a rule of its own: it is what the first line gives.
+
+**Why.** The owner, on 2026-12-07: "要修复的是背后的东西，而不是修复某种特定场景；我们要修复的是引擎，而不是某一个特定的事儿".
+- D219 put a ball's centre at its middle, because its triangles put it 0.0016 mm aside and the ball rolled its heavy
+  side down. That was one case of one fault: a body's mass, centre, and inertia were worked out from the triangles its
+  solid is drawn by, which are flats inside its curves.
+- Measured on 2026-12-07: the triangles of a ball of 10 mm radius hold 0.47% less than the ball, of 3 mm 1.6%, of 30 mm
+  0.26%; of a cylinder of 12 mm radius 0.16%, of 3 mm 0.65%. So a ball of 3 mm weighed 1.6% less in a run than its
+  density gives, and less than the same world's check said, which measures the solid.
+- The kernel measures a solid itself: a ball of 30 mm within 5e-7 of 4/3 π r³, its centre within 0.00001 mm; a plate with
+  a hole within 1e-5 of its volume by hand.
+- The window's physics had the triangles alone. A build now gives each closed solid's volume and centre where a run
+  asks for them, and a run in the view waits for them as it starts: measuring takes about as long as building, so it is
+  not done for a card or a view.
+
+**Tests.** New: `basehalfWorldSolidMass.test.ts` (criteria 59 and 60 of world physics). Changed:
+`basehalfWorldWorkerBuilds.test.ts` (a build gives the solids where they are asked for);
+`basehalfWorldPhysicsStable.test.ts` (the wheel of a motor between two loose bodies weighs as the cylinder its file
+gives, m r² / 2 by its formula).
+
+**Not done here:** the moments of a solid that is no ball, box, or cylinder. The kernel works them out and its measure
+does not give them; giving them is a change of the kernel's module, which is built by a tool that is not on the
+developer's machine.
+
+## D221 — The solver computes in double precision, and a chain takes the substeps its joints' loss needs (NEW, 2026-12-07)
+
+**Decision.**
+- BaseHalf's Rapier computes in double precision: the crates `rapier3d-f64` and `parry3d-f64`, which Rapier and parry
+  publish from the same sources as those of single precision, with the bindings of rapier.js written for double
+  precision by the build ([world physics, "Rapier, built from its source"](specs/world-physics.md#rapier-built-from-its-source)).
+- A chain of hinges takes as many substeps as turn its fastest swing by no more than 0.00008 radians in one, from the
+  world's four to 128, where it was 0.0003 radians and 64
+  ([world physics, "Chains"](specs/world-physics.md#chains)).
+
+**Why.** The owner, on 2026-12-07: "要修复的是背后的东西，而不是修复某种特定场景；我们要修复的是引擎，而不是某一个特定的事儿".
+With a cylinder at rest held by D222, a box and a cylinder at rest still crept at 0.0003 to 0.0004 mm/s, faster in
+proportion to the substeps. The cause was not a contact:
+- In single precision a place is known to one part in 17 million, and what a body moves in a substep is added to its
+  place. A ball 300 mm from the world's origin, left 0.03 mm/s, stood still; at 0.1 mm/s it went 22% too far; with a
+  chain's 64 substeps it stood still at 0.3 mm/s. A body turned by a radian and left 0.0001 rad/s did not turn.
+- The rounding of a contact's depth, taken by the stiffness of the contact, left a body at rest a speed.
+- In double precision the same bodies go and turn by their speeds to four digits; a cylinder at rest has gone 4e-16 mm
+  after 5 s; a box settles 0.00033 mm as it is put down and stays to a billionth of a millimetre; a free box turning
+  about an axis it turns stably about keeps its angular momentum within 0.0003% over 10 s where it kept it within 0.4%;
+  two balls that meet keep their momentum to 1e-17 N·s where it was 2e-8.
+
+The chain's rule had been held by two errors that made up for each other. D197 measured that a chain's joints take
+energy, less the more substeps, and that single precision gives a turning body some 1e-7 of its speed in each substep,
+more the more substeps, and took the substeps at which the two balance. In double precision nothing makes up for the
+joints' loss: a double pendulum of rods of 200 mm lost, of 2 m g L in 10 s, 6.7% at four substeps, 1.9% at D197's 29,
+1.0% at 58, 0.29% at 116, and 0.23% at 232. At 0.00008 radians it takes 108 and keeps its energy within 0.35%. In
+single precision at 108 substeps it gained 7.9%.
+
+**What it costs.** Measured on 2026-12-07 on the developer's machine, the same scenes on a bundle of each solver in
+turn:
+- the module is 2,307,093 bytes against 2,202,320 in single precision with the same patches;
+- 36 boxes falling into a bin, 5 s of the world: 5.47 s against 4.95 s, a tenth longer;
+- a chain pays for its substeps: the double pendulum takes 108 where it took 29, and D218's links 128 where they took
+  53; the pendulum's 10 s take 1.26 s in the physics alone at 116 substeps and 0.42 s at 29;
+- the tests of worlds and boards in Node take 8 to 9 minutes, as before.
+
+**The conveyor's end switch.** The test of the conveyor (`basehalfWorldRunning.test.ts`, `closed.times` 2 where 1 is
+asked), which had failed since 2026-12-01, passes in double precision, unchanged. What was behind it is still there: a
+belt that stands presses a box on its stop with some 0.20 N where the switch asks 0.2 N, because the solver takes
+friction in one of its two passes, so whether the switch closes once or twice hangs on the last digits of that force.
+That the test passes does not show the limit gone.
+
+**Found and not fixed: why a joint gives under what it holds (D218).** Each substep solves the joints from no impulse
+in one sweep. Measured on D218's links, the end's sag is as 1 over the sweeps in a substep and over the square of the
+substeps: at four substeps 0.092 mm with one sweep, 0.023 with four, 0.0054 with sixteen; at eight substeps and one
+sweep 0.023; at 128, 0.0001 mm. Rapier's own switch for starting a joint from the impulse it held gives each row's
+impulse back right before that row is solved, which changes nothing: every figure was the same with it on. Giving every
+joint's impulse back before the first is solved threw the arm about, and is not applied
+(`build/basehalf/rapier/README.md`). The give stays bounded by the substeps.
+
+**Found and not fixed: a round body on a body that itself lies free** creeps along it at some 0.0005 mm/s, and at
+0.00003 mm/s with four sweeps of the solver in a substep; on a fixed floor it stays
+([world physics, "Limits"](specs/world-physics.md#limits)).
+
+**Fetched for it.** The crate `parry3d-f64` 0.30.2 from crates.io (`static.crates.io`), held to the checksum of
+crates.io's index. It is one of the crates Rapier is built from, in its form of double precision; no other crate is new.
+
+**Tests.** New in `basehalfWorldLaws.test.ts`: a slow body goes and turns as its speed says (criterion 63). Changed: the
+double pendulum's substeps (108) there, the links' in `basehalfWorldChainHolds.test.ts` (128, criterion 57), and
+`basehalfWorldAtRest.test.ts`, which `basehalfWorldBallAtRest.test.ts` became (criteria 58, 61, and 62).
+
+## D222 — A curved shape's contact is worked out as the shapes stand, so a cylinder at rest stays and rolls by its law (NEW, 2026-12-07)
+
+**Decision.** In BaseHalf's parry, by which Rapier finds contacts, the contact of two convex shapes of which one has a
+curved feature (the side or the rim of a cylinder or a cone, a capsule's side) is worked out again at every step; its
+normal is a face's own where a face of flat features is what the other shape's deepest part lies over, and otherwise
+the better, by the shapes' separation, of the direction found and the normal of the step before; and the line of a
+cylinder's side toward a direction is the one at the direction's own azimuth
+(`0007-contact-points-of-curved-shapes.diff`;
+[world physics, "Rapier, built from its source"](specs/world-physics.md#rapier-built-from-its-source)).
+
+**Why.** The owner, on 2026-12-07: "要修复的是背后的东西，而不是修复某种特定场景；我们要修复的是引擎，而不是某一个特定的事儿".
+D219 found a cylinder lying on a level floor rolling away by itself, and D197 had a cylinder rolling too fast on a
+gentle slope as a limit of the solver. They were one fault, and not of a cylinder alone:
+- parry keeps the points of a contact of two convex shapes as points of the two shapes, each riding its shape, until
+  the shapes have turned a degree against each other. That is what a point of a flat face does. A cylinder that rolls
+  touches by its lowest line, and the kept points were lines it had rolled past, up to a degree behind. The floor held
+  it up from behind its axis and turned it on.
+- The direction of a contact comes from GJK and EPA within a tolerance of a thousandth of the shapes' size: the normal
+  of a cylinder lying on a face came out turned by more than 0.1 degree in one step in thirty, by up to 90, and the
+  line of its side up to 0.16 mm beside its lowest line.
+
+**Measured**, on 2026-12-07, the same scenes on a bundle of each solver:
+- A cylinder of 12 mm radius lying on a level floor: before, 2.2 mm after 1 s, 55, 145, 262, and 425 mm after 5 s; one
+  of 3 mm, 231 mm. With the patch in single precision, 0.0026 and 0.0010 mm after 5 s, single precision's creep (D221);
+  in double precision 4e-16 and 3e-16 mm.
+- A cylinder on a slope, against 2/3 g sin θ: before, within 1% at 20°, 1.2% fast at 10°, 5.9% at 5°, 21% at 2°. With
+  the patch in single precision, within 0.012% from 0.5° to 20°; in double precision within 0.034% at 0.5°, 0.013% at
+  2°, and 0.006% from 5° to 30°.
+- The wheel on half a degree of `basehalfWorldBodies.test.ts` rolls 114.15 mm in 2 s, by hand 114.14; before, 198 mm.
+
+**What it changes for agents.** The report's `notModelled` and the skill's text no longer say that a cylinder rolls a
+little fast on a gentle slope; the skill's text is version 26.
+
+**Tests.** Changed: the cylinder's law at 0.5, 2, 5, 10, and 20 degrees within 1% in `basehalfWorldLaws.test.ts`, the
+wheel held to its law in `basehalfWorldBodies.test.ts`, and the cylinders at rest in `basehalfWorldAtRest.test.ts`
+(criterion 61).
+
+**Not done here:** two curved shapes on each other (a cylinder on a cylinder) take the direction GJK and EPA find, with
+the normal of the step before held against it; a cylinder's cap is a square in parry's features, and the point found
+stands in for its rim; a wheel that touches by a hull of its triangles rolls onto a flat of its polygon.
+
+## D223 — A body's inertia in the world follows its turn through a step's substeps (NEW, 2026-12-07)
+
+**Decision.** In BaseHalf's Rapier a body's inverse inertia in the world is worked out again after each substep's
+move, from its principal moments and where it stands then; its joints and its contacts take it as it is at each
+substep, and a torque from outside acts through it (`0008-inertia-at-each-substep.diff`;
+[world physics, "Units and the step"](specs/world-physics.md#units-and-the-step)).
+
+**Why.** The owner, on 2026-12-07: "要修复的是背后的东西，而不是修复某种特定场景；我们要修复的是引擎，而不是某一个特定的事儿".
+Found while the laws were measured again in double precision: the disc of the gyroscope's test still gained spin.
+- Nothing acts about the axle of a disc that spins on a pivot while its weight turns the axle round, so its spin about
+  the axle stays. It gained 0.15 to 0.16% of 600 rad/s a second, at 121 substeps as at 484, and nothing without
+  gravity. A disc at 60 rad/s, turned round at 13 rad/s, gained 3.8% in its first second.
+- Rapier works a body's inertia in the world out once a step, where the body stands as the step starts, and keeps it for
+  every substep. The joints then push the body about axes it has left: for the disc, a share of its weight's torque,
+  by the turn of its axle in the step, fell on its axle. More substeps do not lessen it.
+- D197 had taken the whole gain for single precision's. At its 33 substeps a third of it was this.
+- A contact's rows had worked their share of the bodies' inertia out once a step too. With the joints alone following
+  the turn, one body answered its hinge through one inertia and what it lay on through another in the same substep: the
+  lid of `basehalfWorldPull.test.ts`, let go at 44° and fallen onto its post, was thrown back a half turn and stayed
+  there. So every row of a contact takes the inertia as it stands as well, by the lever arms and directions it has.
+
+**Measured**, on 2026-12-07: the disc at 600 rad/s loses 0.0006% of its spin a second at 121 substeps, 0.002% at 33,
+and 0.0002% at 484; the one at 60 rad/s 0.015% a second. Its precession is 0.05% faster than m g r / (I ω), where it
+was 0.15% slower. A double pendulum, which turns about one line, is as before. The module is 2,317,094 bytes against
+2,307,093, and 36 boxes falling into a bin take as long as before it (5.47 s for 5 s of the world, each).
+
+**Tests.** Changed: the disc on a pivot in `basehalfWorldLaws.test.ts` keeps its spin within a ten-thousandth over 4 s
+(criterion 64); without the patch it is 0.54% fast.
+
+**Not done here:** a contact takes its points, its lever arms, and its normal as the step started (but for the convex
+pairs of D203); a body with a rotation locked, and a multibody's link, keep Rapier's inertia; the contact model the
+engine does not use (a friction row for each point) is as Rapier has it.

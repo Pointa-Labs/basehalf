@@ -1146,6 +1146,25 @@ export class BaseHalfWorldView extends Disposable implements IBaseHalfCardDetail
 	}
 
 	/**
+	 * The solids of a world as a run starts from it, each closed one's volume
+	 * and centre as the kernel measures them, which the run weighs its bodies
+	 * by (docs/specs/world-physics.md, "Mass", D220): built with the bodies of
+	 * the view, so that only the measuring is new, and waiting under a name of
+	 * its own.
+	 */
+	async buildSolids(world: IBaseHalfWorld, read: IBaseHalfWorldFileRead | undefined): Promise<ReadonlyMap<string, { readonly volume: number; readonly centre: readonly [number, number, number] }> | undefined> {
+		const key = this.engineKey;
+		if (!key) {
+			return undefined;
+		}
+		const built = await this.engineService.build(key, world, {
+			solids: true, queue: `run:${key}`,
+			...(read?.used ? { used: read.used } : {}), ...(read?.boards ? { boards: read.boards } : {}), ...(read?.boardShared ? { boardShared: read.boardShared } : {})
+		});
+		return built && new Map(built.objects.flatMap(object => object.solid ? [[object.name, object.solid] as const] : []));
+	}
+
+	/**
 	 * The pose of the joints changed: the bodies are drawn where it has them,
 	 * the space they share is that of the pose once the worker has answered,
 	 * and an object it moved has no handle. `bodiesChanged` says that the

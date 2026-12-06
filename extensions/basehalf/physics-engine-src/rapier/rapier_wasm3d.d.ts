@@ -29,12 +29,12 @@ export class RawCharacterCollision {
     handle(): number;
     constructor();
     toi(): number;
-    translationDeltaApplied(scratch_buffer: Float32Array): void;
-    translationDeltaRemaining(scratch_buffer: Float32Array): void;
-    worldNormal1(scratch_buffer: Float32Array): void;
-    worldNormal2(scratch_buffer: Float32Array): void;
-    worldWitness1(scratch_buffer: Float32Array): void;
-    worldWitness2(scratch_buffer: Float32Array): void;
+    translationDeltaApplied(scratch_buffer: Float64Array): void;
+    translationDeltaRemaining(scratch_buffer: Float64Array): void;
+    worldNormal1(scratch_buffer: Float64Array): void;
+    worldNormal2(scratch_buffer: Float64Array): void;
+    worldWitness1(scratch_buffer: Float64Array): void;
+    worldWitness2(scratch_buffer: Float64Array): void;
 }
 
 export class RawColliderSet {
@@ -86,7 +86,7 @@ export class RawColliderSet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    coHalfExtents(handle: number, scratch_buffer: Float32Array): boolean;
+    coHalfExtents(handle: number, scratch_buffer: Float64Array): boolean;
     /**
      * The half height of this collider if it is a capsule, cylinder, or cone shape.
      */
@@ -96,12 +96,12 @@ export class RawColliderSet {
      *
      * Returns `false` if it doesn’t have a half-space shape.
      */
-    coHalfspaceNormal(handle: number, scratch_buffer: Float32Array): boolean;
+    coHalfspaceNormal(handle: number, scratch_buffer: Float64Array): boolean;
     coHeightFieldFlags(handle: number): number | undefined;
     /**
      * The height of this heightfield if it is one.
      */
-    coHeightfieldHeights(handle: number): Float32Array | undefined;
+    coHeightfieldHeights(handle: number): Float64Array | undefined;
     /**
      * The number of columns on this heightfield's height matrix, if it is one.
      */
@@ -116,7 +116,7 @@ export class RawColliderSet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    coHeightfieldScale(handle: number, scratch_buffer: Float32Array): boolean;
+    coHeightfieldScale(handle: number, scratch_buffer: Float64Array): boolean;
     /**
      * The indices of this triangle mesh, polyline, or convex polyhedron, if it is one.
      *
@@ -156,7 +156,7 @@ export class RawColliderSet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    coRotation(handle: number, scratch_buffer: Float32Array): void;
+    coRotation(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The orientation of this collider relative to its parent rigid-body.
      *
@@ -165,7 +165,7 @@ export class RawColliderSet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    coRotationWrtParent(handle: number, scratch_buffer: Float32Array): boolean;
+    coRotationWrtParent(handle: number, scratch_buffer: Float64Array): boolean;
     /**
      * The radius of the round edges of this collider.
      */
@@ -246,7 +246,7 @@ export class RawColliderSet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    coTranslation(handle: number, scratch_buffer: Float32Array): void;
+    coTranslation(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The translation of this collider relative to its parent rigid-body.
      *
@@ -255,7 +255,7 @@ export class RawColliderSet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    coTranslationWrtParent(handle: number, scratch_buffer: Float32Array): boolean;
+    coTranslationWrtParent(handle: number, scratch_buffer: Float64Array): boolean;
     coTriMeshFlags(handle: number): number | undefined;
     /**
      * The vertices of this triangle mesh, polyline, convex polyhedron, segment, triangle or convex polyhedron, if it is one.
@@ -264,7 +264,7 @@ export class RawColliderSet {
      * `try_convex_hull`, so they may differ in count and order from the points the shape
      * was built from. This guarantees the result can be used to reconstruct the shape.
      */
-    coVertices(handle: number): Float32Array | undefined;
+    coVertices(handle: number): Float64Array | undefined;
     /**
      * The volume of this collider.
      */
@@ -297,7 +297,7 @@ export class RawColliderShapeCastHit {
     free(): void;
     [Symbol.dispose](): void;
     colliderHandle(): number;
-    getComponents(scratch_buffer: Float32Array): void;
+    getComponents(scratch_buffer: Float64Array): void;
 }
 
 export class RawContactForceEvent {
@@ -315,7 +315,7 @@ export class RawContactForceEvent {
     /**
      * The world-space (unit) direction of the force with strongest magnitude.
      */
-    max_force_direction(scratch_buffer: Float32Array): void;
+    max_force_direction(scratch_buffer: Float64Array): void;
     /**
      * The magnitude of the largest force at a contact point of this contact pair.
      */
@@ -323,7 +323,7 @@ export class RawContactForceEvent {
     /**
      * The sum of all the forces between the two colliders.
      */
-    total_force(scratch_buffer: Float32Array): void;
+    total_force(scratch_buffer: Float64Array): void;
     /**
      * The sum of the magnitudes of each force between the two colliders.
      *
@@ -336,7 +336,7 @@ export class RawContactForceEvent {
      * BaseHalf (0003): the sum of the friction forces the first collider gave the second over the step, along their
      * surfaces: what `total_force`, along the normals alone, leaves out.
      */
-    total_friction_force(scratch_buffer: Float32Array): void;
+    total_friction_force(scratch_buffer: Float64Array): void;
 }
 
 export class RawContactManifold {
@@ -347,20 +347,20 @@ export class RawContactManifold {
     contact_fid1(i: number): number;
     contact_fid2(i: number): number;
     contact_impulse(i: number): number;
-    contact_local_p1(i: number, scratch_buffer: Float32Array): boolean;
-    contact_local_p2(i: number, scratch_buffer: Float32Array): boolean;
+    contact_local_p1(i: number, scratch_buffer: Float64Array): boolean;
+    contact_local_p2(i: number, scratch_buffer: Float64Array): boolean;
     contact_tangent_impulse_x(i: number): number;
     contact_tangent_impulse_y(i: number): number;
     friction(): number;
-    local_n1(scratch_buffer: Float32Array): void;
-    local_n2(scratch_buffer: Float32Array): void;
-    normal(scratch_buffer: Float32Array): void;
+    local_n1(scratch_buffer: Float64Array): void;
+    local_n2(scratch_buffer: Float64Array): void;
+    normal(scratch_buffer: Float64Array): void;
     num_contacts(): number;
     num_solver_contacts(): number;
     restitution(): number;
     solver_contact_dist(i: number): number;
-    solver_contact_point(bodies: RawRigidBodySet, i: number, scratch_buffer: Float32Array): boolean;
-    solver_contact_tangent_velocity(i: number, scratch_buffer: Float32Array): void;
+    solver_contact_point(bodies: RawRigidBodySet, i: number, scratch_buffer: Float64Array): boolean;
+    solver_contact_tangent_velocity(i: number, scratch_buffer: Float64Array): void;
     subshape1(): number;
     subshape2(): number;
 }
@@ -421,16 +421,16 @@ export class RawConvexMeshData {
     free(): void;
     [Symbol.dispose](): void;
     indices: Uint32Array;
-    vertices: Float32Array;
+    vertices: Float64Array;
 }
 
 export class RawDebugRenderPipeline {
     free(): void;
     [Symbol.dispose](): void;
-    colors(): Float32Array;
+    colors(): Float64Array;
     constructor();
     render(bodies: RawRigidBodySet, colliders: RawColliderSet, impulse_joints: RawImpulseJointSet, multibody_joints: RawMultibodyJointSet, narrow_phase: RawNarrowPhase, filter_flags: number, filter_predicate: Function): void;
-    vertices(): Float32Array;
+    vertices(): Float64Array;
 }
 
 export class RawDeserializedWorld {
@@ -476,17 +476,17 @@ export class RawDynamicRayCastVehicleController {
     set_wheel_suspension_rest_length(i: number, value: number): void;
     set_wheel_suspension_stiffness(i: number, value: number): void;
     update_vehicle(dt: number, broad_phase: RawBroadPhase, narrow_phase: RawNarrowPhase, bodies: RawRigidBodySet, colliders: RawColliderSet, filter_flags: number, filter_groups: number | null | undefined, filter_predicate: Function): void;
-    wheel_axle_cs(i: number, scratch_buffer: Float32Array): boolean;
+    wheel_axle_cs(i: number, scratch_buffer: Float64Array): boolean;
     wheel_brake(i: number): number | undefined;
-    wheel_chassis_connection_point_cs(i: number, scratch_buffer: Float32Array): boolean;
-    wheel_contact_normal_ws(i: number, scratch_buffer: Float32Array): boolean;
-    wheel_contact_point_ws(i: number, scratch_buffer: Float32Array): boolean;
-    wheel_direction_cs(i: number, scratch_buffer: Float32Array): boolean;
+    wheel_chassis_connection_point_cs(i: number, scratch_buffer: Float64Array): boolean;
+    wheel_contact_normal_ws(i: number, scratch_buffer: Float64Array): boolean;
+    wheel_contact_point_ws(i: number, scratch_buffer: Float64Array): boolean;
+    wheel_direction_cs(i: number, scratch_buffer: Float64Array): boolean;
     wheel_engine_force(i: number): number | undefined;
     wheel_forward_impulse(i: number): number | undefined;
     wheel_friction_slip(i: number): number | undefined;
     wheel_ground_object(i: number): number | undefined;
-    wheel_hard_point_ws(i: number, scratch_buffer: Float32Array): boolean;
+    wheel_hard_point_ws(i: number, scratch_buffer: Float64Array): boolean;
     wheel_is_in_contact(i: number): boolean;
     wheel_max_suspension_force(i: number): number | undefined;
     wheel_max_suspension_travel(i: number): number | undefined;
@@ -624,14 +624,14 @@ export class RawImpulseJointSet {
      * The second anchor gives the position of the points application point on the
      * local frame of the second rigid-body it is attached to.
      */
-    jointAnchor1(handle: number, scratch_buffer: Float32Array): void;
+    jointAnchor1(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The position of the second anchor of this joint.
      *
      * The second anchor gives the position of the points application point on the
      * local frame of the second rigid-body it is attached to.
      */
-    jointAnchor2(handle: number, scratch_buffer: Float32Array): void;
+    jointAnchor2(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The unique integer identifier of the first rigid-body this joint it attached to.
      */
@@ -651,11 +651,11 @@ export class RawImpulseJointSet {
     /**
      * The angular part of the joint’s local frame relative to the first rigid-body it is attached to.
      */
-    jointFrameX1(handle: number, scratch_buffer: Float32Array): void;
+    jointFrameX1(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The angular part of the joint’s local frame relative to the second rigid-body it is attached to.
      */
-    jointFrameX2(handle: number, scratch_buffer: Float32Array): void;
+    jointFrameX2(handle: number, scratch_buffer: Float64Array): void;
     /**
      * Are the limits for this joint enabled?
      */
@@ -785,7 +785,7 @@ export class RawKinematicCharacterController {
     computeColliderMovement(dt: number, broad_phase: RawBroadPhase, narrow_phase: RawNarrowPhase, bodies: RawRigidBodySet, colliders: RawColliderSet, collider_handle: number, desired_translation_delta: RawVector, apply_impulses_to_dynamic_bodies: boolean, character_mass: number | null | undefined, filter_flags: number, filter_groups: number | null | undefined, filter_predicate: Function): void;
     computedCollision(i: number, collision: RawCharacterCollision): boolean;
     computedGrounded(): boolean;
-    computedMovement(scratch_buffer: Float32Array): void;
+    computedMovement(scratch_buffer: Float64Array): void;
     disableAutostep(): void;
     disableSnapToGround(): void;
     enableAutostep(maxHeight: number, minWidth: number, includeDynamicBodies: boolean): void;
@@ -958,10 +958,10 @@ export class RawPhysicsPipeline {
 export class RawPidController {
     free(): void;
     [Symbol.dispose](): void;
-    angular_correction(dt: number, bodies: RawRigidBodySet, rb_handle: number, target_rotation: RawRotation, target_angvel: RawVector, scratch_buffer: Float32Array): void;
+    angular_correction(dt: number, bodies: RawRigidBodySet, rb_handle: number, target_rotation: RawRotation, target_angvel: RawVector, scratch_buffer: Float64Array): void;
     apply_angular_correction(dt: number, bodies: RawRigidBodySet, rb_handle: number, target_rotation: RawRotation, target_angvel: RawVector): void;
     apply_linear_correction(dt: number, bodies: RawRigidBodySet, rb_handle: number, target_translation: RawVector, target_linvel: RawVector): void;
-    linear_correction(dt: number, bodies: RawRigidBodySet, rb_handle: number, target_translation: RawVector, target_linvel: RawVector, scratch_buffer: Float32Array): void;
+    linear_correction(dt: number, bodies: RawRigidBodySet, rb_handle: number, target_translation: RawVector, target_linvel: RawVector, scratch_buffer: Float64Array): void;
     constructor(kp: number, ki: number, kd: number, axes_mask: number);
     reset_integrals(): void;
     set_axes_mask(axes_mask: number): void;
@@ -981,7 +981,7 @@ export class RawPointColliderProjection {
     /**
      * Writes the projected point components into the given scratch buffer.
      */
-    point(scratch_buffer: Float32Array): void;
+    point(scratch_buffer: Float64Array): void;
 }
 
 export class RawPointProjection {
@@ -992,7 +992,7 @@ export class RawPointProjection {
     /**
      * Writes the projected point components into the given scratch buffer.
      */
-    point(scratch_buffer: Float32Array): void;
+    point(scratch_buffer: Float64Array): void;
 }
 
 export class RawRayColliderHit {
@@ -1013,7 +1013,7 @@ export class RawRayColliderIntersection {
     /**
      * Writes the hit normal components into the given scratch buffer.
      */
-    normal(scratch_buffer: Float32Array): void;
+    normal(scratch_buffer: Float64Array): void;
     time_of_impact(): number;
 }
 
@@ -1026,7 +1026,7 @@ export class RawRayIntersection {
     /**
      * Writes the hit normal components into the given scratch buffer.
      */
-    normal(scratch_buffer: Float32Array): void;
+    normal(scratch_buffer: Float64Array): void;
     time_of_impact(): number;
 }
 
@@ -1087,7 +1087,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbAngvel(handle: number, scratch_buffer: Float32Array): void;
+    rbAngvel(handle: number, scratch_buffer: Float64Array): void;
     /**
      * Applies an impulse at the center-of-mass of this rigid-body.
      *
@@ -1133,14 +1133,14 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbEffectiveAngularInertia(handle: number, scratch_buffer: Float32Array): void;
+    rbEffectiveAngularInertia(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The inverse mass taking into account translation locking.
      *
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbEffectiveInvMass(handle: number, scratch_buffer: Float32Array): void;
+    rbEffectiveInvMass(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The world-space inverse angular inertia tensor of the rigid-body,
      * taking into account rotation locking.
@@ -1148,7 +1148,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbEffectiveWorldInvInertia(handle: number, scratch_buffer: Float32Array): void;
+    rbEffectiveWorldInvInertia(handle: number, scratch_buffer: Float64Array): void;
     rbEnableCcd(handle: number, enabled: boolean): void;
     /**
      * BaseHalf (0005): whether this body's gyroscopic forces are worked out, Rapier's own switch of them.
@@ -1169,7 +1169,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbInvPrincipalInertia(handle: number, scratch_buffer: Float32Array): void;
+    rbInvPrincipalInertia(handle: number, scratch_buffer: Float64Array): void;
     /**
      * Is Continuous Collision Detection enabled for this rigid-body?
      */
@@ -1205,14 +1205,14 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbLinvel(handle: number, scratch_buffer: Float32Array): void;
+    rbLinvel(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The center of mass of a rigid-body expressed in its local-space.
      *
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbLocalCom(handle: number, scratch_buffer: Float32Array): void;
+    rbLocalCom(handle: number, scratch_buffer: Float64Array): void;
     rbLockRotations(handle: number, locked: boolean, wake_up: boolean): void;
     rbLockTranslations(handle: number, locked: boolean, wake_up: boolean): void;
     /**
@@ -1229,7 +1229,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbNextRotation(handle: number, scratch_buffer: Float32Array): void;
+    rbNextRotation(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The world-space predicted translation of this rigid-body.
      *
@@ -1240,7 +1240,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbNextTranslation(handle: number, scratch_buffer: Float32Array): void;
+    rbNextTranslation(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The number of colliders attached to this rigid-body.
      */
@@ -1251,14 +1251,14 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbPrincipalInertia(handle: number, scratch_buffer: Float32Array): void;
+    rbPrincipalInertia(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The principal vectors of the local angular inertia tensor of the rigid-body.
      *
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbPrincipalInertiaLocalFrame(handle: number, scratch_buffer: Float32Array): void;
+    rbPrincipalInertiaLocalFrame(handle: number, scratch_buffer: Float64Array): void;
     rbRecomputeMassPropertiesFromColliders(handle: number, colliders: RawColliderSet): void;
     /**
      * Resets to zero all user-added forces added to this rigid-body.
@@ -1274,7 +1274,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbRotation(handle: number, scratch_buffer: Float32Array): void;
+    rbRotation(handle: number, scratch_buffer: Float64Array): void;
     rbSetAdditionalMass(handle: number, mass: number, wake_up: boolean): void;
     rbSetAdditionalMassProperties(handle: number, mass: number, centerOfMass: RawVector, principalAngularInertia: RawVector, angularInertiaFrame: RawRotation, wake_up: boolean): void;
     rbSetAdditionalSolverIterations(handle: number, iters: number): void;
@@ -1377,7 +1377,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbTranslation(handle: number, scratch_buffer: Float32Array): void;
+    rbTranslation(handle: number, scratch_buffer: Float64Array): void;
     /**
      * An arbitrary user-defined 32-bit integer
      */
@@ -1389,7 +1389,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbUserForce(handle: number, scratch_buffer: Float32Array): void;
+    rbUserForce(handle: number, scratch_buffer: Float64Array): void;
     /**
      * Retrieves the constant torque(s) the user added to this rigid-body.
      * Returns zero if the rigid-body is not dynamic.
@@ -1397,14 +1397,14 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbUserTorque(handle: number, scratch_buffer: Float32Array): void;
+    rbUserTorque(handle: number, scratch_buffer: Float64Array): void;
     /**
      * The velocity of the given world-space point on this rigid-body.
      *
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbVelocityAtPoint(handle: number, point: RawVector, scratch_buffer: Float32Array): void;
+    rbVelocityAtPoint(handle: number, point: RawVector, scratch_buffer: Float64Array): void;
     /**
      * Wakes this rigid-body up.
      *
@@ -1421,7 +1421,7 @@ export class RawRigidBodySet {
      * # Parameters
      * - `scratch_buffer`: The array to be populated.
      */
-    rbWorldCom(handle: number, scratch_buffer: Float32Array): void;
+    rbWorldCom(handle: number, scratch_buffer: Float64Array): void;
     remove(handle: number, islands: RawIslandManager, colliders: RawColliderSet, joints: RawImpulseJointSet, articulations: RawMultibodyJointSet): void;
 }
 
@@ -1468,7 +1468,7 @@ export class RawSdpMatrix3 {
     /**
      * Row major list of the upper-triangular part of the symmetric matrix.
      */
-    elements(): Float32Array;
+    elements(): Float64Array;
 }
 
 export class RawSerializationPipeline {
@@ -1488,7 +1488,7 @@ export class RawShape {
     castRay(shapePos: RawVector, shapeRot: RawRotation, rayOrig: RawVector, rayDir: RawVector, maxToi: number, solid: boolean): number;
     castRayAndGetNormal(shapePos: RawVector, shapeRot: RawRotation, rayOrig: RawVector, rayDir: RawVector, maxToi: number, solid: boolean): RawRayIntersection | undefined;
     castShape(shapePos1: RawVector, shapeRot1: RawRotation, shapeVel1: RawVector, shape2: RawShape, shapePos2: RawVector, shapeRot2: RawRotation, shapeVel2: RawVector, target_distance: number, maxToi: number, stop_at_penetration: boolean): RawShapeCastHit | undefined;
-    static compound(shapes: RawShape[], positions: Float32Array, rotations: Float32Array): RawShape;
+    static compound(shapes: RawShape[], positions: Float64Array, rotations: Float64Array): RawShape;
     compoundLen(): number | undefined;
     compoundRotation(index: number): RawRotation | undefined;
     compoundShape(index: number): RawShape | undefined;
@@ -1496,10 +1496,10 @@ export class RawShape {
     static cone(halfHeight: number, radius: number): RawShape;
     contactShape(shapePos1: RawVector, shapeRot1: RawRotation, shape2: RawShape, shapePos2: RawVector, shapeRot2: RawRotation, prediction: number): RawShapeContact | undefined;
     containsPoint(shapePos: RawVector, shapeRot: RawRotation, point: RawVector): boolean;
-    static convexDecomposition(vertices: Float32Array, indices: Uint32Array): RawShape | undefined;
-    static convexDecompositionWithParams(vertices: Float32Array, indices: Uint32Array, params: RawVHACDParameters): RawShape | undefined;
-    static convexHull(points: Float32Array): RawShape | undefined;
-    static convexMesh(vertices: Float32Array, indices: Uint32Array): RawShape | undefined;
+    static convexDecomposition(vertices: Float64Array, indices: Uint32Array): RawShape | undefined;
+    static convexDecompositionWithParams(vertices: Float64Array, indices: Uint32Array, params: RawVHACDParameters): RawShape | undefined;
+    static convexHull(points: Float64Array): RawShape | undefined;
+    static convexMesh(vertices: Float64Array, indices: Uint32Array): RawShape | undefined;
     /**
      * The vertices and indices of the convex hull of this convex polyhedron, recomputed
      * with `try_convex_hull` so that the result can always be fed back to
@@ -1516,20 +1516,20 @@ export class RawShape {
     static halfspace(normal: RawVector): RawShape;
     halfspaceNormal(): RawVector | undefined;
     heightFieldFlags(): number | undefined;
-    static heightfield(nrows: number, ncols: number, heights: Float32Array, scale: RawVector, flags: number): RawShape;
-    heightfieldHeights(): Float32Array | undefined;
+    static heightfield(nrows: number, ncols: number, heights: Float64Array, scale: RawVector, flags: number): RawShape;
+    heightfieldHeights(): Float64Array | undefined;
     heightfieldNCols(): number | undefined;
     heightfieldNRows(): number | undefined;
     heightfieldScale(): RawVector | undefined;
     indices(): Uint32Array | undefined;
     intersectsRay(shapePos: RawVector, shapeRot: RawRotation, rayOrig: RawVector, rayDir: RawVector, maxToi: number): boolean;
     intersectsShape(shapePos1: RawVector, shapeRot1: RawRotation, shape2: RawShape, shapePos2: RawVector, shapeRot2: RawRotation): boolean;
-    static polyline(vertices: Float32Array, indices: Uint32Array): RawShape;
+    static polyline(vertices: Float64Array, indices: Uint32Array): RawShape;
     projectPoint(shapePos: RawVector, shapeRot: RawRotation, point: RawVector, solid: boolean): RawPointProjection;
     radius(): number | undefined;
     static roundCone(halfHeight: number, radius: number, borderRadius: number): RawShape;
-    static roundConvexHull(points: Float32Array, borderRadius: number): RawShape | undefined;
-    static roundConvexMesh(vertices: Float32Array, indices: Uint32Array, borderRadius: number): RawShape | undefined;
+    static roundConvexHull(points: Float64Array, borderRadius: number): RawShape | undefined;
+    static roundConvexMesh(vertices: Float64Array, indices: Uint32Array, borderRadius: number): RawShape | undefined;
     static roundCuboid(hx: number, hy: number, hz: number, borderRadius: number): RawShape;
     static roundCylinder(halfHeight: number, radius: number, borderRadius: number): RawShape;
     roundRadius(): number | undefined;
@@ -1538,7 +1538,7 @@ export class RawShape {
     shapeType(): RawShapeType;
     triMeshFlags(): number | undefined;
     static triangle(p1: RawVector, p2: RawVector, p3: RawVector): RawShape;
-    static trimesh(vertices: Float32Array, indices: Uint32Array, flags: number): RawShape | undefined;
+    static trimesh(vertices: Float64Array, indices: Uint32Array, flags: number): RawShape | undefined;
     /**
      * The vertices of this shape, if it is vertex-based.
      *
@@ -1548,18 +1548,18 @@ export class RawShape {
      * If both `vertices` and `indices` are needed, prefer `convexMeshData` which computes
      * the convex hull only once.
      */
-    vertices(): Float32Array | undefined;
+    vertices(): Float64Array | undefined;
     voxelData(): Int32Array | undefined;
     voxelSize(): RawVector | undefined;
     static voxels(voxel_size: RawVector, grid_coords: Int32Array): RawShape;
-    static voxelsFromPoints(voxel_size: RawVector, points: Float32Array): RawShape;
+    static voxelsFromPoints(voxel_size: RawVector, points: Float64Array): RawShape;
 }
 
 export class RawShapeCastHit {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
-    getComponents(scratch_buffer: Float32Array): void;
+    getComponents(scratch_buffer: Float64Array): void;
 }
 
 export class RawShapeContact {
@@ -1571,7 +1571,7 @@ export class RawShapeContact {
      *
      * Layout: `[distance, point1, point2, normal1, normal2]`.
      */
-    getComponents(scratch_buffer: Float32Array): void;
+    getComponents(scratch_buffer: Float64Array): void;
 }
 
 export enum RawShapeType {
@@ -1688,6 +1688,7 @@ export interface InitOutput {
     readonly __wbg_rawcharactercollision_free: (a: number, b: number) => void;
     readonly __wbg_rawcolliderset_free: (a: number, b: number) => void;
     readonly __wbg_rawcollidershapecasthit_free: (a: number, b: number) => void;
+    readonly __wbg_rawcontactforceevent_free: (a: number, b: number) => void;
     readonly __wbg_rawcontactmanifold_free: (a: number, b: number) => void;
     readonly __wbg_rawcontactsurfaces_free: (a: number, b: number) => void;
     readonly __wbg_rawconvexmeshdata_free: (a: number, b: number) => void;
@@ -1711,8 +1712,8 @@ export interface InitOutput {
     readonly __wbg_rawrigidbodyset_free: (a: number, b: number) => void;
     readonly __wbg_rawserializationpipeline_free: (a: number, b: number) => void;
     readonly __wbg_rawshape_free: (a: number, b: number) => void;
-    readonly __wbg_rawshapecasthit_free: (a: number, b: number) => void;
     readonly __wbg_rawshapecontact_free: (a: number, b: number) => void;
+    readonly __wbg_rawvector_free: (a: number, b: number) => void;
     readonly __wbg_set_rawconvexmeshdata_indices: (a: number, b: number, c: number) => void;
     readonly __wbg_set_rawconvexmeshdata_vertices: (a: number, b: number, c: number) => void;
     readonly rawbroadphase_castRay: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number) => number;
@@ -1754,7 +1755,7 @@ export interface InitOutput {
     readonly rawcolliderset_coFriction: (a: number, b: number) => number;
     readonly rawcolliderset_coFrictionCombineRule: (a: number, b: number) => number;
     readonly rawcolliderset_coHalfExtents: (a: number, b: number, c: number) => number;
-    readonly rawcolliderset_coHalfHeight: (a: number, b: number) => number;
+    readonly rawcolliderset_coHalfHeight: (a: number, b: number, c: number) => void;
     readonly rawcolliderset_coHalfspaceNormal: (a: number, b: number, c: number) => number;
     readonly rawcolliderset_coHeightFieldFlags: (a: number, b: number) => number;
     readonly rawcolliderset_coHeightfieldHeights: (a: number, b: number, c: number) => void;
@@ -1770,12 +1771,12 @@ export interface InitOutput {
     readonly rawcolliderset_coParent: (a: number, b: number, c: number) => void;
     readonly rawcolliderset_coProjectPoint: (a: number, b: number, c: number, d: number) => number;
     readonly rawcolliderset_coPropagateVoxelChange: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
-    readonly rawcolliderset_coRadius: (a: number, b: number) => number;
+    readonly rawcolliderset_coRadius: (a: number, b: number, c: number) => void;
     readonly rawcolliderset_coRestitution: (a: number, b: number) => number;
     readonly rawcolliderset_coRestitutionCombineRule: (a: number, b: number) => number;
     readonly rawcolliderset_coRotation: (a: number, b: number, c: number) => void;
     readonly rawcolliderset_coRotationWrtParent: (a: number, b: number, c: number) => number;
-    readonly rawcolliderset_coRoundRadius: (a: number, b: number) => number;
+    readonly rawcolliderset_coRoundRadius: (a: number, b: number, c: number) => void;
     readonly rawcolliderset_coSetActiveCollisionTypes: (a: number, b: number, c: number) => void;
     readonly rawcolliderset_coSetActiveEvents: (a: number, b: number, c: number) => void;
     readonly rawcolliderset_coSetActiveHooks: (a: number, b: number, c: number) => void;
@@ -1818,7 +1819,6 @@ export interface InitOutput {
     readonly rawcolliderset_len: (a: number) => number;
     readonly rawcolliderset_new: () => number;
     readonly rawcolliderset_remove: (a: number, b: number, c: number, d: number, e: number) => void;
-    readonly rawcollidershapecasthit_colliderHandle: (a: number) => number;
     readonly rawcollidershapecasthit_getComponents: (a: number, b: number) => void;
     readonly rawcontactforceevent_collider2: (a: number) => number;
     readonly rawcontactforceevent_max_force_direction: (a: number, b: number) => void;
@@ -1868,9 +1868,7 @@ export interface InitOutput {
     readonly rawdeserializedworld_takeMultibodyJoints: (a: number) => number;
     readonly rawdeserializedworld_takeNarrowPhase: (a: number) => number;
     readonly rawdynamicraycastvehiclecontroller_add_wheel: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly rawdynamicraycastvehiclecontroller_chassis: (a: number) => number;
     readonly rawdynamicraycastvehiclecontroller_current_vehicle_speed: (a: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_index_forward_axis: (a: number) => number;
     readonly rawdynamicraycastvehiclecontroller_index_up_axis: (a: number) => number;
     readonly rawdynamicraycastvehiclecontroller_new: (a: number) => number;
     readonly rawdynamicraycastvehiclecontroller_num_wheels: (a: number) => number;
@@ -1893,30 +1891,30 @@ export interface InitOutput {
     readonly rawdynamicraycastvehiclecontroller_set_wheel_suspension_stiffness: (a: number, b: number, c: number) => void;
     readonly rawdynamicraycastvehiclecontroller_update_vehicle: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly rawdynamicraycastvehiclecontroller_wheel_axle_cs: (a: number, b: number, c: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_brake: (a: number, b: number) => number;
+    readonly rawdynamicraycastvehiclecontroller_wheel_brake: (a: number, b: number, c: number) => void;
     readonly rawdynamicraycastvehiclecontroller_wheel_chassis_connection_point_cs: (a: number, b: number, c: number) => number;
     readonly rawdynamicraycastvehiclecontroller_wheel_contact_normal_ws: (a: number, b: number, c: number) => number;
     readonly rawdynamicraycastvehiclecontroller_wheel_contact_point_ws: (a: number, b: number, c: number) => number;
     readonly rawdynamicraycastvehiclecontroller_wheel_direction_cs: (a: number, b: number, c: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_engine_force: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_forward_impulse: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_friction_slip: (a: number, b: number) => number;
+    readonly rawdynamicraycastvehiclecontroller_wheel_engine_force: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_forward_impulse: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_friction_slip: (a: number, b: number, c: number) => void;
     readonly rawdynamicraycastvehiclecontroller_wheel_ground_object: (a: number, b: number, c: number) => void;
     readonly rawdynamicraycastvehiclecontroller_wheel_hard_point_ws: (a: number, b: number, c: number) => number;
     readonly rawdynamicraycastvehiclecontroller_wheel_is_in_contact: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_max_suspension_force: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_max_suspension_travel: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_radius: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_rotation: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_side_friction_stiffness: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_side_impulse: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_steering: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_compression: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_force: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_length: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_relaxation: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_rest_length: (a: number, b: number) => number;
-    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_stiffness: (a: number, b: number) => number;
+    readonly rawdynamicraycastvehiclecontroller_wheel_max_suspension_force: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_max_suspension_travel: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_radius: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_rotation: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_side_friction_stiffness: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_side_impulse: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_steering: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_compression: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_force: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_length: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_relaxation: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_rest_length: (a: number, b: number, c: number) => void;
+    readonly rawdynamicraycastvehiclecontroller_wheel_suspension_stiffness: (a: number, b: number, c: number) => void;
     readonly raweventqueue_clear: (a: number) => void;
     readonly raweventqueue_drainCollisionEvents: (a: number, b: number) => void;
     readonly raweventqueue_drainContactForceEvents: (a: number, b: number) => void;
@@ -1968,20 +1966,24 @@ export interface InitOutput {
     readonly rawintegrationparameters_lengthUnit: (a: number) => number;
     readonly rawintegrationparameters_maxCcdSubsteps: (a: number) => number;
     readonly rawintegrationparameters_new: () => number;
-    readonly rawintegrationparameters_normalizedAllowedLinearError: (a: number) => number;
+    readonly rawintegrationparameters_normalizedPredictionDistance: (a: number) => number;
+    readonly rawintegrationparameters_numInternalPgsIterations: (a: number) => number;
+    readonly rawintegrationparameters_numSolverIterations: (a: number) => number;
     readonly rawintegrationparameters_set_contact_natural_frequency: (a: number, b: number) => void;
     readonly rawintegrationparameters_set_dt: (a: number, b: number) => void;
     readonly rawintegrationparameters_set_lengthUnit: (a: number, b: number) => void;
     readonly rawintegrationparameters_set_maxCcdSubsteps: (a: number, b: number) => void;
     readonly rawintegrationparameters_set_normalizedAllowedLinearError: (a: number, b: number) => void;
     readonly rawintegrationparameters_set_normalizedPredictionDistance: (a: number, b: number) => void;
+    readonly rawintegrationparameters_set_numInternalPgsIterations: (a: number, b: number) => void;
+    readonly rawintegrationparameters_set_numSolverIterations: (a: number, b: number) => void;
     readonly rawislandmanager_forEachActiveRigidBodyHandle: (a: number, b: number) => void;
     readonly rawislandmanager_new: () => number;
     readonly rawkinematiccharactercontroller_autostepEnabled: (a: number) => number;
     readonly rawkinematiccharactercontroller_autostepIncludesDynamicBodies: (a: number) => number;
-    readonly rawkinematiccharactercontroller_autostepMaxHeight: (a: number) => number;
-    readonly rawkinematiccharactercontroller_autostepMinWidth: (a: number) => number;
-    readonly rawkinematiccharactercontroller_computeColliderMovement: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => void;
+    readonly rawkinematiccharactercontroller_autostepMaxHeight: (a: number, b: number) => void;
+    readonly rawkinematiccharactercontroller_autostepMinWidth: (a: number, b: number) => void;
+    readonly rawkinematiccharactercontroller_computeColliderMovement: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => void;
     readonly rawkinematiccharactercontroller_computedCollision: (a: number, b: number, c: number) => number;
     readonly rawkinematiccharactercontroller_computedGrounded: (a: number) => number;
     readonly rawkinematiccharactercontroller_computedMovement: (a: number, b: number) => void;
@@ -1989,7 +1991,6 @@ export interface InitOutput {
     readonly rawkinematiccharactercontroller_disableSnapToGround: (a: number) => void;
     readonly rawkinematiccharactercontroller_enableAutostep: (a: number, b: number, c: number, d: number) => void;
     readonly rawkinematiccharactercontroller_enableSnapToGround: (a: number, b: number) => void;
-    readonly rawkinematiccharactercontroller_maxSlopeClimbAngle: (a: number) => number;
     readonly rawkinematiccharactercontroller_minSlopeSlideAngle: (a: number) => number;
     readonly rawkinematiccharactercontroller_new: (a: number) => number;
     readonly rawkinematiccharactercontroller_numComputedCollisions: (a: number) => number;
@@ -2001,7 +2002,7 @@ export interface InitOutput {
     readonly rawkinematiccharactercontroller_setSlideEnabled: (a: number, b: number) => void;
     readonly rawkinematiccharactercontroller_setUp: (a: number, b: number) => void;
     readonly rawkinematiccharactercontroller_slideEnabled: (a: number) => number;
-    readonly rawkinematiccharactercontroller_snapToGroundDistance: (a: number) => number;
+    readonly rawkinematiccharactercontroller_snapToGroundDistance: (a: number, b: number) => void;
     readonly rawkinematiccharactercontroller_snapToGroundEnabled: (a: number) => number;
     readonly rawkinematiccharactercontroller_up: (a: number) => number;
     readonly rawmultibodyjointset_contains: (a: number, b: number) => number;
@@ -2072,7 +2073,6 @@ export interface InitOutput {
     readonly rawpointcolliderprojection_point: (a: number, b: number) => void;
     readonly rawpointprojection_isInside: (a: number) => number;
     readonly rawpointprojection_point: (a: number, b: number) => void;
-    readonly rawraycolliderhit_timeOfImpact: (a: number) => number;
     readonly rawraycolliderintersection_normal: (a: number, b: number) => void;
     readonly rawrayintersection_normal: (a: number, b: number) => void;
     readonly rawrigidbodyset_contains: (a: number, b: number) => number;
@@ -2156,7 +2156,7 @@ export interface InitOutput {
     readonly rawrotation_identity: () => number;
     readonly rawrotation_new: (a: number, b: number, c: number, d: number) => number;
     readonly rawrotation_w: (a: number) => number;
-    readonly rawrotation_x: (a: number) => number;
+    readonly rawrotation_z: (a: number) => number;
     readonly rawsdpmatrix3_elements: (a: number) => number;
     readonly rawserializationpipeline_deserializeAll: (a: number, b: number) => number;
     readonly rawserializationpipeline_serializeAll: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => number;
@@ -2181,7 +2181,7 @@ export interface InitOutput {
     readonly rawshape_cuboid: (a: number, b: number, c: number) => number;
     readonly rawshape_cylinder: (a: number, b: number) => number;
     readonly rawshape_halfExtents: (a: number) => number;
-    readonly rawshape_halfHeight: (a: number) => number;
+    readonly rawshape_halfHeight: (a: number, b: number) => void;
     readonly rawshape_halfspace: (a: number) => number;
     readonly rawshape_halfspaceNormal: (a: number) => number;
     readonly rawshape_heightFieldFlags: (a: number) => number;
@@ -2195,13 +2195,13 @@ export interface InitOutput {
     readonly rawshape_intersectsShape: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly rawshape_polyline: (a: number, b: number, c: number, d: number) => number;
     readonly rawshape_projectPoint: (a: number, b: number, c: number, d: number, e: number) => number;
-    readonly rawshape_radius: (a: number) => number;
+    readonly rawshape_radius: (a: number, b: number) => void;
     readonly rawshape_roundCone: (a: number, b: number, c: number) => number;
     readonly rawshape_roundConvexHull: (a: number, b: number, c: number) => number;
     readonly rawshape_roundConvexMesh: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly rawshape_roundCuboid: (a: number, b: number, c: number, d: number) => number;
     readonly rawshape_roundCylinder: (a: number, b: number, c: number) => number;
-    readonly rawshape_roundRadius: (a: number) => number;
+    readonly rawshape_roundRadius: (a: number, b: number) => void;
     readonly rawshape_roundTriangle: (a: number, b: number, c: number, d: number) => number;
     readonly rawshape_segment: (a: number, b: number) => number;
     readonly rawshape_shapeType: (a: number) => number;
@@ -2226,7 +2226,7 @@ export interface InitOutput {
     readonly rawvector_zxy: (a: number) => number;
     readonly rawvector_zyx: (a: number) => number;
     readonly rawvhacdparameters_convex_hull_approximation: (a: number) => number;
-    readonly rawvhacdparameters_convex_hull_downsampling: (a: number) => number;
+    readonly rawvhacdparameters_max_convex_hulls: (a: number) => number;
     readonly rawvhacdparameters_new: () => number;
     readonly rawvhacdparameters_plane_downsampling: (a: number) => number;
     readonly rawvhacdparameters_resolution: (a: number) => number;
@@ -2241,37 +2241,37 @@ export interface InitOutput {
     readonly version: (a: number) => void;
     readonly rawraycolliderintersection_featureId: (a: number) => number;
     readonly rawrayintersection_featureId: (a: number) => number;
+    readonly rawcollidershapecasthit_colliderHandle: (a: number) => number;
     readonly rawcontactforceevent_collider1: (a: number) => number;
-    readonly rawintegrationparameters_normalizedPredictionDistance: (a: number) => number;
-    readonly rawintegrationparameters_numInternalPgsIterations: (a: number) => number;
-    readonly rawintegrationparameters_numSolverIterations: (a: number) => number;
+    readonly rawdynamicraycastvehiclecontroller_chassis: (a: number) => number;
+    readonly rawdynamicraycastvehiclecontroller_index_forward_axis: (a: number) => number;
+    readonly rawintegrationparameters_normalizedAllowedLinearError: (a: number) => number;
+    readonly rawkinematiccharactercontroller_maxSlopeClimbAngle: (a: number) => number;
     readonly rawkinematiccharactercontroller_normalNudgeFactor: (a: number) => number;
     readonly rawraycolliderhit_colliderHandle: (a: number) => number;
+    readonly rawraycolliderhit_timeOfImpact: (a: number) => number;
     readonly rawraycolliderintersection_colliderHandle: (a: number) => number;
     readonly rawraycolliderintersection_featureType: (a: number) => number;
     readonly rawraycolliderintersection_time_of_impact: (a: number) => number;
     readonly rawrayintersection_featureType: (a: number) => number;
     readonly rawrayintersection_time_of_impact: (a: number) => number;
+    readonly rawrotation_x: (a: number) => number;
     readonly rawrotation_y: (a: number) => number;
-    readonly rawrotation_z: (a: number) => number;
     readonly rawvector_x: (a: number) => number;
     readonly rawvector_y: (a: number) => number;
     readonly rawvector_z: (a: number) => number;
     readonly rawvhacdparameters_alpha: (a: number) => number;
     readonly rawvhacdparameters_beta: (a: number) => number;
     readonly rawvhacdparameters_concavity: (a: number) => number;
-    readonly rawvhacdparameters_max_convex_hulls: (a: number) => number;
+    readonly rawvhacdparameters_convex_hull_downsampling: (a: number) => number;
     readonly reserve_memory: (a: number) => void;
     readonly rawserializationpipeline_new: () => number;
-    readonly __wbg_rawcontactforceevent_free: (a: number, b: number) => void;
     readonly __wbg_rawcontactpair_free: (a: number, b: number) => void;
     readonly __wbg_rawraycolliderintersection_free: (a: number, b: number) => void;
     readonly __wbg_rawrotation_free: (a: number, b: number) => void;
     readonly __wbg_rawsdpmatrix3_free: (a: number, b: number) => void;
-    readonly __wbg_rawvector_free: (a: number, b: number) => void;
+    readonly __wbg_rawshapecasthit_free: (a: number, b: number) => void;
     readonly __wbg_rawvhacdparameters_free: (a: number, b: number) => void;
-    readonly rawintegrationparameters_set_numInternalPgsIterations: (a: number, b: number) => void;
-    readonly rawintegrationparameters_set_numSolverIterations: (a: number, b: number) => void;
     readonly rawvector_set_x: (a: number, b: number) => void;
     readonly rawcolliderset_isHandleValid: (a: number, b: number) => number;
     readonly __wbindgen_export: (a: number) => void;

@@ -455,7 +455,7 @@ var RawCharacterCollision = class {
     return ret;
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   translationDeltaApplied(scratch_buffer) {
     try {
@@ -465,7 +465,7 @@ var RawCharacterCollision = class {
     }
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   translationDeltaRemaining(scratch_buffer) {
     try {
@@ -475,7 +475,7 @@ var RawCharacterCollision = class {
     }
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   worldNormal1(scratch_buffer) {
     try {
@@ -485,7 +485,7 @@ var RawCharacterCollision = class {
     }
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   worldNormal2(scratch_buffer) {
     try {
@@ -495,7 +495,7 @@ var RawCharacterCollision = class {
     }
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   worldWitness1(scratch_buffer) {
     try {
@@ -505,7 +505,7 @@ var RawCharacterCollision = class {
     }
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   worldWitness2(scratch_buffer) {
     try {
@@ -730,7 +730,7 @@ var RawColliderSet = class _RawColliderSet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   coHalfExtents(handle, scratch_buffer) {
@@ -747,15 +747,22 @@ var RawColliderSet = class _RawColliderSet {
    * @returns {number | undefined}
    */
   coHalfHeight(handle) {
-    const ret = wasm.rawcolliderset_coHalfHeight(this.__wbg_ptr, handle);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawcolliderset_coHalfHeight(retptr, this.__wbg_ptr, handle);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * The outward normal of this collider if it has a half-space shape.
    *
    * Returns `false` if it doesn’t have a half-space shape.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   coHalfspaceNormal(handle, scratch_buffer) {
@@ -777,7 +784,7 @@ var RawColliderSet = class _RawColliderSet {
   /**
    * The height of this heightfield if it is one.
    * @param {number} handle
-   * @returns {Float32Array | undefined}
+   * @returns {Float64Array | undefined}
    */
   coHeightfieldHeights(handle) {
     try {
@@ -787,8 +794,8 @@ var RawColliderSet = class _RawColliderSet {
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
       let v1;
       if (r0 !== 0) {
-        v1 = getArrayF32FromWasm0(r0, r1).slice();
-        wasm.__wbindgen_export2(r0, r1 * 4, 4);
+        v1 = getArrayF64FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export2(r0, r1 * 8, 8);
       }
       return v1;
     } finally {
@@ -819,7 +826,7 @@ var RawColliderSet = class _RawColliderSet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   coHeightfieldScale(handle, scratch_buffer) {
@@ -953,8 +960,15 @@ var RawColliderSet = class _RawColliderSet {
    * @returns {number | undefined}
    */
   coRadius(handle) {
-    const ret = wasm.rawcolliderset_coRadius(this.__wbg_ptr, handle);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawcolliderset_coRadius(retptr, this.__wbg_ptr, handle);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * The restitution coefficient of this collider.
@@ -979,7 +993,7 @@ var RawColliderSet = class _RawColliderSet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   coRotation(handle, scratch_buffer) {
     try {
@@ -996,7 +1010,7 @@ var RawColliderSet = class _RawColliderSet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   coRotationWrtParent(handle, scratch_buffer) {
@@ -1013,8 +1027,15 @@ var RawColliderSet = class _RawColliderSet {
    * @returns {number | undefined}
    */
   coRoundRadius(handle) {
-    const ret = wasm.rawcolliderset_coRoundRadius(this.__wbg_ptr, handle);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawcolliderset_coRoundRadius(retptr, this.__wbg_ptr, handle);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} handle
@@ -1274,7 +1295,7 @@ var RawColliderSet = class _RawColliderSet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   coTranslation(handle, scratch_buffer) {
     try {
@@ -1291,7 +1312,7 @@ var RawColliderSet = class _RawColliderSet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   coTranslationWrtParent(handle, scratch_buffer) {
@@ -1317,7 +1338,7 @@ var RawColliderSet = class _RawColliderSet {
    * `try_convex_hull`, so they may differ in count and order from the points the shape
    * was built from. This guarantees the result can be used to reconstruct the shape.
    * @param {number} handle
-   * @returns {Float32Array | undefined}
+   * @returns {Float64Array | undefined}
    */
   coVertices(handle) {
     try {
@@ -1327,8 +1348,8 @@ var RawColliderSet = class _RawColliderSet {
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
       let v1;
       if (r0 !== 0) {
-        v1 = getArrayF32FromWasm0(r0, r1).slice();
-        wasm.__wbindgen_export2(r0, r1 * 4, 4);
+        v1 = getArrayF64FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export2(r0, r1 * 8, 8);
       }
       return v1;
     } finally {
@@ -1501,7 +1522,7 @@ var RawColliderShapeCastHit = class _RawColliderShapeCastHit {
     return ret;
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   getComponents(scratch_buffer) {
     try {
@@ -1547,7 +1568,7 @@ var RawContactForceEvent = class _RawContactForceEvent {
   }
   /**
    * The world-space (unit) direction of the force with strongest magnitude.
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   max_force_direction(scratch_buffer) {
     try {
@@ -1566,7 +1587,7 @@ var RawContactForceEvent = class _RawContactForceEvent {
   }
   /**
    * The sum of all the forces between the two colliders.
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   total_force(scratch_buffer) {
     try {
@@ -1590,7 +1611,7 @@ var RawContactForceEvent = class _RawContactForceEvent {
   /**
    * BaseHalf (0003): the sum of the friction forces the first collider gave the second over the step, along their
    * surfaces: what `total_force`, along the normals alone, leaves out.
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   total_friction_force(scratch_buffer) {
     try {
@@ -1652,7 +1673,7 @@ var RawContactManifold = class _RawContactManifold {
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   contact_local_p1(i, scratch_buffer) {
@@ -1665,7 +1686,7 @@ var RawContactManifold = class _RawContactManifold {
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   contact_local_p2(i, scratch_buffer) {
@@ -1700,7 +1721,7 @@ var RawContactManifold = class _RawContactManifold {
     return ret;
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   local_n1(scratch_buffer) {
     try {
@@ -1710,7 +1731,7 @@ var RawContactManifold = class _RawContactManifold {
     }
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   local_n2(scratch_buffer) {
     try {
@@ -1720,7 +1741,7 @@ var RawContactManifold = class _RawContactManifold {
     }
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   normal(scratch_buffer) {
     try {
@@ -1761,7 +1782,7 @@ var RawContactManifold = class _RawContactManifold {
   /**
    * @param {RawRigidBodySet} bodies
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   solver_contact_point(bodies, i, scratch_buffer) {
@@ -1775,7 +1796,7 @@ var RawContactManifold = class _RawContactManifold {
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   solver_contact_tangent_velocity(i, scratch_buffer) {
     try {
@@ -1941,7 +1962,7 @@ var RawConvexMeshData = class _RawConvexMeshData {
     }
   }
   /**
-   * @returns {Float32Array}
+   * @returns {Float64Array}
    */
   get vertices() {
     try {
@@ -1949,8 +1970,8 @@ var RawConvexMeshData = class _RawConvexMeshData {
       wasm.__wbg_get_rawconvexmeshdata_vertices(retptr, this.__wbg_ptr);
       var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-      var v1 = getArrayF32FromWasm0(r0, r1).slice();
-      wasm.__wbindgen_export2(r0, r1 * 4, 4);
+      var v1 = getArrayF64FromWasm0(r0, r1).slice();
+      wasm.__wbindgen_export2(r0, r1 * 8, 8);
       return v1;
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16);
@@ -1965,10 +1986,10 @@ var RawConvexMeshData = class _RawConvexMeshData {
     wasm.__wbg_set_rawconvexmeshdata_indices(this.__wbg_ptr, ptr0, len0);
   }
   /**
-   * @param {Float32Array} arg0
+   * @param {Float64Array} arg0
    */
   set vertices(arg0) {
-    const ptr0 = passArrayF32ToWasm0(arg0, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(arg0, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     wasm.__wbg_set_rawconvexmeshdata_vertices(this.__wbg_ptr, ptr0, len0);
   }
@@ -1986,7 +2007,7 @@ var RawDebugRenderPipeline = class {
     wasm.__wbg_rawdebugrenderpipeline_free(ptr, 0);
   }
   /**
-   * @returns {Float32Array}
+   * @returns {Float64Array}
    */
   colors() {
     const ret = wasm.rawdebugrenderpipeline_colors(this.__wbg_ptr);
@@ -2020,7 +2041,7 @@ var RawDebugRenderPipeline = class {
     }
   }
   /**
-   * @returns {Float32Array}
+   * @returns {Float64Array}
    */
   vertices() {
     const ret = wasm.rawdebugrenderpipeline_vertices(this.__wbg_ptr);
@@ -2321,7 +2342,7 @@ var RawDynamicRayCastVehicleController = class {
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   wheel_axle_cs(i, scratch_buffer) {
@@ -2337,12 +2358,19 @@ var RawDynamicRayCastVehicleController = class {
    * @returns {number | undefined}
    */
   wheel_brake(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_brake(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_brake(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   wheel_chassis_connection_point_cs(i, scratch_buffer) {
@@ -2355,7 +2383,7 @@ var RawDynamicRayCastVehicleController = class {
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   wheel_contact_normal_ws(i, scratch_buffer) {
@@ -2368,7 +2396,7 @@ var RawDynamicRayCastVehicleController = class {
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   wheel_contact_point_ws(i, scratch_buffer) {
@@ -2381,7 +2409,7 @@ var RawDynamicRayCastVehicleController = class {
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   wheel_direction_cs(i, scratch_buffer) {
@@ -2397,24 +2425,45 @@ var RawDynamicRayCastVehicleController = class {
    * @returns {number | undefined}
    */
   wheel_engine_force(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_engine_force(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_engine_force(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_forward_impulse(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_forward_impulse(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_forward_impulse(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_friction_slip(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_friction_slip(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_friction_slip(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
@@ -2433,7 +2482,7 @@ var RawDynamicRayCastVehicleController = class {
   }
   /**
    * @param {number} i
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    * @returns {boolean}
    */
   wheel_hard_point_ws(i, scratch_buffer) {
@@ -2457,104 +2506,195 @@ var RawDynamicRayCastVehicleController = class {
    * @returns {number | undefined}
    */
   wheel_max_suspension_force(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_max_suspension_force(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_max_suspension_force(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_max_suspension_travel(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_max_suspension_travel(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_max_suspension_travel(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_radius(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_radius(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_radius(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_rotation(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_rotation(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_rotation(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_side_friction_stiffness(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_side_friction_stiffness(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_side_friction_stiffness(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_side_impulse(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_side_impulse(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_side_impulse(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_steering(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_steering(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_steering(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_suspension_compression(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_compression(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_compression(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_suspension_force(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_force(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_force(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_suspension_length(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_length(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_length(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_suspension_relaxation(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_relaxation(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_relaxation(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_suspension_rest_length(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_rest_length(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_rest_length(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} i
    * @returns {number | undefined}
    */
   wheel_suspension_stiffness(i) {
-    const ret = wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_stiffness(this.__wbg_ptr, i);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawdynamicraycastvehiclecontroller_wheel_suspension_stiffness(retptr, this.__wbg_ptr, i);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
 };
 if (Symbol.dispose) RawDynamicRayCastVehicleController.prototype[Symbol.dispose] = RawDynamicRayCastVehicleController.prototype.free;
@@ -2860,7 +3000,7 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
    * The second anchor gives the position of the points application point on the
    * local frame of the second rigid-body it is attached to.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   jointAnchor1(handle, scratch_buffer) {
     try {
@@ -2875,7 +3015,7 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
    * The second anchor gives the position of the points application point on the
    * local frame of the second rigid-body it is attached to.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   jointAnchor2(handle, scratch_buffer) {
     try {
@@ -2952,7 +3092,7 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
   /**
    * The angular part of the joint’s local frame relative to the first rigid-body it is attached to.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   jointFrameX1(handle, scratch_buffer) {
     try {
@@ -2964,7 +3104,7 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
   /**
    * The angular part of the joint’s local frame relative to the second rigid-body it is attached to.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   jointFrameX2(handle, scratch_buffer) {
     try {
@@ -3378,15 +3518,29 @@ var RawKinematicCharacterController = class {
    * @returns {number | undefined}
    */
   autostepMaxHeight() {
-    const ret = wasm.rawkinematiccharactercontroller_autostepMaxHeight(this.__wbg_ptr);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawkinematiccharactercontroller_autostepMaxHeight(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @returns {number | undefined}
    */
   autostepMinWidth() {
-    const ret = wasm.rawkinematiccharactercontroller_autostepMinWidth(this.__wbg_ptr);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawkinematiccharactercontroller_autostepMinWidth(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} dt
@@ -3409,7 +3563,7 @@ var RawKinematicCharacterController = class {
       _assertClass(bodies, RawRigidBodySet);
       _assertClass(colliders, RawColliderSet);
       _assertClass(desired_translation_delta, RawVector);
-      wasm.rawkinematiccharactercontroller_computeColliderMovement(this.__wbg_ptr, dt, broad_phase.__wbg_ptr, narrow_phase.__wbg_ptr, bodies.__wbg_ptr, colliders.__wbg_ptr, collider_handle, desired_translation_delta.__wbg_ptr, apply_impulses_to_dynamic_bodies, isLikeNone(character_mass) ? Number.MAX_SAFE_INTEGER : Math.fround(character_mass), filter_flags, isLikeNone(filter_groups) ? Number.MAX_SAFE_INTEGER : filter_groups >>> 0, addBorrowedObject(filter_predicate));
+      wasm.rawkinematiccharactercontroller_computeColliderMovement(this.__wbg_ptr, dt, broad_phase.__wbg_ptr, narrow_phase.__wbg_ptr, bodies.__wbg_ptr, colliders.__wbg_ptr, collider_handle, desired_translation_delta.__wbg_ptr, apply_impulses_to_dynamic_bodies, !isLikeNone(character_mass), isLikeNone(character_mass) ? 0 : character_mass, filter_flags, isLikeNone(filter_groups) ? Number.MAX_SAFE_INTEGER : filter_groups >>> 0, addBorrowedObject(filter_predicate));
     } finally {
       heap[stack_pointer++] = void 0;
     }
@@ -3432,7 +3586,7 @@ var RawKinematicCharacterController = class {
     return ret !== 0;
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   computedMovement(scratch_buffer) {
     try {
@@ -3553,8 +3707,15 @@ var RawKinematicCharacterController = class {
    * @returns {number | undefined}
    */
   snapToGroundDistance() {
-    const ret = wasm.rawkinematiccharactercontroller_snapToGroundDistance(this.__wbg_ptr);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawkinematiccharactercontroller_snapToGroundDistance(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @returns {boolean}
@@ -4142,7 +4303,7 @@ var RawPidController = class {
    * @param {number} rb_handle
    * @param {RawRotation} target_rotation
    * @param {RawVector} target_angvel
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   angular_correction(dt, bodies, rb_handle, target_rotation, target_angvel, scratch_buffer) {
     try {
@@ -4186,7 +4347,7 @@ var RawPidController = class {
    * @param {number} rb_handle
    * @param {RawVector} target_translation
    * @param {RawVector} target_linvel
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   linear_correction(dt, bodies, rb_handle, target_translation, target_linvel, scratch_buffer) {
     try {
@@ -4289,7 +4450,7 @@ var RawPointColliderProjection = class _RawPointColliderProjection {
   }
   /**
    * Writes the projected point components into the given scratch buffer.
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   point(scratch_buffer) {
     try {
@@ -4326,7 +4487,7 @@ var RawPointProjection = class _RawPointProjection {
   }
   /**
    * Writes the projected point components into the given scratch buffer.
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   point(scratch_buffer) {
     try {
@@ -4410,7 +4571,7 @@ var RawRayColliderIntersection = class _RawRayColliderIntersection {
   }
   /**
    * Writes the hit normal components into the given scratch buffer.
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   normal(scratch_buffer) {
     try {
@@ -4461,7 +4622,7 @@ var RawRayIntersection = class _RawRayIntersection {
   }
   /**
    * Writes the hit normal components into the given scratch buffer.
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   normal(scratch_buffer) {
     try {
@@ -4648,7 +4809,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbAngvel(handle, scratch_buffer) {
     try {
@@ -4740,7 +4901,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbEffectiveAngularInertia(handle, scratch_buffer) {
     try {
@@ -4755,7 +4916,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbEffectiveInvMass(handle, scratch_buffer) {
     try {
@@ -4771,7 +4932,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbEffectiveWorldInvInertia(handle, scratch_buffer) {
     try {
@@ -4822,7 +4983,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbInvPrincipalInertia(handle, scratch_buffer) {
     try {
@@ -4908,7 +5069,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbLinvel(handle, scratch_buffer) {
     try {
@@ -4923,7 +5084,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbLocalCom(handle, scratch_buffer) {
     try {
@@ -4967,7 +5128,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbNextRotation(handle, scratch_buffer) {
     try {
@@ -4986,7 +5147,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbNextTranslation(handle, scratch_buffer) {
     try {
@@ -5010,7 +5171,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbPrincipalInertia(handle, scratch_buffer) {
     try {
@@ -5025,7 +5186,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbPrincipalInertiaLocalFrame(handle, scratch_buffer) {
     try {
@@ -5064,7 +5225,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbRotation(handle, scratch_buffer) {
     try {
@@ -5321,7 +5482,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbTranslation(handle, scratch_buffer) {
     try {
@@ -5346,7 +5507,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbUserForce(handle, scratch_buffer) {
     try {
@@ -5362,7 +5523,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbUserTorque(handle, scratch_buffer) {
     try {
@@ -5378,7 +5539,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
    * @param {RawVector} point
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbVelocityAtPoint(handle, point, scratch_buffer) {
     try {
@@ -5407,7 +5568,7 @@ var RawRigidBodySet = class _RawRigidBodySet {
    * # Parameters
    * - `scratch_buffer`: The array to be populated.
    * @param {number} handle
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   rbWorldCom(handle, scratch_buffer) {
     try {
@@ -5526,7 +5687,7 @@ var RawSdpMatrix3 = class {
   }
   /**
    * Row major list of the upper-triangular part of the symmetric matrix.
-   * @returns {Float32Array}
+   * @returns {Float64Array}
    */
   elements() {
     const ret = wasm.rawsdpmatrix3_elements(this.__wbg_ptr);
@@ -5686,16 +5847,16 @@ var RawShape = class _RawShape {
   }
   /**
    * @param {RawShape[]} shapes
-   * @param {Float32Array} positions
-   * @param {Float32Array} rotations
+   * @param {Float64Array} positions
+   * @param {Float64Array} rotations
    * @returns {RawShape}
    */
   static compound(shapes, positions, rotations) {
     const ptr0 = passArrayJsValueToWasm0(shapes, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
-    const ptr1 = passArrayF32ToWasm0(positions, wasm.__wbindgen_export3);
+    const ptr1 = passArrayF64ToWasm0(positions, wasm.__wbindgen_export3);
     const len1 = WASM_VECTOR_LEN;
-    const ptr2 = passArrayF32ToWasm0(rotations, wasm.__wbindgen_export3);
+    const ptr2 = passArrayF64ToWasm0(rotations, wasm.__wbindgen_export3);
     const len2 = WASM_VECTOR_LEN;
     const ret = wasm.rawshape_compound(ptr0, len0, ptr1, len1, ptr2, len2);
     return _RawShape.__wrap(ret);
@@ -5772,12 +5933,12 @@ var RawShape = class _RawShape {
     return ret !== 0;
   }
   /**
-   * @param {Float32Array} vertices
+   * @param {Float64Array} vertices
    * @param {Uint32Array} indices
    * @returns {RawShape | undefined}
    */
   static convexDecomposition(vertices, indices) {
-    const ptr0 = passArrayF32ToWasm0(vertices, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(vertices, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_export3);
     const len1 = WASM_VECTOR_LEN;
@@ -5785,13 +5946,13 @@ var RawShape = class _RawShape {
     return ret === 0 ? void 0 : _RawShape.__wrap(ret);
   }
   /**
-   * @param {Float32Array} vertices
+   * @param {Float64Array} vertices
    * @param {Uint32Array} indices
    * @param {RawVHACDParameters} params
    * @returns {RawShape | undefined}
    */
   static convexDecompositionWithParams(vertices, indices, params) {
-    const ptr0 = passArrayF32ToWasm0(vertices, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(vertices, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_export3);
     const len1 = WASM_VECTOR_LEN;
@@ -5800,22 +5961,22 @@ var RawShape = class _RawShape {
     return ret === 0 ? void 0 : _RawShape.__wrap(ret);
   }
   /**
-   * @param {Float32Array} points
+   * @param {Float64Array} points
    * @returns {RawShape | undefined}
    */
   static convexHull(points) {
-    const ptr0 = passArrayF32ToWasm0(points, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(points, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.rawshape_convexHull(ptr0, len0);
     return ret === 0 ? void 0 : _RawShape.__wrap(ret);
   }
   /**
-   * @param {Float32Array} vertices
+   * @param {Float64Array} vertices
    * @param {Uint32Array} indices
    * @returns {RawShape | undefined}
    */
   static convexMesh(vertices, indices) {
-    const ptr0 = passArrayF32ToWasm0(vertices, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(vertices, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_export3);
     const len1 = WASM_VECTOR_LEN;
@@ -5865,8 +6026,15 @@ var RawShape = class _RawShape {
    * @returns {number | undefined}
    */
   halfHeight() {
-    const ret = wasm.rawshape_halfHeight(this.__wbg_ptr);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawshape_halfHeight(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {RawVector} normal
@@ -5894,20 +6062,20 @@ var RawShape = class _RawShape {
   /**
    * @param {number} nrows
    * @param {number} ncols
-   * @param {Float32Array} heights
+   * @param {Float64Array} heights
    * @param {RawVector} scale
    * @param {number} flags
    * @returns {RawShape}
    */
   static heightfield(nrows, ncols, heights, scale, flags) {
-    const ptr0 = passArrayF32ToWasm0(heights, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(heights, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     _assertClass(scale, RawVector);
     const ret = wasm.rawshape_heightfield(nrows, ncols, ptr0, len0, scale.__wbg_ptr, flags);
     return _RawShape.__wrap(ret);
   }
   /**
-   * @returns {Float32Array | undefined}
+   * @returns {Float64Array | undefined}
    */
   heightfieldHeights() {
     try {
@@ -5917,8 +6085,8 @@ var RawShape = class _RawShape {
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
       let v1;
       if (r0 !== 0) {
-        v1 = getArrayF32FromWasm0(r0, r1).slice();
-        wasm.__wbindgen_export2(r0, r1 * 4, 4);
+        v1 = getArrayF64FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export2(r0, r1 * 8, 8);
       }
       return v1;
     } finally {
@@ -5999,12 +6167,12 @@ var RawShape = class _RawShape {
     return ret !== 0;
   }
   /**
-   * @param {Float32Array} vertices
+   * @param {Float64Array} vertices
    * @param {Uint32Array} indices
    * @returns {RawShape}
    */
   static polyline(vertices, indices) {
-    const ptr0 = passArrayF32ToWasm0(vertices, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(vertices, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_export3);
     const len1 = WASM_VECTOR_LEN;
@@ -6029,8 +6197,15 @@ var RawShape = class _RawShape {
    * @returns {number | undefined}
    */
   radius() {
-    const ret = wasm.rawshape_radius(this.__wbg_ptr);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawshape_radius(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {number} halfHeight
@@ -6043,24 +6218,24 @@ var RawShape = class _RawShape {
     return _RawShape.__wrap(ret);
   }
   /**
-   * @param {Float32Array} points
+   * @param {Float64Array} points
    * @param {number} borderRadius
    * @returns {RawShape | undefined}
    */
   static roundConvexHull(points, borderRadius) {
-    const ptr0 = passArrayF32ToWasm0(points, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(points, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.rawshape_roundConvexHull(ptr0, len0, borderRadius);
     return ret === 0 ? void 0 : _RawShape.__wrap(ret);
   }
   /**
-   * @param {Float32Array} vertices
+   * @param {Float64Array} vertices
    * @param {Uint32Array} indices
    * @param {number} borderRadius
    * @returns {RawShape | undefined}
    */
   static roundConvexMesh(vertices, indices, borderRadius) {
-    const ptr0 = passArrayF32ToWasm0(vertices, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(vertices, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_export3);
     const len1 = WASM_VECTOR_LEN;
@@ -6092,8 +6267,15 @@ var RawShape = class _RawShape {
    * @returns {number | undefined}
    */
   roundRadius() {
-    const ret = wasm.rawshape_roundRadius(this.__wbg_ptr);
-    return ret === Number.MAX_SAFE_INTEGER ? void 0 : ret;
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+      wasm.rawshape_roundRadius(retptr, this.__wbg_ptr);
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+      var r2 = getDataViewMemory0().getFloat64(retptr + 8 * 1, true);
+      return r0 === 0 ? void 0 : r2;
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16);
+    }
   }
   /**
    * @param {RawVector} p1
@@ -6148,13 +6330,13 @@ var RawShape = class _RawShape {
     return _RawShape.__wrap(ret);
   }
   /**
-   * @param {Float32Array} vertices
+   * @param {Float64Array} vertices
    * @param {Uint32Array} indices
    * @param {number} flags
    * @returns {RawShape | undefined}
    */
   static trimesh(vertices, indices, flags) {
-    const ptr0 = passArrayF32ToWasm0(vertices, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(vertices, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ptr1 = passArray32ToWasm0(indices, wasm.__wbindgen_export3);
     const len1 = WASM_VECTOR_LEN;
@@ -6169,7 +6351,7 @@ var RawShape = class _RawShape {
    * was built from), ensuring the result can be fed back to `RawShape::convexMesh`.
    * If both `vertices` and `indices` are needed, prefer `convexMeshData` which computes
    * the convex hull only once.
-   * @returns {Float32Array | undefined}
+   * @returns {Float64Array | undefined}
    */
   vertices() {
     try {
@@ -6179,8 +6361,8 @@ var RawShape = class _RawShape {
       var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
       let v1;
       if (r0 !== 0) {
-        v1 = getArrayF32FromWasm0(r0, r1).slice();
-        wasm.__wbindgen_export2(r0, r1 * 4, 4);
+        v1 = getArrayF64FromWasm0(r0, r1).slice();
+        wasm.__wbindgen_export2(r0, r1 * 8, 8);
       }
       return v1;
     } finally {
@@ -6227,12 +6409,12 @@ var RawShape = class _RawShape {
   }
   /**
    * @param {RawVector} voxel_size
-   * @param {Float32Array} points
+   * @param {Float64Array} points
    * @returns {RawShape}
    */
   static voxelsFromPoints(voxel_size, points) {
     _assertClass(voxel_size, RawVector);
-    const ptr0 = passArrayF32ToWasm0(points, wasm.__wbindgen_export3);
+    const ptr0 = passArrayF64ToWasm0(points, wasm.__wbindgen_export3);
     const len0 = WASM_VECTOR_LEN;
     const ret = wasm.rawshape_voxelsFromPoints(voxel_size.__wbg_ptr, ptr0, len0);
     return _RawShape.__wrap(ret);
@@ -6257,7 +6439,7 @@ var RawShapeCastHit = class _RawShapeCastHit {
     wasm.__wbg_rawshapecasthit_free(ptr, 0);
   }
   /**
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   getComponents(scratch_buffer) {
     try {
@@ -6289,7 +6471,7 @@ var RawShapeContact = class _RawShapeContact {
    * Writes the contact components into the given scratch buffer.
    *
    * Layout: `[distance, point1, point2, normal1, normal2]`.
-   * @param {Float32Array} scratch_buffer
+   * @param {Float64Array} scratch_buffer
    */
   getComponents(scratch_buffer) {
     try {
@@ -6669,11 +6851,11 @@ function __wbg_get_imports() {
         return addHeapObject(ret);
       }, arguments);
     },
-    __wbg_length_1009454859bb3e03: function(arg0) {
+    __wbg_length_36bd29c6848c2144: function(arg0) {
       const ret = getObject(arg0).length;
       return ret;
     },
-    __wbg_length_36bd29c6848c2144: function(arg0) {
+    __wbg_length_46f80504ebb6ebb4: function(arg0) {
       const ret = getObject(arg0).length;
       return ret;
     },
@@ -6681,8 +6863,8 @@ function __wbg_get_imports() {
       const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
       return addHeapObject(ret);
     },
-    __wbg_new_with_length_ef112d2291d8ab95: function(arg0) {
-      const ret = new Float32Array(arg0 >>> 0);
+    __wbg_new_with_length_c6dc3c01aae43e21: function(arg0) {
+      const ret = new Float64Array(arg0 >>> 0);
       return addHeapObject(ret);
     },
     __wbg_now_e7c6795a7f81e10f: function(arg0) {
@@ -6708,10 +6890,10 @@ function __wbg_get_imports() {
       const ret = RawShape.__unwrap(getObject(arg0));
       return ret;
     },
-    __wbg_set_577f5f7485b6744e: function(arg0, arg1, arg2) {
-      getObject(arg0).set(getArrayF32FromWasm0(arg1, arg2));
+    __wbg_set_22c3e3730946c809: function(arg0, arg1, arg2) {
+      getObject(arg0).set(getArrayF64FromWasm0(arg1, arg2));
     },
-    __wbg_set_index_aac0f95bd3ef91b6: function(arg0, arg1, arg2) {
+    __wbg_set_index_62f35f223fae1b0f: function(arg0, arg1, arg2) {
       getObject(arg0)[arg1 >>> 0] = arg2;
     },
     __wbg_static_accessor_GLOBAL_THIS_466428f93b4eaa76: function() {
@@ -6880,9 +7062,9 @@ function dropObject(idx) {
   heap[idx] = heap_next;
   heap_next = idx;
 }
-function getArrayF32FromWasm0(ptr, len) {
+function getArrayF64FromWasm0(ptr, len) {
   ptr = ptr >>> 0;
-  return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+  return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
 }
 function getArrayI32FromWasm0(ptr, len) {
   ptr = ptr >>> 0;
@@ -6903,12 +7085,12 @@ function getDataViewMemory0() {
   }
   return cachedDataViewMemory0;
 }
-var cachedFloat32ArrayMemory0 = null;
-function getFloat32ArrayMemory0() {
-  if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
-    cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
+var cachedFloat64ArrayMemory0 = null;
+function getFloat64ArrayMemory0() {
+  if (cachedFloat64ArrayMemory0 === null || cachedFloat64ArrayMemory0.byteLength === 0) {
+    cachedFloat64ArrayMemory0 = new Float64Array(wasm.memory.buffer);
   }
-  return cachedFloat32ArrayMemory0;
+  return cachedFloat64ArrayMemory0;
 }
 var cachedInt32ArrayMemory0 = null;
 function getInt32ArrayMemory0() {
@@ -6956,9 +7138,9 @@ function passArray32ToWasm0(arg, malloc) {
   WASM_VECTOR_LEN = arg.length;
   return ptr;
 }
-function passArrayF32ToWasm0(arg, malloc) {
-  const ptr = malloc(arg.length * 4, 4) >>> 0;
-  getFloat32ArrayMemory0().set(arg, ptr / 4);
+function passArrayF64ToWasm0(arg, malloc) {
+  const ptr = malloc(arg.length * 8, 8) >>> 0;
+  getFloat64ArrayMemory0().set(arg, ptr / 8);
   WASM_VECTOR_LEN = arg.length;
   return ptr;
 }
@@ -6999,7 +7181,7 @@ function __wbg_finalize_init(instance, module2) {
   wasm = instance.exports;
   wasmModule = module2;
   cachedDataViewMemory0 = null;
-  cachedFloat32ArrayMemory0 = null;
+  cachedFloat64ArrayMemory0 = null;
   cachedInt32ArrayMemory0 = null;
   cachedUint32ArrayMemory0 = null;
   cachedUint8ArrayMemory0 = null;
@@ -7063,7 +7245,7 @@ async function __wbg_init(module_or_path) {
 }
 
 // gen3d/math.ts
-var scratchBuffer = new Float32Array(16);
+var scratchBuffer = new Float64Array(16);
 var Vector3 = class {
   x;
   y;
@@ -11704,7 +11886,7 @@ var Voxels = class extends Shape {
    * @param data - Defines the set of voxels. If this is a `Int32Array` then
    *               each voxel is defined from its (signed) grid coordinates,
    *               with 3 (resp 2) contiguous integers per voxel in 3D (resp 2D).
-   *               If this is a `Float32Array`, each voxel will be such that
+   *               If this is a `Float64Array`, each voxel will be such that
    *               they contain at least one point from this array (where each
    *               point is defined from 3 (resp 2) contiguous numbers per point
    *               in 3D (resp 2D).
@@ -11797,13 +11979,13 @@ var Compound = class _Compound extends Shape {
   }
   intoRaw() {
     const rawShapes = this.shapes.map((s) => s.intoRaw());
-    const positions = new Float32Array(this.positions.length * 3);
+    const positions = new Float64Array(this.positions.length * 3);
     this.positions.forEach((pos, i) => {
       positions[i * 3] = pos.x;
       positions[i * 3 + 1] = pos.y;
       positions[i * 3 + 2] = pos.z;
     });
-    const rotations = new Float32Array(this.rotations.length * 4);
+    const rotations = new Float64Array(this.rotations.length * 4);
     this.rotations.forEach((rot, i) => {
       rotations[i * 4] = rot.x;
       rotations[i * 4 + 1] = rot.y;
@@ -15402,7 +15584,7 @@ var ColliderDesc2 = class _ColliderDesc {
    * @param data - Defines the set of voxels. If this is a `Int32Array` then
    *               each voxel is defined from its (signed) grid coordinates,
    *               with 3 (resp 2) contiguous integers per voxel in 3D (resp 2D).
-   *               If this is a `Float32Array`, each voxel will be such that
+   *               If this is a `Float64Array`, each voxel will be such that
    *               they contain at least one point from this array (where each
    *               point is defined from 3 (resp 2) contiguous numbers per point
    *               in 3D (resp 2D).

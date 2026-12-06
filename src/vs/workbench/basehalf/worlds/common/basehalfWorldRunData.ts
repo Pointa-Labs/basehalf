@@ -56,6 +56,8 @@ export interface IBaseHalfWorldRunMeshData {
 	readonly triangles: Uint32Array;
 	/** The density its build has, a part file's where the world gives none (D193). */
 	readonly density?: number;
+	/** The solid itself as the kernel measures it, its volume in cubic millimetres and its centre where the object starts, which the run weighs its body by (D220). */
+	readonly solid?: { readonly volume: number; readonly centre: readonly [number, number, number] };
 }
 
 /** A board of a running world, as the run began. */

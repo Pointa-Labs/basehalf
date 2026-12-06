@@ -128,8 +128,12 @@ suite('BaseHalf worlds: the bodies of a running world (D195)', function () {
 		const way = wheel.samples.map(sample => sample[0] - wheel.start[0]);
 		const steps = way.slice(1).map((at, index) => at - way[index]);
 		assert.ok(steps.every((step, index) => index === 0 || step > steps[index - 1]), JSON.stringify(way));
-		// It rolls without slipping: the way over its radius is its turn, 360° and what the report's turn says beyond it.
-		assert.ok(Math.abs(way[way.length - 1] / 30 * 180 / Math.PI - (360 + wheel.turned)) < 2, JSON.stringify([way, wheel.turned]));
+		// By hand a solid cylinder gathers 2/3 g sin θ: 114.14 mm in 2 s, within 1% (D222; the solver's contact of a cylinder once drove it to 197.6 mm).
+		const byHand = 2 / 3 * 9810 * Math.sin(0.5 * Math.PI / 180) * 2 * 2 / 2;
+		assert.ok(Math.abs(way[way.length - 1] / byHand - 1) < 0.01, JSON.stringify([way, byHand]));
+		// It rolls without slipping: the way over its radius is its turn, which the report gives as the angle it stands turned by, up to 180°.
+		const turn = way[way.length - 1] / 30 * 180 / Math.PI % 360;
+		assert.ok(Math.abs(Math.min(turn, 360 - turn) - wheel.turned) < 0.5, JSON.stringify([way, wheel.turned]));
 	});
 
 	test('an object on a moving body by "on" and no joint is fixed to it: one body, of their mass and centre, its parts named, and no space shared', async () => {

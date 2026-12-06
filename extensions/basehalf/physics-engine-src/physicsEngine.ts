@@ -45,7 +45,8 @@ const vector = (value: BaseHalfPhysicsVec3) => ({ x: value[0], y: value[1], z: v
 const toSolver = (value: BaseHalfPhysicsVec3, by = SCALE) => ({ x: value[0] * by, y: value[1] * by, z: value[2] * by });
 /** A vector of the solver back in SI. */
 const fromSolver = (value: { readonly x: number; readonly y: number; readonly z: number }, by = SCALE): [number, number, number] => [value.x / by, value.y / by, value.z / by];
-const scaledPoints = (points: Float32Array) => points.map(each => each * SCALE);
+/** The points of a drawn mesh in the solver's units, as the doubles the solver computes in (D221). */
+const scaledPoints = (points: Float32Array) => Float64Array.from(points, each => each * SCALE);
 
 /** A shape of the world as the solver takes it, its lengths in the solver's units. */
 function solverShape(shape: BaseHalfPhysicsShape): RAPIER.ColliderDesc | null {
@@ -784,7 +785,7 @@ export const physicsEngine: Promise<IBaseHalfWorldPhysicsEngine> = RAPIER.init()
 	world: options => new World(options),
 	hullVolume: points => {
 		// A hull is measured as a shape of a body of a density of 1 in a world of its own.
-		const desc = RAPIER.ColliderDesc.convexHull(points);
+		const desc = RAPIER.ColliderDesc.convexHull(Float64Array.from(points));
 		if (!desc) {
 			return 0;
 		}

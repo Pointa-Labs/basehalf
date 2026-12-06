@@ -28,6 +28,8 @@ export interface IBaseHalfWorldWanted {
 	readonly checks?: boolean;
 	/** With the checks, asks the mesh of the space each pair shares without the meshes of the bodies: for a pose of the joints (docs/specs/worlds.md, "Joints in the view"). */
 	readonly spaces?: boolean;
+	/** Asks each closed solid's volume and centre, which a run weighs a body by (docs/specs/world-physics.md, "Mass", D220). */
+	readonly solids?: boolean;
 	/**
 	 * What a build waits under: a newer build that waits under the same takes
 	 * its place. By default the key; a pose of the joints is built with the
@@ -134,7 +136,7 @@ export class BaseHalfWorldEngineService extends Disposable implements IBaseHalfW
 	build(key: string, world: IBaseHalfWorld, wanted: IBaseHalfWorldWanted): Promise<IBaseHalfWorldBuilt | undefined> {
 		this.idle.clear();
 		const boards = wanted.boards && wanted.boards.size > 0 ? wanted.boards : undefined;
-		const request: IBaseHalfWorldBuildRequest = { type: 'basehalf.world.build', id: this.nextId++, key, world, used: wanted.used, boardTexts: boards, boardShared: boards && wanted.boardShared && wanted.boardShared.size > 0 ? wanted.boardShared : undefined, picture: wanted.picture, meshes: wanted.meshes ?? false, checks: wanted.checks ?? false, ...(wanted.spaces ? { spaces: true } : {}) };
+		const request: IBaseHalfWorldBuildRequest = { type: 'basehalf.world.build', id: this.nextId++, key, world, used: wanted.used, boardTexts: boards, boardShared: boards && wanted.boardShared && wanted.boardShared.size > 0 ? wanted.boardShared : undefined, picture: wanted.picture, meshes: wanted.meshes ?? false, checks: wanted.checks ?? false, ...(wanted.spaces ? { spaces: true } : {}), ...(wanted.solids ? { solids: true } : {}) };
 		const queue = wanted.queue ?? key;
 		return new Promise((resolve, reject) => {
 			const entry: IWaiting = { request, queue, resolve, reject };

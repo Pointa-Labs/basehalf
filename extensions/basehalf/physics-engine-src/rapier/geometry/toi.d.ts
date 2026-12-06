@@ -29,7 +29,7 @@ export declare class ShapeCastHit {
      */
     normal2: Vector;
     constructor(time_of_impact: number, witness1: Vector, witness2: Vector, normal1: Vector, normal2: Vector);
-    static fromBuffer(collider: Collider, buffer: Float32Array, target?: ShapeCastHit): ShapeCastHit;
+    static fromBuffer(collider: Collider, buffer: Float64Array, target?: ShapeCastHit): ShapeCastHit;
 }
 /**
  * The intersection between a ray and a collider.
@@ -40,5 +40,5 @@ export declare class ColliderShapeCastHit extends ShapeCastHit {
      */
     collider: Collider;
     constructor(collider: Collider, time_of_impact: number, witness1: Vector, witness2: Vector, normal1: Vector, normal2: Vector);
-    static fromBuffer(collider: Collider, buffer: Float32Array, target?: ColliderShapeCastHit): ColliderShapeCastHit;
+    static fromBuffer(collider: Collider, buffer: Float64Array, target?: ColliderShapeCastHit): ColliderShapeCastHit;
 }

@@ -1,6 +1,6 @@
 import { RawVector, RawRotation } from "./raw";
 import { RawSdpMatrix3 } from "./raw";
-export declare const scratchBuffer: Float32Array<ArrayBuffer>;
+export declare const scratchBuffer: Float64Array<ArrayBuffer>;
 export interface Vector {
     x: number;
     y: number;
@@ -19,7 +19,7 @@ export declare class VectorOps {
     static new(x: number, y: number, z: number): Vector;
     static intoRaw(v: Vector): RawVector;
     static zeros(): Vector;
-    static fromBuffer(buffer: Float32Array, target?: Vector): Vector;
+    static fromBuffer(buffer: Float64Array, target?: Vector): Vector;
     static fromRaw(raw: RawVector): Vector;
     static copy(out: Vector, input: Vector): void;
 }
@@ -41,7 +41,7 @@ export declare class Quaternion implements Rotation {
 }
 export declare class RotationOps {
     static identity(): Rotation;
-    static fromBuffer(buffer: Float32Array, target?: Rotation): Rotation;
+    static fromBuffer(buffer: Float64Array, target?: Rotation): Rotation;
     static fromRaw(raw: RawRotation): Rotation;
     static intoRaw(rot: Rotation): RawRotation;
     static copy(out: Rotation, input: Rotation): void;
@@ -53,7 +53,7 @@ export declare class SdpMatrix3 {
     /**
      * Row major list of the upper-triangular part of the symmetric matrix.
      */
-    elements: Float32Array;
+    elements: Float64Array;
     /**
      * Matrix element at row 1, column 1.
      */
@@ -90,9 +90,9 @@ export declare class SdpMatrix3 {
      * Matrix element at row 3, column 3.
      */
     get m33(): number;
-    constructor(elements: Float32Array);
+    constructor(elements: Float64Array);
 }
 export declare class SdpMatrix3Ops {
-    static fromBuffer(buffer: Float32Array, target?: SdpMatrix3): SdpMatrix3;
+    static fromBuffer(buffer: Float64Array, target?: SdpMatrix3): SdpMatrix3;
     static fromRaw(raw: RawSdpMatrix3): SdpMatrix3;
 }

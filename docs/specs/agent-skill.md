@@ -99,7 +99,8 @@ host reads it (D212), registers as wide as their data sheets and parts
 that keep time (D213), and pictures of a run, inch fasteners, and what the
 first benchmark's agents found the text silent on (D214); version 25,
 2026-12-03, D215: what is recorded while several objects of a world are
-selected)
+selected; version 26, 2026-12-07, D222: a cylinder rolls by its law, and the
+text no longer says that it rolls a little fast on a gentle slope)
 
 ## Problem
 
@@ -589,7 +590,9 @@ that `every` is whole milliseconds; that `watch` is a board's; a servo's
 dead band of its error, `deadBand`; and that a picture of a run draws the
 trails and the displays' pixels. Version 24 holds D209 to D214, and version
 25 D215: "Worlds" says what the record of the selection holds while several
-objects are selected.
+objects are selected. Version 26 holds D222: "Running a world" no longer
+says, among what is not modelled, that a cylinder lying on its side rolls a
+little fast on a gentle slope.
 ## The sign of a workspace
 
 The skill recognizes a BaseHalf workspace by its `.bh/` directory and by

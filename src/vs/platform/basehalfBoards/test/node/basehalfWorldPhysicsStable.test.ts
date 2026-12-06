@@ -143,7 +143,7 @@ suite('BaseHalf boards: a world stays physical with light parts, its joints\' fr
 		// centres, the defaults' motor turning the wheel from 6 V. Its rotor is 5.54e-4 kg·m² at its shaft, the wheel's joint's
 		// armature (D209): the joint comes to its 200 rpm at no load, and the two bodies keep their angular momentum about the axle,
 		// 0: the chassis turns the other way by the wheel's inertia over the two's. With the rotor in the wheel's body, as before
-		// D209, the chassis turned at (3e-5 + 5.54e-4) / (1.1333e-4 + 3e-5 + 5.54e-4) = 0.838 of it, as if it pushed the rotor round.
+		// D209, the chassis turned at (2.25e-5 + 5.54e-4) / (1.1333e-4 + 2.25e-5 + 5.54e-4) = 0.836 of it, as if it pushed the rotor round.
 		const floating = world({
 			world: 1, gravity: [0, 0, 0],
 			parameters: { wheel: 0 },
@@ -154,7 +154,7 @@ suite('BaseHalf boards: a world stays physical with light parts, its joints\' fr
 			],
 			drives: [{ part: 'pcb.M1', joint: 'wheel', per: 360 }]
 		});
-		// The wheel's triangles: a box of its size about its axle, whose inertia its body takes; it touches nothing.
+		// The wheel's triangles: a box of its size about its axle. Its body weighs as the cylinder its file gives (D220); it touches nothing.
 		const meshes = new Map([['chassis', boxMesh([-40, -20, -10], [40, 20, 10])], ['wheel', boxMesh([-30, 25, -30], [30, 35, 30])]]);
 		const report = runBaseHalfWorld(floating, [{ object: 'pcb', circuit: motorBoard(), firmware: undefined }], noChip, { engine, meshes }, { for: 1, presses: [] }, { every: 0.01 });
 		assertPhysical(report);
@@ -164,14 +164,14 @@ suite('BaseHalf boards: a world stays physical with light parts, its joints\' fr
 		const joint = (wheel[40] - wheel[20]) / 0.2;
 		const turned = (chassis[40][4] - chassis[20][4]) / 0.2;
 		assert.ok(Math.abs(joint - 1200) < 0.02 * 1200, `the joint at ${joint} degrees a second`);
-		// The wheel's inertia as its box of 60 by 10 by 60 mm, 50 g: m (60² + 60²) / 12 = 3e-5 kg·m² about y; the chassis's, 200 g of
-		// 80 by 20 mm: m (80² + 20²) / 12 = 1.1333e-4. The chassis turns at -3e-5 / 1.4333e-4 = -0.2093 of the joint's speed.
-		const share = -3e-5 / (3e-5 + 1.1333e-4);
+		// The wheel's inertia as a cylinder of 30 mm radius, 50 g: m r² / 2 = 2.25e-5 kg·m² about y; the chassis's, 200 g of
+		// 80 by 20 mm: m (80² + 20²) / 12 = 1.1333e-4. The chassis turns at -2.25e-5 / 1.3583e-4 = -0.1656 of the joint's speed.
+		const share = -2.25e-5 / (2.25e-5 + 1.1333e-4);
 		assert.ok(Math.abs(turned / joint - share) < 0.02, `the chassis at ${turned / joint} of the joint's speed, where by hand ${share}`);
 		// Its spin-up from rest on its line, ω∞ (t − τ (1 − e^(−t / τ))), ω∞ its 1200 degrees a second and τ = J R / k², J the rotor,
-		// 0.05 k² / R, and the two bodies' inertia in series, 3e-5 × 1.1333e-4 / 1.4333e-4 kg·m², which the joint turns: τ = 0.0521 s,
-		// 21.41 degrees at 0.05 s and 66.62 at 0.1 s, within 2%.
-		const rotor = 0.05 * k * k / 6, inSeries = 3e-5 * 1.1333e-4 / (3e-5 + 1.1333e-4), tau = (rotor + inSeries) * 6 / (k * k);
+		// 0.05 k² / R, and the two bodies' inertia in series, 2.25e-5 × 1.1333e-4 / 1.3583e-4 kg·m², which the joint turns, within 2%
+		// at 0.05 and 0.1 s.
+		const rotor = 0.05 * k * k / 6, inSeries = 2.25e-5 * 1.1333e-4 / (2.25e-5 + 1.1333e-4), tau = (rotor + inSeries) * 6 / (k * k);
 		for (const seconds of [0.05, 0.1]) {
 			const byHand = 1200 * (seconds - tau * (1 - Math.exp(-seconds / tau)));
 			const run = wheel[Math.round(seconds / 0.01)];

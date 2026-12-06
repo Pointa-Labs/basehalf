@@ -4,17 +4,18 @@ This folder builds Rapier, the solver of a running world's physics
 ([docs/specs/world-physics.md](../../../docs/specs/world-physics.md), "Rapier,
 built from its source", D201), from its source: its WebAssembly module and the
 JavaScript of its bindings, rapier.js, as rapier.js's deterministic compat
-build makes them. Rapier is Dimforge's rigid-body physics, under the Apache
-License 2.0, with parry for its geometry and nalgebra for its algebra, and its
-bindings are made by wasm-bindgen.
+build makes them, but in double precision (D221, below). Rapier is Dimforge's
+rigid-body physics, under the Apache License 2.0, with parry for its geometry
+and nalgebra for its algebra, and its bindings are made by wasm-bindgen.
 
 | File | What it is |
 | --- | --- |
-| `Cargo.toml` | The bindings' crate for three dimensions and determinism: rapier.js's template as its `prepare_builds` writes it for `-d dim3 -f deterministic`, with the release profile and the patch of the bindings' workspace. |
+| `Cargo.toml` | The bindings' crate for three dimensions and determinism: rapier.js's template as its `prepare_builds` writes it for `-d dim3 -f deterministic`, with the release profile and the patch of the bindings' workspace, and with Rapier's and parry's crates of double precision in place of those of single precision. |
 | `Cargo.lock` | Every crate it is built from, at its version and checksum. |
-| `build.sh` | Fetches Rapier at the pinned commit, applies the patches to a copy, compiles it, makes its JavaScript, and writes the files below with their record and notices. |
+| `build.sh` | Fetches Rapier at the pinned commit and parry as crates.io publishes it, applies the patches to a copy, writes the bindings for double precision, compiles, makes the JavaScript, and writes the files below with their record and notices. |
 | `notices.mts` | Writes the notices of everything the module holds, and holds each crate's licence to the [dependency policy](../../../docs/dependency-policy.md). |
-| `patches/` | BaseHalf's changes to Rapier's sources, each a diff against the pinned commit (below). |
+| `patches/` | BaseHalf's changes to Rapier's and parry's sources, each a diff against the pinned commit and the published crate (below). |
+| `patches/doubles/` | What the bindings need by hand once they are written for double precision (below). |
 
 The sources are not in this repository. What the build writes is, under
 `extensions/basehalf/physics-engine-src/rapier/`:
@@ -44,7 +45,10 @@ It needs on `PATH`:
 - `wasm-bindgen` at the version of the crate in the lock,
   `cargo install wasm-bindgen-cli --version 0.2.127 --locked`;
 - `node`, with the repository's `node_modules` installed (TypeScript at the
-  root, esbuild in `extensions/`).
+  root, esbuild in `extensions/`);
+- `curl`, where Cargo's home holds no `parry3d-f64-0.30.2.crate` yet: the
+  build takes parry from there, or from crates.io, and stops unless its hash
+  is the one `build.sh` names, which is the checksum of crates.io's index.
 
 Without `BASEHALF_RAPIER_SOURCE` it fetches the pinned commit into
 `.build/rapier/source`; with it, it uses that checkout. In both cases it stops
@@ -59,13 +63,16 @@ A build from nothing, a new clone and a Cargo home with no crate in it
 compiling; a build after a change of Rapier's sources, 30 to 45 s. Built again
 from the same sources by the same tools, from nothing and into another Cargo
 home, the module, its JavaScript, and its notices were the same to the byte.
+Those are D201's figures, of single precision; in double precision a build
+after a change of the sources takes some 40 s.
 
 ## What is pinned
 
 | | |
 | --- | --- |
-| Rapier and its bindings | https://github.com/dimforge/rapier, tag `js-v0.20.0`, commit `3e12c2679cb1940a876bde93af9cec0cf2f57944`: rapier3d 0.35.1 (`src/`, `crates/rapier3d/`) and rapier.js 0.20.0 (`typescript/`). npm's record of provenance for `@dimforge/rapier3d-deterministic-compat` 0.20.0 names this commit, built by the repository's workflow `typescript-bindings.yml`. |
-| The crates | from crates.io, by `Cargo.lock`: 67 crates compiled into the module, among them parry3d 0.30.2, nalgebra 0.35.0, glam 0.33.3, glamx 0.3.0, simba 0.10.2, libm 0.2.16, and wasm-bindgen 0.2.127. |
+| Rapier and its bindings | https://github.com/dimforge/rapier, tag `js-v0.20.0`, commit `3e12c2679cb1940a876bde93af9cec0cf2f57944`: rapier3d-f64 0.35.1 (`src/`, `crates/rapier3d-f64/`), the crate of double precision of the sources that are rapier3d 0.35.1 (D221), and rapier.js 0.20.0 (`typescript/`). npm's record of provenance for `@dimforge/rapier3d-deterministic-compat` 0.20.0 names this commit, built by the repository's workflow `typescript-bindings.yml`. |
+| parry | parry3d-f64 0.30.2, the crate of double precision of the sources that are parry3d 0.30.2, as crates.io publishes it (`https://static.crates.io/crates/parry3d-f64/parry3d-f64-0.30.2.crate`, sha256 `8c5f71cd1d7f0c475116a52c61baa8d0de69fc258bc4debf86cb4c4ca8f35f3f`, the checksum of crates.io's index), unpacked beside Rapier in the copy and compiled from there with BaseHalf's patches (D222). Its `src/` is the same as parry3d's to the byte. |
+| The other crates | from crates.io, by `Cargo.lock`: with parry, 67 crates compiled into the module, among them nalgebra 0.35.0, glam 0.33.3, glamx 0.3.0, simba 0.10.2, libm 0.2.16, and wasm-bindgen 0.2.127. |
 | wasm-bindgen's command line | 0.2.127, the version of the crate. |
 | Rust | any version that compiles the sources (they ask 1.86 at least); the record names the one that built the module. npm's 0.20.0 was built by 1.97.1, the module checked in by 1.100.1, and every world request gives the same report to the byte with both. |
 
@@ -79,13 +86,32 @@ npm's module names in its messages (parry3d, nalgebra, glam, glamx, indexmap,
 hashbrown, ena, smallvec, once_cell, js-sys, web-time, wasm-bindgen) is at the
 version it names. A change of a crate's version is a change of this lock,
 made with `cargo update` in the copy and taken back here, and measured as a
-patch is.
+patch is. For double precision (D221) the lock was written again without the
+network (`cargo build --offline` in the copy, from the crates Cargo held): it
+names `rapier3d-f64` and `parry3d-f64` where it named `rapier3d` and
+`parry3d`, no crate it did not name before, and no longer the parry3d 0.29.0
+that only the template's own line for parry asked.
 
 ## What differs from npm's build
 
-The same sources and the same crates, built the way rapier.js's own scripts
-build them (`typescript/builds/prepare_builds` and `typescript/rapier-compat`),
-but for these, none of which changes what the module computes:
+One thing changes what the module computes, beside the patches:
+
+- **Double precision** (D221). npm's build computes in single precision
+  (the crates `rapier3d` and `parry3d`); this one in double (`rapier3d-f64`
+  and `parry3d-f64`, which Rapier's and parry's repositories publish from the
+  same sources with another feature). rapier.js publishes no build of double
+  precision, and its bindings are written for single: `build.sh` writes `f64`
+  for `f32` and `Float64Array` for `Float32Array` in every file of
+  `typescript/src` and `typescript/src.ts`, names the crate `rapier3d_f64` in
+  `lib.rs`, and applies `patches/doubles/`, the few places that need more
+  than that. A number of JavaScript, which is a double, reaches the solver
+  and comes back as it is. With the patches up to the seventh the module is 2.31 MB
+  (2,307,093 bytes) against 2.20 MB in single precision.
+
+The rest is the same sources and the same crates, built the way rapier.js's
+own scripts build them (`typescript/builds/prepare_builds` and
+`typescript/rapier-compat`), but for these, none of which changes what the
+module computes:
 
 - **No `wasm-opt`.** rapier.js's build runs Binaryen's optimizer over the
   module with `-O4`. It is not installed here; the module is 2.14 MB against
@@ -104,9 +130,12 @@ but for these, none of which changes what the module computes:
 
 ## BaseHalf's changes
 
-Each change is a patch in `patches/`, a diff against the pinned commit, applied
-in the order of the names to the copy in `/tmp/basehalf-rapier/work`, never to the
-checkout. A patch adds, at the top of each file it changes, a line that says
+Each change is a patch in `patches/`, a diff against the pinned commit, or,
+for a file under `crates/parry3d/`, against parry3d-f64 as crates.io publishes
+it, applied in the order of the names to the copy in
+`/tmp/basehalf-rapier/work`, never to the checkout. The patches of
+`patches/doubles/` are applied after the bindings were written for double
+precision, and are diffs against the bindings as they stand then. A patch adds, at the top of each file it changes, a line that says
 BaseHalf changed the file and names the patch, as section 4(b) of the Apache
 License 2.0 asks, and says in its own comments what it changes and why. The
 record names each patch with its hash, and the notices name the files changed.
@@ -125,6 +154,29 @@ before and after.
 | `0004-joint-armature-and-friction.diff` | `src/dynamics/joint/generic_joint.rs`; `src/dynamics/solver/joint_constraint/generic_joint_constraint.rs`, `joint_constraint_builder.rs`, `joint_constraint_helper.rs`, and `joint_velocity_constraint.rs` there; `src/dynamics/solver/staged_island_solver/solve.rs`, `init.rs`, and `mod.rs` there; `typescript/src/dynamics/impulse_joint.rs`, `typescript/src.ts/dynamics/impulse_joint.ts` | An impulse joint's motors were solved in a group before its locked axes, which took back a part of their impulse: a motor that held a joint at no speed against a weight let it creep at a speed of its own, so a joint's friction held nothing (D209). A joint's rows are now one group: its locked axes first, made orthogonal to each other by Rapier's own pass, then each free degree of freedom's armature, motor, friction, and limit, each made orthogonal to the locked axes; the friction after the motor, so that a motor weaker than the friction moves nothing, where the friction first let such a motor move the joint by its impulse in each substep (a hand's 0.4 N·m turned a knob that 0.5 N·m held a full turn in 0.2 s). A degree of freedom has a friction (`GenericJoint::frictions`), a row that holds its speed at none up to the friction times the substep, warm-started; and an armature (`GenericJoint::armatures`), a flywheel of the rotor's inertia as the joint sees it, whose speed the joint keeps from step to step, held to the degree of freedom's speed by a row of no bound, so that the rotor's inertia is the joint's and no body's. A motor's torque on a degree of freedom's armature (`GenericJoint::armature_torques`) speeds the flywheel up at each substep, and the armature's row turns the degree of freedom with it, so that a light body a geared motor turns is not sped up by many times what the armature lets it keep within a substep. A step takes the joints forward and the next backward, every pass of a step in one order (the order kept in `staged_island_solver/mod.rs` and turned in `init.rs`), so that two joints that share a body are each solved first as often as the other: two wheels driven alike on a free chassis turned 4.7% apart, and now within 0.03%. rapier.js's `UnitImpulseJoint` takes them, `setArmature`, `setArmatureTorque`, and `setFriction`; such a joint is solved by the scalar rows. |
 | `0005-gyroscopic-armature.diff` | `src/dynamics/rigid_body.rs`, `src/dynamics/rigid_body_components.rs`, `src/dynamics/solver/staged_island_solver/worker.rs`, `src/dynamics/solver/velocity_solver.rs`, `typescript/src/dynamics/rigid_body.rs`, `typescript/src.ts/dynamics/rigid_body.ts` | A rotor in a body's inertia, a thousand times the body's own, was in its gyroscopic forces, whose explicit term turned the body's spin about its joint into the axes across it within a substep: a gimbal of 0.07 g and a servo's horn of 1 g left physics (D209). A body may say how much of its inertia about a line of its own is an armature (`RigidBody::set_gyroscopic_armature`, rapier.js's `setGyroscopicArmature`), which its gyroscopic forces leave out; with none it is Rapier's correction. rapier.js also gets Rapier's own switch of a body's gyroscopic forces (`enableGyroscopicForces`). |
 | `0006-ccd-jointed-pairs.diff` | `src/dynamics/ccd/sweeps.rs`, `src/dynamics/ccd/ccd_solver.rs`, `src/pipeline/physics_pipeline/substep.rs` | Rapier sweeps a fast body through each step so that it does not pass through what it meets within one (its continuous collision detection), and a body that moves free is swept against every body that is not swept: the bodies jointed to it among them, whose contacts with it the narrow phase leaves out where the joint turns contacts off. A chassis whose axle reaches into its wheels, falling at some 16 m/s as it tumbled, was held where it was in a step while its wheels went on, and the hinges between them came 28.7 mm apart (the balancing robot of the trials, off the end of its floor, left physics so). A sweep now skips a pair a joint keeps from touching by the narrow phase's own rules (`geometry/narrow_phase/pair_update.rs`): an impulse joint with its contacts off, or two links of one multibody without self-contacts or joined by a joint with its contacts off. The continuous pass and the splitter of its substeps are given the joints. The tumbling chassis keeps its hinges within 0.003 mm, as with no sweep at all; which bodies are swept is as before. |
+| `0007-contact-points-of-curved-shapes.diff` | of parry: `crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs` and `contact_manifolds_cuboid_capsule.rs` there, `crates/parry3d/src/shape/polygonal_feature_map.rs`, `convex_polygon.rs`, and `convex_polyhedron.rs` there | parry kept the points of a contact of two convex shapes as points of the two shapes, each riding its shape, until the shapes had turned a degree against each other. That is what a point of a flat face does; a cylinder that rolls touches by its lowest line, and the kept points were lines it had rolled past, up to a degree behind. The floor held it up from behind its axis and turned it on: a cylinder lying on a level floor rolled away by itself at some 35 to 40 mm/s² whatever its radius, and one on a slope of 2° rolled a fifth too fast (D197's limit, D219's finding). And GJK and EPA give a contact's direction within a tolerance of a thousandth of the shapes' size: the normal of a cylinder lying on a face came out turned by more than 0.1° in one step in thirty, and the line of its side up to 0.16 mm beside its lowest line. Now a contact one of whose shapes has a curved feature (the side or the rim of a cylinder or a cone, a capsule's side) is worked out again at every step, its impulses still carried over; where a face of a shape of flat features has the other shape's deepest part over it, the contact's normal is that face's normal exactly, and otherwise the better, by the shapes' separation, of the direction found and the normal of the step before; the line of a cylinder's or a cone's side toward a direction is the one at the direction's own azimuth; and the point GJK found is a point of the contact only where it lies deeper than every point of the features. A cylinder at rest stays, and one on a slope rolls by 2/3 g sin θ from half a degree up (D222). |
+| `0008-inertia-at-each-substep.diff` | `src/dynamics/solver/velocity_solver.rs`, `src/dynamics/solver/staged_island_solver/worker.rs` and `helpers.rs` there, `src/dynamics/solver/joint_constraint/joint_constraint_builder.rs`, `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs` | A body's inverse inertia in the world is the body's own turned with it. Rapier worked it out once, where the body stood as the step started, and its joints, its contacts, and a torque given to the body acted through that one in every substep while the body turned on, by up to a whole step's turn however many the substeps. A disc spinning at 600 rad/s on a pivot, its axle turned round by its weight at 1.3 rad/s, gained 0.15 to 0.16% of its spin a second with nothing about its axle to give it, at 121 substeps as at 484; one at 60 rad/s, 3.8% in its first second. Now the inertia is worked out again after each substep's move, from the body's principal moments and where it stands, the joints take it as it is then (the wide builder kept the first substep's), each row of a contact works its share of it out again past the first substep (its effective masses, the pair of two points solved together, the friction's and the twist's), and a torque from outside acts through it: the first disc loses 0.0006% a second at 121 substeps, the second 0.015%. With the joints alone taking it, a lid on a hinge that fell onto its post was thrown back a half turn: one body answered two rows of a substep through two inertias. Not for a body with a rotation locked or a multibody's link, nor for the contact model of a friction row for each point, which the engine does not use (D223). |
+| `doubles/0001-bindings-in-doubles.diff` | of the bindings, after they were written for double precision: `typescript/src/pipeline/debug_render_pipeline.rs`, `typescript/src/geometry/collider.rs`, `typescript/src/geometry/shape.rs` | Three places where `f64` for `f32` is not enough (D221): the colours of Rapier's debug drawing stay single precision, and are given to JavaScript as doubles; and a voxel's place in its grid is an `i64` in double precision, where the bindings take and give `i32`. The engine uses neither. |
+
+## Tried and not applied: joints that start a substep from the forces they held (D221)
+
+A joint gives under what it holds, by the square of the substep (D218). Measured in double precision on D218's two
+links of 60 mm on upright hinges, bent 90 degrees, the end's sag is as 1 over the sweeps of the solver in a substep and
+over the square of the substeps: at four substeps 0.092 mm with one sweep, 0.023 with four, 0.0054 with sixteen; at
+eight substeps and one sweep 0.023. Each substep solves the joints from no impulse with one sweep, so a chain that
+holds a load is held by what one sweep reaches.
+
+- **Rapier's own switch changes nothing.** `IntegrationParameters::warmstart_joints` gives each row's kept impulse back
+  right before that row is solved, and a row solved right after its own kept impulse was given back comes to what it
+  comes to from none. With the switch on (read back as on, by a getter added to the bindings) every figure of the arm
+  was the same to the last digit.
+- **Every joint's kept impulse given back before the first is solved** (in
+  `src/dynamics/solver/staged_island_solver/solve.rs`, with the switch on): the arm was thrown about, its shoulder by
+  hundreds of degrees. Not applied, and why it throws the arm was not found.
+
+The patch as tried is `0008-warm-started-joints-tried.diff`, kept in `.build/d220/tried/` of the checkout it was made
+in, outside the repository. The give stays bounded by a chain's substeps
+([docs/specs/world-physics.md](../../../docs/specs/world-physics.md), "Chains").
 
 ## Work in progress: a contact through a step's substeps (D202)
 

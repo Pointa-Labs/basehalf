@@ -1,9 +1,14 @@
 {
 	"rapier": {
-		"name": "Rapier (rapier3d 0.35.1) and its JavaScript bindings (rapier.js 0.20.0)",
+		"name": "Rapier in double precision (rapier3d-f64 0.35.1) and its JavaScript bindings (rapier.js 0.20.0)",
 		"repository": "https://github.com/dimforge/rapier.git",
 		"tag": "js-v0.20.0",
 		"commit": "3e12c2679cb1940a876bde93af9cec0cf2f57944"
+	},
+	"parry": {
+		"name": "parry3d-f64 0.30.2, compiled from the copy with the patches",
+		"crate": "https://static.crates.io/crates/parry3d-f64/parry3d-f64-0.30.2.crate",
+		"sha256": "8c5f71cd1d7f0c475116a52c61baa8d0de69fc258bc4debf86cb4c4ca8f35f3f"
 	},
 	"rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
 	"target": "wasm32-unknown-unknown",
@@ -15,13 +20,13 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2188983,
-		"sha256": "c24428e8b2dcb5df061a3652d8f89660bad6ef36883172b989e5e88e9c8e0e67"
+		"bytes": 2317094,
+		"sha256": "229c5f84cdfb912919a4a5f5c7d55ebcf92e1f0b1b6de8481446273332990810"
 	},
 	"javascript": {
 		"file": "rapier.js",
-		"bytes": 533198,
-		"sha256": "9579a1e6ebaa937336a87d1b2494bdedf6fbd3aa2fad6824aea3abcc82b8f7fc"
+		"bytes": 539900,
+		"sha256": "3affe395e570020586c32f4d5bbcb68d16c4045f845deec01a2cd4c4d0d1973f"
 	},
 	"patches": {
 		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052",
@@ -29,12 +34,15 @@
 		"0003-contact-surfaces.diff": "03f0c6205c96bbfd578a186c1ae87d51238c3fa81bb17bd79f4ae629d6f01c5e",
 		"0004-joint-armature-and-friction.diff": "3127e1710eff1e0bf1688cb36152fd7bd505f2fe27df455e60bccc8b0e1402aa",
 		"0005-gyroscopic-armature.diff": "e6fe0bab5ad543f18c18ad6a72b66bf3beffa639810aa4d047cf4d7e7ea819c5",
-		"0006-ccd-jointed-pairs.diff": "fcdd6c6d76f3b71c3b8422d30834b3334ab1bcf616ef5519a61b3a1ebc325431"
+		"0006-ccd-jointed-pairs.diff": "fcdd6c6d76f3b71c3b8422d30834b3334ab1bcf616ef5519a61b3a1ebc325431",
+		"0007-contact-points-of-curved-shapes.diff": "5740da62b5a68c6c8a89528a94b9deef92568feea7980a32ceab5dce589e5d1f",
+		"0008-inertia-at-each-substep.diff": "806652a22c85d7f93e8b55a741dffc1dbeec39b007df52de7dcce7b14297e6e2",
+		"doubles/0001-bindings-in-doubles.diff": "fe01cd7e61ede9bdb7cb3e2d8e233f6b511b319822dfcd9d06527c53f7f3ad31"
 	},
 	"sources": {
-		"Cargo.toml": "c2f6f6c01abc6576cb69b753c8d9c36fb7342c1e1da6f087c4f2a9fcb0559400",
-		"Cargo.lock": "4620b1d3c536fc6c0c78ae14513b0420a75b4d8201c7ce3f03f3299b013bb449",
-		"build.sh": "1de7373a2b325a2ee47758cb6fdfa818d160b83d6c56f5ec56454c72d384337c",
-		"notices.mts": "b9bb99d91969f9aca9864d4f9562e8c762a222bb889d1dbc9d0d8556de42564d"
+		"Cargo.toml": "82038ec0d39f82dffbe0f6b6d4c7774918b9994e8e12c060ec9bee0da9928df1",
+		"Cargo.lock": "8031a8f50feffdff94212cafbb77a9a1a5284c738c5e2db513bbb7d0d6343434",
+		"build.sh": "67c57df2d1d4e35490888905903813f1a4fe4d7867f9b1ebe391f4b7de9df74a",
+		"notices.mts": "17dfeaf8f885d9c6eae1ddd50936c3adb93284a5b7683dea7bca7632808a0d70"
 	}
 }

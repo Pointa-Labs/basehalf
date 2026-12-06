@@ -577,6 +577,19 @@ export class BaseHalfWorldViewRun extends Disposable {
 		if (replaced()) {
 			return;
 		}
+		// The solids of the run's bodies as the kernel measures them, which the physics weighs them by (D220).
+		let solids: Awaited<ReturnType<BaseHalfWorldView['buildSolids']>>;
+		try {
+			solids = await this.view.buildSolids(posed.world, read);
+		} catch (error) {
+			if (!replaced()) {
+				refuse(getErrorMessage(error));
+			}
+			return;
+		}
+		if (replaced()) {
+			return;
+		}
 		// The bodies of the run: each object's triangles where the view has it now, which the physics starts from (D193).
 		const moves = this.view.shownMoves();
 		this.movesAtRun = [...moves];
@@ -595,7 +608,8 @@ export class BaseHalfWorldViewRun extends Disposable {
 				positions[corner + 1] = point[1];
 				positions[corner + 2] = point[2];
 			}
-			meshes.push({ object: object.name, positions, triangles: mesh.triangles.slice(), ...object.density !== undefined ? { density: object.density } : {} });
+			const solid = solids?.get(object.name);
+			meshes.push({ object: object.name, positions, triangles: mesh.triangles.slice(), ...object.density !== undefined ? { density: object.density } : {}, ...solid ? { solid } : {} });
 		});
 		let began = false;
 		this.run = this.runService.run({ world: posed.world, boards: given, meshes }, {

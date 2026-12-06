@@ -82,6 +82,39 @@ export function baseHalfWorldMassOfTriangles(positions: Float32Array | readonly 
 	};
 }
 
+/**
+ * The volume and the inertia about its middle of a ball, a box by its half
+ * sizes, or a cylinder along its own y by its half length, of a density of
+ * 1, as their formulas give them (docs/specs/world-physics.md, "Mass", D220):
+ * the inertia in the shape's own axes, turned by `turn`, a unit quaternion
+ * (x, y, z, w).
+ */
+export function baseHalfWorldMassOfShape(shape: { readonly kind: 'ball'; readonly radius: number } | { readonly kind: 'box'; readonly half: BaseHalfWorldVec3 } | { readonly kind: 'cylinder'; readonly half: number; readonly radius: number }, middle: BaseHalfWorldVec3, turn: readonly [number, number, number, number]): IBaseHalfWorldMassProperties {
+	let volume: number, moments: BaseHalfWorldVec3;
+	if (shape.kind === 'ball') {
+		volume = 4 / 3 * Math.PI * shape.radius ** 3;
+		const moment = 2 / 5 * volume * shape.radius ** 2;
+		moments = [moment, moment, moment];
+	} else if (shape.kind === 'box') {
+		const [a, b, c] = shape.half;
+		volume = 8 * a * b * c;
+		moments = [volume * (b * b + c * c) / 3, volume * (a * a + c * c) / 3, volume * (a * a + b * b) / 3];
+	} else {
+		volume = Math.PI * shape.radius ** 2 * 2 * shape.half;
+		const across = volume * (3 * shape.radius ** 2 + 4 * shape.half ** 2) / 12;
+		moments = [across, volume * shape.radius ** 2 / 2, across];
+	}
+	// R diag(moments) R^T, with the rows of R from the quaternion.
+	const [x, y, z, w] = turn;
+	const r = [
+		[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+		[2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+		[2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
+	];
+	const entry = (i: number, j: number) => r[i][0] * moments[0] * r[j][0] + r[i][1] * moments[1] * r[j][1] + r[i][2] * moments[2] * r[j][2];
+	return { volume, centre: middle, inertia: [entry(0, 0), entry(0, 1), entry(0, 2), entry(1, 1), entry(1, 2), entry(2, 2)] };
+}
+
 /** The same solid scaled to a mass: its centre as it is, its inertia in proportion. */
 export function baseHalfWorldMassScaled(of: IBaseHalfWorldMassProperties, mass: number): IBaseHalfWorldMassProperties {
 	const share = of.volume > 0 ? mass / of.volume : 0;

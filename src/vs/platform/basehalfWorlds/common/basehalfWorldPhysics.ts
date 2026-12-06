@@ -8,7 +8,7 @@ import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorld
 import { baseHalfWorldGearPieces, baseHalfWorldGearPassing } from './basehalfWorldGears.js';
 import { BASEHALF_WORLD_HAND_GIVE_HINGE, BASEHALF_WORLD_HAND_GIVE_SLIDE } from './basehalfWorldHand.js';
 import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
-import { IBaseHalfWorldMassProperties, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
+import { IBaseHalfWorldMassProperties, baseHalfWorldMassOfShape, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
 import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
 import { baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from './basehalfWorldTrails.js';
 
@@ -75,18 +75,18 @@ const HAND_MOST = 1e6;
 const AT_END = 1e-6;
 /**
  * A chain of hinges takes as many substeps as turn its fastest swing by no
- * more than this in one, in radians (D197). Its joints take energy in each
- * substep, less the more substeps there are, and the solver's single
- * precision gives a turning body some 1e-7 of its speed in each, more the
- * more there are: measured on double pendulums of rods of 100, 200, and
- * 500 mm, the two balance where a substep turns the swing by some 0.0003 of
- * a radian. So a double pendulum of rods of 200 mm, whose lower rod swings
- * at 8.6 radians a second, takes 29 substeps and keeps its energy within
- * 0.2% over 10 s, where at the world's four it lost 11%.
+ * more than this in one, in radians (D197, D221). Its joints take energy in
+ * each substep, less the more substeps there are: a double pendulum of rods
+ * of 200 mm, whose lower rod swings at 8.6 radians a second, lost 6.7% of
+ * 2 m g L in 10 s at the world's four substeps, 1.9% at 29, 1.0% at 58,
+ * and 0.29% at 116. At this figure it takes 108 and keeps its energy within
+ * 0.5%. In single precision a turning body gained some 1e-7 of its speed in
+ * each substep, which made up for the loss at 0.0003 of a radian, the
+ * figure until D221; in double precision nothing makes up for it.
  */
-const CHAIN_SWING_A_SUBSTEP = 3e-4;
+const CHAIN_SWING_A_SUBSTEP = 8e-5;
 /** The most substeps a chain takes. */
-const CHAIN_SUBSTEPS_MOST = 64;
+const CHAIN_SUBSTEPS_MOST = 128;
 /**
  * The substeps an island in which teeth meet takes for each tooth that
  * passes (D198): so many for each tooth at the island's fastest tooth rate,
@@ -116,7 +116,7 @@ export function baseHalfWorldSolverOptions(gravity: BaseHalfWorldVec3, lengthUni
 /**
  * The substeps a chain of hinges takes for its fastest swing, in radians a
  * second (docs/specs/world-physics.md, "Chains", D197): as many as turn it by
- * no more than `CHAIN_SWING_A_SUBSTEP` in one, from the world's four to 64.
+ * no more than `CHAIN_SWING_A_SUBSTEP` in one, from the world's four to 128.
  */
 export function baseHalfWorldChainSubsteps(swing: number): number {
 	return Math.min(CHAIN_SUBSTEPS_MOST, Math.max(SUBSTEPS, Math.ceil(swing * BASEHALF_WORLD_PHYSICS_STEP / CHAIN_SWING_A_SUBSTEP)));
@@ -128,6 +128,12 @@ export interface IBaseHalfWorldPhysicsMesh {
 	readonly triangles: Uint32Array;
 	/** Its density in grams a cubic centimetre as its build has it, its part file's where the world gives none. */
 	readonly density?: number;
+	/**
+	 * The solid itself, as the kernel measures it (docs/specs/world-physics.md, "Mass", D220): its volume in cubic
+	 * millimetres and its centre in the world's millimetres, where the object stands at the start. A body weighs by it;
+	 * without it, by the triangles, whose flats cut a curved solid short.
+	 */
+	readonly solid?: { readonly volume: number; readonly centre: BaseHalfWorldVec3 };
 }
 
 /** An actuator, as the physics knows it: its drives, each a joint and its travel for a turn of the shaft, in the order of the file, and its rotor's inertia at its shaft in kg·m^2. */
@@ -936,8 +942,18 @@ export class BaseHalfWorldPhysics {
 			if (!mesh || info.object.collides === false) {
 				return undefined;
 			}
-			const solid = baseHalfWorldMassOfTriangles(mesh.positions, mesh.triangles);
-			const volume = Math.abs(solid.volume);
+			// A body's mass, centre, and inertia are its solid's own, not its drawing's (D220): of the shape it touches by, where
+			// that is the solid itself, by its formulas; else as the kernel measured the solid. The triangles of a curved solid
+			// are flats inside it: they hold less than it does, and put its centre aside.
+			const exact = primitiveOf(info.object, info.start);
+			const own = exact?.kind === 'ball' ? baseHalfWorldMassOfShape(exact, exact.middle, [0, 0, 0, 1])
+				: exact?.kind === 'box' || exact?.kind === 'cylinder' ? baseHalfWorldMassOfShape(exact, exact.middle, exact.turn) : undefined;
+			const drawn = baseHalfWorldMassOfTriangles(mesh.positions, mesh.triangles);
+			if (!own && !(Math.abs(drawn.volume) > 0)) {
+				return undefined;
+			}
+			// In cubic millimetres; a shape of the solver is in metres.
+			const volume = own ? own.volume / (MM * MM * MM) : mesh.solid?.volume ?? Math.abs(drawn.volume);
 			if (!(volume > 0)) {
 				return undefined;
 			}
@@ -954,11 +970,13 @@ export class BaseHalfWorldPhysics {
 			if (info.object.friction === undefined && info.object.material !== undefined && baseHalfWorldMaterial(info.object.material)?.friction === undefined && !this.notes.some(note => note.object === info.object.name && note.message.includes('friction'))) {
 				this.notes.push({ object: info.object.name, message: `${info.object.name} is of ${info.object.material}, whose friction no table read gives, and its surface takes a typical ${BASEHALF_WORLD_FRICTION}: give its "friction".` });
 			}
-			// In kilograms and metres: the centre from millimetres, the inertia of grams times mm^2 to kg m^2.
-			// A ball's centre is its middle (D219): its triangles put it some ten-thousandth of its radius aside, and a ball that
-			// touches as a true ball then rolls its heavy side down on a level floor.
-			const ball = primitiveOf(info.object, info.start);
-			const scaledMass = baseHalfWorldMassScaled({ ...solid, volume, ...ball?.kind === 'ball' ? { centre: scaled(ball.middle, 1 / MM) } : {} }, grams / 1000);
+			if (own) {
+				// In kilograms and metres already.
+				return baseHalfWorldMassScaled(own, grams / 1000);
+			}
+			// In kilograms and metres: the centre from millimetres, the inertia of grams times mm^2 to kg m^2. The kernel's
+			// measure gives no inertia yet: it is the triangles' about their own centre, in proportion to the mass.
+			const scaledMass = baseHalfWorldMassScaled({ volume: Math.abs(drawn.volume), centre: mesh.solid?.centre ?? drawn.centre, inertia: drawn.inertia }, grams / 1000);
 			return { volume: scaledMass.volume, centre: scaled(scaledMass.centre, MM), inertia: scaledMass.inertia.map(value => value * 1e-6) as unknown as IBaseHalfWorldMassProperties['inertia'] };
 		};
 		const makeBody = (role: BaseHalfWorldPhysicsRole, kind: 'fixed' | 'dynamic' | 'kinematic', members: readonly IObjectInfo[], extra?: { readonly armature?: { readonly axis: BaseHalfWorldVec3; readonly kind: 'hinge' | 'slide'; readonly inertia: number } }): IBody => {

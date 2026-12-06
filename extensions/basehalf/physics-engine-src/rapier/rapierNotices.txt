@@ -1,8 +1,8 @@
-rapier.wasm and rapier.js hold Rapier 0.35.1 (the crate rapier3d) and rapier.js 0.20.0, its JavaScript bindings, compiled from https://github.com/dimforge/rapier.git at commit 3e12c2679cb1940a876bde93af9cec0cf2f57944 (tag js-v0.20.0) with the features serde-serialize debug-render profiler enhanced-determinism, and the JavaScript of wasm-bindgen 0.2.127.
+rapier.wasm and rapier.js hold Rapier 0.35.1 in double precision (the crate rapier3d-f64) and rapier.js 0.20.0, its JavaScript bindings, compiled from https://github.com/dimforge/rapier.git at commit 3e12c2679cb1940a876bde93af9cec0cf2f57944 (tag js-v0.20.0) with the features serde-serialize debug-render profiler enhanced-determinism, and the JavaScript of wasm-bindgen 0.2.127.
 
-BaseHalf changed these files of Rapier before it compiled them, each marked so at its top: src/dynamics/joint/multibody_joint/multibody_joint.rs, typescript/src/dynamics/multibody_joint.rs, typescript/src.ts/dynamics/multibody_joint.ts, src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs, src/dynamics/solver/manifold_store.rs, src/dynamics/solver/staged_island_solver/init.rs, src/dynamics/solver/staged_island_solver/mod.rs, src/dynamics/solver/staged_island_solver/solve.rs, src/dynamics/solver/staged_island_solver/worker.rs, src/pipeline/physics_pipeline/solve.rs, src/geometry/contact_pair.rs, src/geometry/mod.rs, src/geometry/narrow_phase/pair_update.rs, typescript/src.ts/pipeline/event_queue.ts, typescript/src.ts/pipeline/physics_hooks.ts, typescript/src.ts/pipeline/physics_pipeline.ts, typescript/src.ts/pipeline/world.ts, typescript/src/pipeline/event_queue.rs, typescript/src/pipeline/physics_hooks.rs, typescript/src/pipeline/physics_pipeline.rs, src/dynamics/joint/generic_joint.rs, src/dynamics/solver/joint_constraint/generic_joint_constraint.rs, src/dynamics/solver/joint_constraint/joint_constraint_builder.rs, src/dynamics/solver/joint_constraint/joint_constraint_helper.rs, src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs, typescript/src/dynamics/impulse_joint.rs, typescript/src.ts/dynamics/impulse_joint.ts, src/dynamics/rigid_body.rs, src/dynamics/rigid_body_components.rs, src/dynamics/solver/velocity_solver.rs, typescript/src/dynamics/rigid_body.rs, typescript/src.ts/dynamics/rigid_body.ts, src/dynamics/ccd/sweeps.rs, src/dynamics/ccd/ccd_solver.rs, src/pipeline/physics_pipeline/substep.rs. The changes are the files under build/basehalf/rapier/patches of BaseHalf's sources, under the licence of the files they change.
+BaseHalf changed these files of Rapier, of its bindings, and of parry (crates/parry3d, the crate parry3d-f64 as crates.io publishes it) before it compiled them, each marked so at its top: src/dynamics/joint/multibody_joint/multibody_joint.rs, typescript/src/dynamics/multibody_joint.rs, typescript/src.ts/dynamics/multibody_joint.ts, src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs, src/dynamics/solver/manifold_store.rs, src/dynamics/solver/staged_island_solver/init.rs, src/dynamics/solver/staged_island_solver/mod.rs, src/dynamics/solver/staged_island_solver/solve.rs, src/dynamics/solver/staged_island_solver/worker.rs, src/pipeline/physics_pipeline/solve.rs, src/geometry/contact_pair.rs, src/geometry/mod.rs, src/geometry/narrow_phase/pair_update.rs, typescript/src.ts/pipeline/event_queue.ts, typescript/src.ts/pipeline/physics_hooks.ts, typescript/src.ts/pipeline/physics_pipeline.ts, typescript/src.ts/pipeline/world.ts, typescript/src/pipeline/event_queue.rs, typescript/src/pipeline/physics_hooks.rs, typescript/src/pipeline/physics_pipeline.rs, src/dynamics/joint/generic_joint.rs, src/dynamics/solver/joint_constraint/generic_joint_constraint.rs, src/dynamics/solver/joint_constraint/joint_constraint_builder.rs, src/dynamics/solver/joint_constraint/joint_constraint_helper.rs, src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs, typescript/src/dynamics/impulse_joint.rs, typescript/src.ts/dynamics/impulse_joint.ts, src/dynamics/rigid_body.rs, src/dynamics/rigid_body_components.rs, src/dynamics/solver/velocity_solver.rs, typescript/src/dynamics/rigid_body.rs, typescript/src.ts/dynamics/rigid_body.ts, src/dynamics/ccd/sweeps.rs, src/dynamics/ccd/ccd_solver.rs, src/pipeline/physics_pipeline/substep.rs, crates/parry3d/src/query/contact_manifolds/contact_manifolds_cuboid_capsule.rs, crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs, crates/parry3d/src/shape/convex_polygon.rs, crates/parry3d/src/shape/convex_polyhedron.rs, crates/parry3d/src/shape/polygonal_feature_map.rs, src/dynamics/solver/staged_island_solver/helpers.rs, typescript/src/geometry/collider.rs, typescript/src/geometry/shape.rs, typescript/src/pipeline/debug_render_pipeline.rs. The changes are the files under build/basehalf/rapier/patches of BaseHalf's sources, under the licence of the files they change. The bindings, which are written for single precision, are compiled for double precision: in every file of typescript/src and typescript/src.ts, f32 is written as f64 and Float32Array as Float64Array, by build/basehalf/rapier/build.sh.
 
-The module also holds the code of the 67 crates below, each from crates.io at the version and checksum of build/basehalf/rapier/Cargo.lock, under the licence each names, and Rust's standard library of the compiler named in rapier.json, under the Apache License 2.0 or the MIT license at its users' option, Copyright The Rust Project Developers.
+The module also holds the code of the 67 crates below, each from crates.io at the version and checksum of build/basehalf/rapier/Cargo.lock (parry3d-f64 at the checksum build.sh names, with the changes above), under the licence each names, and Rust's standard library of the compiler named in rapier.json, under the Apache License 2.0 or the MIT license at its users' option, Copyright The Rust Project Developers.
 
 ---- LICENSE of Rapier (rapier3d, src/ and crates/) ----
 
@@ -2114,12 +2114,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
----- parry3d 0.29.0 (Apache-2.0; here under Apache-2.0, https://github.com/dimforge/parry) ----
-
-The crate holds no text of its licence. Its licence is the Apache License 2.0, whose text is at the top of these notices.
-
-
----- parry3d 0.30.2 (Apache-2.0; here under Apache-2.0, https://github.com/dimforge/parry) ----
+---- parry3d-f64 0.30.2 (Apache-2.0; here under Apache-2.0, https://github.com/dimforge/parry) ----
 
 The crate holds no text of its licence. Its licence is the Apache License 2.0, whose text is at the top of these notices.
 
@@ -2200,6 +2195,11 @@ DEALINGS IN THE SOFTWARE.
 
 
 ---- profiling 1.0.18 (MIT OR Apache-2.0; here under Apache-2.0, https://github.com/aclysma/profiling) ----
+
+The crate holds no text of its licence. Its licence is the Apache License 2.0, whose text is at the top of these notices.
+
+
+---- rapier3d-f64 0.35.1 (Apache-2.0; here under Apache-2.0, https://github.com/dimforge/rapier) ----
 
 The crate holds no text of its licence. Its licence is the Apache License 2.0, whose text is at the top of these notices.
 

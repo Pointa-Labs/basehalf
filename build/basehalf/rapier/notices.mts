@@ -94,7 +94,9 @@ while (waiting.length > 0) {
 		}
 	}
 }
-const crates = [...held].map(id => byId.get(id)!).filter(crate => crate.source !== null).sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version, undefined, { numeric: true }));
+// Rapier's own crate is compiled from the copy and is under Rapier's licence, at the top; parry is compiled from the copy too,
+// and is listed with the crates.
+const crates = [...held].map(id => byId.get(id)!).filter(crate => crate.source !== null || crate.name !== 'rapier3d').sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version, undefined, { numeric: true }));
 
 const refused: string[] = [];
 const reviewed: string[] = [];
@@ -150,9 +152,9 @@ const changed = patches.flatMap(patch => [...fs.readFileSync(patch, 'utf8').matc
 const parts = [
 	preamble,
 	changed.length > 0
-		? `BaseHalf changed these files of Rapier before it compiled them, each marked so at its top: ${[...new Set(changed)].join(', ')}. The changes are the files under build/basehalf/rapier/patches of BaseHalf's sources, under the licence of the files they change.`
+		? `BaseHalf changed these files of Rapier, of its bindings, and of parry (crates/parry3d, the crate parry3d-f64 as crates.io publishes it) before it compiled them, each marked so at its top: ${[...new Set(changed)].join(', ')}. The changes are the files under build/basehalf/rapier/patches of BaseHalf's sources, under the licence of the files they change. The bindings, which are written for single precision, are compiled for double precision: in every file of typescript/src and typescript/src.ts, f32 is written as f64 and Float32Array as Float64Array, by build/basehalf/rapier/build.sh.`
 		: 'BaseHalf compiles Rapier\'s sources as they are published, changing none of them.',
-	`The module also holds the code of the ${crates.length} crates below, each from crates.io at the version and checksum of build/basehalf/rapier/Cargo.lock, under the licence each names, and Rust's standard library of the compiler named in rapier.json, under the Apache License 2.0 or the MIT license at its users' option, Copyright The Rust Project Developers.`,
+	`The module also holds the code of the ${crates.length} crates below, each from crates.io at the version and checksum of build/basehalf/rapier/Cargo.lock (parry3d-f64 at the checksum build.sh names, with the changes above), under the licence each names, and Rust's standard library of the compiler named in rapier.json, under the Apache License 2.0 or the MIT license at its users' option, Copyright The Rust Project Developers.`,
 	`---- LICENSE of Rapier (rapier3d, src/ and crates/) ----\n\n${engineLicence}`,
 	`---- LICENSE of rapier.js, Rapier's JavaScript bindings (typescript/) ----\n\n${bindingsLicence}`,
 	...entries,

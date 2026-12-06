@@ -24,7 +24,7 @@ import { baseHalfWorldTextKey } from './basehalfWorldTextKey.js';
  */
 
 /** What builds the worlds of one key and keeps their bodies: the engine's builder. */
-export type BaseHalfWorldWorkerBuilder = Pick<BaseHalfWorldBuilder, 'build' | 'mesh' | 'interferences' | 'sharedMesh' | 'dispose'>;
+export type BaseHalfWorldWorkerBuilder = Pick<BaseHalfWorldBuilder, 'build' | 'mesh' | 'measure' | 'interferences' | 'sharedMesh' | 'dispose'>;
 
 /** Checks a world along a joint, with a builder: `checkBaseHalfWorldJoint` over the engine, which the tests replace. */
 export type BaseHalfWorldWorkerJointCheck = typeof checkBaseHalfWorldJoint;
@@ -264,7 +264,9 @@ export class BaseHalfWorldWorkerBuilds {
 			if (mesh) {
 				transfer.push(mesh.positions.buffer, mesh.normals.buffer, mesh.triangles.buffer, mesh.triangleFaces.buffer, mesh.edges.buffer);
 			}
-			return { name: object.name, color: object.color, faceColors: object.faceColors, from: object.from, ...object.density !== undefined ? { density: object.density } : {}, error: object.error, steps: object.steps, faces: object.faces.map(baseHalfWorldFaceNameText), bounds: object.bounds, mesh };
+			// The solid itself, which a run weighs a body by (D220).
+			const measure = request.solids && object.bounds?.closed ? builder.measure(object) : undefined;
+			return { name: object.name, color: object.color, faceColors: object.faceColors, from: object.from, ...object.density !== undefined ? { density: object.density } : {}, error: object.error, steps: object.steps, faces: object.faces.map(baseHalfWorldFaceNameText), bounds: object.bounds, mesh, ...measure && measure.volume > 0 ? { solid: { volume: measure.volume, centre: measure.centre } } : {} };
 		});
 		let picture: { width: number; height: number; pixels: Uint8ClampedArray } | undefined;
 		if (request.picture && meshes.size > 0) {

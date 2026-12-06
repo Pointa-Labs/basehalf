@@ -1,0 +1,94 @@
+--- a/typescript/src/geometry/collider.rs
++++ b/typescript/src/geometry/collider.rs
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/doubles/0001-bindings-in-doubles.diff.
+ #[cfg(feature = "dim3")]
+ use crate::geometry::shape::normalized_convex_polyhedron_mesh;
+ use crate::geometry::shape::SharedShapeUtility;
+@@ -555,6 +556,7 @@
+                 .voxels()
+                 .filter_map(|vox| (!vox.state.is_empty()).then_some(vox.grid_coords))
+                 .flat_map(|ids| ids.to_array())
++                .map(|id| id as i32)
+                 .collect();
+             Some(coords)
+         })
+@@ -580,7 +582,7 @@
+     pub fn coSetVoxel(&mut self, handle: FlatHandle, ix: i32, iy: i32, iz: i32, filled: bool) {
+         self.map_mut(handle, |co| {
+             if let Some(vox) = co.shape_mut().as_voxels_mut() {
+-                vox.set_voxel(IVector::new(ix, iy, iz), filled);
++                vox.set_voxel(IVector::new(ix.into(), iy.into(), iz.into()), filled);
+             }
+         })
+     }
+@@ -631,8 +633,8 @@
+                 ) {
+                     vox1.propagate_voxel_change(
+                         vox2,
+-                        IVector::new(ix, iy, iz),
+-                        IVector::new(shift_x, shift_y, shift_z),
++                        IVector::new(ix.into(), iy.into(), iz.into()),
++                        IVector::new(shift_x.into(), shift_y.into(), shift_z.into()),
+                     );
+                 }
+             }
+@@ -674,7 +676,7 @@
+                     co1.shape_mut().as_voxels_mut(),
+                     co2.shape_mut().as_voxels_mut(),
+                 ) {
+-                    vox1.combine_voxel_states(vox2, IVector::new(shift_x, shift_y, shift_z));
++                    vox1.combine_voxel_states(vox2, IVector::new(shift_x.into(), shift_y.into(), shift_z.into()));
+                 }
+             }
+         })
+--- a/typescript/src/geometry/shape.rs
++++ b/typescript/src/geometry/shape.rs
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/doubles/0001-bindings-in-doubles.diff.
+ use crate::geometry::{RawPointProjection, RawRayIntersection, RawShapeCastHit, RawShapeContact};
+ use crate::math::{RawRotation, RawVector};
+ use rapier::geometry::{Shape, SharedShape, TriMeshFlags};
+@@ -444,6 +445,7 @@
+                 .voxels()
+                 .filter_map(|vox| (!vox.state.is_empty()).then_some(vox.grid_coords))
+                 .flat_map(|ids| ids.to_array())
++                .map(|id| id as i32)
+                 .collect(),
+         )
+     }
+@@ -722,7 +724,7 @@
+     pub fn voxels(voxel_size: &RawVector, grid_coords: Vec<i32>) -> Self {
+         let grid_coords: Vec<_> = grid_coords
+             .chunks_exact(DIM)
+-            .map(IVector::from_slice)
++            .map(|ids| IVector::new(ids[0].into(), ids[1].into(), ids[2].into()))
+             .collect();
+         Self(SharedShape::voxels(voxel_size.0, &grid_coords))
+     }
+--- a/typescript/src/pipeline/debug_render_pipeline.rs
++++ b/typescript/src/pipeline/debug_render_pipeline.rs
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/doubles/0001-bindings-in-doubles.diff.
+ use crate::dynamics::{RawImpulseJointSet, RawMultibodyJointSet, RawRigidBodySet};
+ use crate::geometry::{RawColliderSet, RawNarrowPhase};
+ use js_sys::Float64Array;
+@@ -132,15 +133,16 @@
+     /// Draws a colored line.
+     ///
+     /// Note that this method can be called multiple time for the same `object`.
+-    fn draw_line(&mut self, _object: DebugRenderObject, a: Vector, b: Vector, color: [f64; 4]) {
++    fn draw_line(&mut self, _object: DebugRenderObject, a: Vector, b: Vector, color: [f32; 4]) {
+         self.vertices.extend_from_slice(&a.to_array());
+         self.vertices.extend_from_slice(&b.to_array());
+ 
+         // Convert to RGB which will be easier to handle in JS.
+         let hsl = Hsla::new(color[0], color[1], color[2], color[3]);
+         let rgb: Rgba = hsl.into_color_unclamped();
++        let rgb = [rgb.red, rgb.green, rgb.blue, rgb.alpha].map(f64::from);
+         self.colors.extend_from_slice(&[
+-            rgb.red, rgb.green, rgb.blue, rgb.alpha, rgb.red, rgb.green, rgb.blue, rgb.alpha,
++            rgb[0], rgb[1], rgb[2], rgb[3], rgb[0], rgb[1], rgb[2], rgb[3],
+         ]);
+     }
+ }

@@ -3,6 +3,10 @@
 # (typescript/builds/prepare_builds/templates/Cargo.toml.tera) as its prepare_builds writes it for `-d dim3 -f deterministic`,
 # with the release profile and the patch of the bindings' workspace (typescript/Cargo.toml) in the same file. build.sh copies
 # it, and Cargo.lock beside it, to typescript/builds/rapier3d-deterministic/ of the copy it builds, where its paths point.
+#
+# It differs from the template in two things (D221, D222). Rapier is its crate of double precision, rapier3d-f64, of the same
+# sources at the same commit, in place of rapier3d. And parry, the crate Rapier finds contacts by, is compiled from the copy
+# with BaseHalf's patches, as parry3d-f64 of crates.io at the version Rapier asks, so the template's own pin of parry3d is gone.
 
 [workspace]
 resolver = "2"
@@ -34,10 +38,7 @@ required-features = ["dim3"]
 rust.unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("dim2"))'] }
 
 [dependencies]
-rapier3d = { version = "0.35.0", features = ["serde-serialize", "debug-render", "profiler", "enhanced-determinism"] }
-# The template's pin of parry, which the bindings reach through rapier3d's own parry3d 0.30.2 and do not use themselves; it is
-# kept as the template has it, so that the crates and their features are those of npm's build.
-parry3d = { version = "0.29", default-features = false, features = ["required-features"] }
+rapier3d-f64 = { version = "0.35.0", features = ["serde-serialize", "debug-render", "profiler", "enhanced-determinism"] }
 ref-cast = "1"
 wasm-bindgen = "0.2.109"
 js-sys = "0.3"
@@ -53,4 +54,6 @@ strip = true
 
 [patch.crates-io]
 # Rapier from the pinned commit, beside the bindings, in place of the crate of crates.io.
-rapier3d = { path = "../../../crates/rapier3d" }
+rapier3d-f64 = { path = "../../../crates/rapier3d-f64" }
+# parry at the version Rapier asks, as crates.io publishes it, with BaseHalf's patches: build.sh puts it beside Rapier.
+parry3d-f64 = { path = "../../../crates/parry3d" }

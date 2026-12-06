@@ -1,0 +1,309 @@
+diff -ru a/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs b/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs
+--- a/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs	2026-12-07 04:05:49
++++ b/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs	2026-12-07 04:06:24
+@@ -3,6 +3,8 @@
+ // separation, and for a pair not in touch at the step's start its normal.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: each manifold's friction
+ // impulse of the step is written back with its normal impulses.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: past a step's first
++// substep each row takes its bodies' inertia in the world as they stand.
+ use super::{
+     ContactConstraintNormalPartSlim, ContactConstraintTangentPartSlim,
+     ContactConstraintTwistPartSlim,
+@@ -497,6 +499,12 @@
+ 
+         // BaseHalf (0002): at the first substep the bodies stand where the narrow phase found the points.
+         let shapes = shapes.filter(|_| solved_dt > 0.0);
++        // BaseHalf (0008): past the first substep the bodies have turned, and their inertia in the world with them.
++        let turned = solved_dt > 0.0;
++        if turned {
++            constraint.ii1 = bodies.gather_poses(constraint.solver_vel1).ii;
++            constraint.ii2 = bodies.gather_poses(constraint.solver_vel2).ii;
++        }
+         let solved_dt = SimdReal::splat(solved_dt);
+         let tangent_delta = self.tangent_vel * solved_dt;
+ 
+@@ -540,6 +548,60 @@
+                 np.ii_torque_dir2 = np.ii_torque_dir2 + (ii_torque_dir2 - np.ii_torque_dir2) * fresh_active;
+                 np.r = np.r + (r - np.r) * fresh_active;
+             }
++        }
++        // BaseHalf (0008): each row's share of its bodies' inertia, by the inertia as the bodies stand and by the lever
++        // arms and directions the row has: a joint takes the same inertia (see `VelocitySolver::solver_inertia`), so one
++        // body answers every row of a substep as one body.
++        if turned {
++            let n = constraint.dir1;
++            let imsum = constraint.im1 + constraint.im2;
++            let (ii1, ii2) = (constraint.ii1, constraint.ii2);
++            let zero = SimdReal::zero();
++            let linear = n.gdot(imsum.component_mul(&n));
++            for np in constraint.normal_part[..all_infos.len()].iter_mut() {
++                let ii_torque_dir1 = ii1.transform_vector(np.torque_dir1);
++                let ii_torque_dir2 = ii2.transform_vector(np.torque_dir2);
++                let r = utils::simd_inv(
++                    linear + ii_torque_dir1.gdot(np.torque_dir1) + ii_torque_dir2.gdot(np.torque_dir2),
++                );
++                np.ii_torque_dir1 = ii_torque_dir1;
++                np.ii_torque_dir2 = ii_torque_dir2;
++                // An inactive slot keeps its zero effective mass.
++                np.r = r.select(np.r.simd_gt(zero), zero);
++            }
++            #[cfg(feature = "block-solver")]
++            for k in 0..all_infos.len() / 2 {
++                let (k0, k1) = (k * 2, k * 2 + 1);
++                let (np0, np1) = (constraint.normal_part[k0], constraint.normal_part[k1]);
++                let k12 = linear
++                    + ii1.transform_vector(np0.torque_dir1).gdot(np1.torque_dir1)
++                    + ii2.transform_vector(np0.torque_dir2).gdot(np1.torque_dir2);
++                let (k11, k22) = (utils::simd_inv(np0.r), utils::simd_inv(np1.r));
++                let is_invertible = (k11 * k22 - k12 * k12)
++                    .simd_gt(SimdReal::splat(BLOCK_SOLVER_MIN_CONDITION) * k11 * k22);
++                let block = is_invertible & np1.r.simd_gt(zero);
++                constraint.normal_part[k0].r_mat_elts =
++                    [k12, SimdReal::splat(1.0).select(block, zero)];
++            }
++            // A lane of one point has no twist row.
++            if all_infos.len() > 1 {
++                let twist = &mut constraint.twist_part;
++                let r = utils::simd_inv(
++                    ii1.transform_vector(n).gdot(n) + ii2.transform_vector(-n).gdot(-n),
++                );
++                twist.r = r.select(twist.r.simd_gt(zero), zero);
++            }
++            let tp = &mut constraint.tangent_part;
++            for j in 0..2 {
++                tp.ii_torque_dir1[j] = ii1.transform_vector(tp.torque_dir1[j]);
++                tp.ii_torque_dir2[j] = ii2.transform_vector(tp.torque_dir2[j]);
++                tp.r[j] = tangents1[j].gdot(imsum.component_mul(&tangents1[j]))
++                    + tp.ii_torque_dir1[j].gdot(tp.torque_dir1[j])
++                    + tp.ii_torque_dir2[j].gdot(tp.torque_dir2[j]);
++            }
++            tp.r[2] = SimdReal::splat(2.0)
++                * (tp.ii_torque_dir1[0].gdot(tp.torque_dir1[1])
++                    + tp.ii_torque_dir2[0].gdot(tp.torque_dir2[1]));
+         }
+         let normal_parts = &mut constraint.normal_part[..constraint.num_contacts as usize];
+         let tangent_part = &mut constraint.tangent_part;
+diff -ru a/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs b/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs
+--- a/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs	2026-12-07 03:47:43
++++ b/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs	2026-12-07 03:48:34
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a joint's rows of its
+ // armatures and frictions are counted and warm-started, and each armature's speed is carried from substep to substep.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: a joint takes its bodies'
++// inertia as they stand at each substep.
+ use crate::dynamics::solver::joint_constraint::joint_velocity_constraint::{
+     JointConstraint, WritebackId,
+ };
+@@ -422,24 +424,22 @@
+                 solver_vel: self.body2,
+             };
+         } else {
+-            // Only the transform part of the poses changes across substeps: this
+-            // gather does about half the transposition work of a full pose gather.
+-            let t1 = bodies.gather_transforms(self.body1);
+-            let t2 = bodies.gather_transforms(self.body2);
+-            frame1 = <SimdReal as ScalarType>::Pose::from_parts(t1.translation.into(), t1.rotation)
+-                * self.local_frame1;
+-            frame2 = <SimdReal as ScalarType>::Pose::from_parts(t2.translation.into(), t2.rotation)
+-                * self.local_frame2;
++            // BaseHalf (0008): a body's inertia in the world changes across the substeps with its turn, so the whole
++            // pose is gathered, where Rapier gathered the transform and kept the inertia of the first substep.
++            let t1 = bodies.gather_poses(self.body1);
++            let t2 = bodies.gather_poses(self.body2);
++            frame1 = t1.pose() * self.local_frame1;
++            frame2 = t2.pose() * self.local_frame2;
+ 
+             joint_body1 = JointSolverBody {
+                 im: self.im1,
+-                ii: self.ii1,
++                ii: t1.ii,
+                 world_com: t1.translation,
+                 solver_vel: self.body1,
+             };
+             joint_body2 = JointSolverBody {
+                 im: self.im2,
+-                ii: self.ii2,
++                ii: t2.ii,
+                 world_com: t2.translation,
+                 solver_vel: self.body2,
+             };
+diff -ru a/src/dynamics/solver/staged_island_solver/helpers.rs b/src/dynamics/solver/staged_island_solver/helpers.rs
+--- a/src/dynamics/solver/staged_island_solver/helpers.rs	2026-12-07 03:47:43
++++ b/src/dynamics/solver/staged_island_solver/helpers.rs	2026-12-07 03:48:34
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: the buffer of what each
++// body's inertia follows its turn by.
+ //! Staged-solver entry points on [`ContactConstraintsSet`] and
+ //! [`VelocitySolver`]: generic (multibody) constraint init and the
+ //! multibody-only halves of buffer init and position integration.
+@@ -77,6 +79,12 @@
+             self.solver_gyro.clear();
+             self.solver_gyro
+                 .resize(aligned_solver_bodies_len, GyroParams::default());
++            // BaseHalf (0008): and as not following its turn.
++            self.solver_inertia.clear();
++            self.solver_inertia.resize(
++                aligned_solver_bodies_len,
++                crate::dynamics::solver::velocity_solver::InertiaParams::default(),
++            );
+         }
+ 
+         // Assign solver ids to multibodies, and collect the relevant roots.
+diff -ru a/src/dynamics/solver/staged_island_solver/worker.rs b/src/dynamics/solver/staged_island_solver/worker.rs
+--- a/src/dynamics/solver/staged_island_solver/worker.rs	2026-12-07 03:47:43
++++ b/src/dynamics/solver/staged_island_solver/worker.rs	2026-12-07 03:48:34
+@@ -2,6 +2,8 @@
+ // constraints are given the colliders at each substep.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: a body's gyroscopic
+ // correction leaves its armature out.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: a body's inertia in the
++// world is worked out again at each substep, where the body stands then.
+ //! The stage machine executed by every worker: solver-body init, constraint
+ //! generation, the per-group substep loop, and the impulse/rigid-body
+ //! writeback stages.
+@@ -82,6 +84,26 @@
+                 incr.angular = rb.mprops.effective_world_inv_inertia * rb.forces.torque * slot_dt;
+                 incr.linear = rb.forces.force * rb.mprops.effective_inv_mass * slot_dt;
+ 
++                // BaseHalf (0008): a body's inverse inertia in the world is the body's own turned with it. Rapier works it
++                // out once, where the body stands as the step starts, and its joints and the torque it is given act through
++                // that one in every substep, while the body turns on: a rod that swings, or a spinning disc whose axle is
++                // turned round, is then pushed about axes it has left, by up to a whole step's turn however many the
++                // substeps. A disc spinning at 600 rad/s on a pivot, turned round by its weight at 1.3 rad/s, gained
++                // 0.16%% of its spin a second with nothing about its axle to give it. So the inertia is worked out again
++                // after each substep's move. Not for a body with a rotation locked, whose inertia in the world is not its
++                // own turned.
++                #[cfg(feature = "dim3")]
++                {
++                    use crate::dynamics::LockedAxes;
++                    let inertia = &mut vs.solver_inertia[i];
++                    inertia.follows = rb.is_dynamic()
++                        && !rb.is_sleeping()
++                        && !rb.mprops.flags.intersects(LockedAxes::ROTATION_LOCKED);
++                    inertia.inv_principal_inertia = rb.mprops.local_mprops.inv_principal_inertia;
++                    inertia.principal_frame = rb.mprops.local_mprops.principal_inertia_local_frame;
++                    inertia.torque = rb.forces.torque;
++                }
++
+                 // Gyroscopic forces (3D) are applied per-substep by the increment
+                 // stage; record the body's diagonal local inertia here.
+                 #[cfg(feature = "dim3")]
+@@ -256,10 +278,22 @@
+                     let claimed_len = claimed.len();
+                     for i in claimed {
+                         let incr = vs.solver_vels_increment[i];
++                        // BaseHalf (0008): the torque acts through the inertia as the body stands.
++                        #[cfg(feature = "dim3")]
++                        let incr_angular = {
++                            let inertia = &vs.solver_inertia[i];
++                            if inertia.follows {
++                                vs.solver_bodies.poses[i].ii * inertia.torque * params.dt
++                            } else {
++                                incr.angular
++                            }
++                        };
++                        #[cfg(feature = "dim2")]
++                        let incr_angular = incr.angular;
+                         {
+                             let vels = &mut vs.solver_bodies.vels[i];
+                             vels.linear += incr.linear;
+-                            vels.angular += incr.angular;
++                            vels.angular += incr_angular;
+                         }
+ 
+                         // Per-substep gyroscopic correction (applied every substep
+@@ -648,6 +682,14 @@
+                             &mut pose.translation,
+                             &mut pose.rotation,
+                         );
++                        // BaseHalf (0008): its inertia in the world, where it stands now.
++                        #[cfg(feature = "dim3")]
++                        {
++                            let inertia = &vs.solver_inertia[i];
++                            if inertia.follows {
++                                pose.ii = inertia.world_inv_inertia(pose.rotation);
++                            }
++                        }
+                     }
+                     done += claimed_len;
+                 }
+diff -ru a/src/dynamics/solver/velocity_solver.rs b/src/dynamics/solver/velocity_solver.rs
+--- a/src/dynamics/solver/velocity_solver.rs	2026-12-07 03:47:43
++++ b/src/dynamics/solver/velocity_solver.rs	2026-12-07 03:48:34
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: the gyroscopic pass
+ // knows a body's armature.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: what a body's inertia in the
++// world is worked out from again at each substep.
+ use crate::alloc_prelude::*;
+ use crate::dynamics::solver::solver_body::SolverBodies;
+ use crate::dynamics::{MultibodyLinkId, solver::SolverVel};
+@@ -41,6 +43,48 @@
+     }
+ }
+ 
++/// BaseHalf (0008): what a body's inverse inertia in the world is worked out from as the body turns through a step's
++/// substeps, and the torque it is given, which acts through that inertia. `follows` is false for a body that is not
++/// dynamic, that sleeps, that is a multibody's link, or that has a rotation locked: its inertia in the world stays the
++/// one of the step's start, as Rapier has it.
++#[cfg(feature = "dim3")]
++#[derive(Copy, Clone)]
++pub(crate) struct InertiaParams {
++    pub inv_principal_inertia: AngVector,
++    /// The principal axes in the body's own frame (`MassProperties::principal_inertia_local_frame`).
++    pub principal_frame: Rotation,
++    /// The torque the body is given from outside, in the world.
++    pub torque: AngVector,
++    pub follows: bool,
++}
++
++#[cfg(feature = "dim3")]
++impl Default for InertiaParams {
++    fn default() -> Self {
++        Self {
++            inv_principal_inertia: AngVector::ZERO,
++            principal_frame: Rotation::IDENTITY,
++            torque: AngVector::ZERO,
++            follows: false,
++        }
++    }
++}
++
++#[cfg(feature = "dim3")]
++impl InertiaParams {
++    /// The inverse inertia in the world of the body turned by `rotation`, as `MassProperties::world_inv_inertia`
++    /// works it out.
++    #[inline]
++    pub fn world_inv_inertia(&self, rotation: Rotation) -> crate::math::AngularInertia {
++        let mut lhs = crate::math::Matrix::from_quat(rotation * self.principal_frame);
++        let rhs = lhs.transpose();
++        lhs.x_axis *= self.inv_principal_inertia.x;
++        lhs.y_axis *= self.inv_principal_inertia.y;
++        lhs.z_axis *= self.inv_principal_inertia.z;
++        crate::math::AngularInertia::from_sdp_matrix(lhs * rhs)
++    }
++}
++
+ /// The solver-body buffers shared by the staged island solver. The actual solve (constraint
+ /// init, PGS sweeps, integration, writeback) is driven by the staged solver's worker stages;
+ /// this type only owns the reusable buffers they operate on.
+@@ -55,6 +99,9 @@
+     /// gyro-free scenes (the common case) skip the pass entirely.
+     #[cfg(feature = "dim3")]
+     pub solver_gyro: Vec<GyroParams>,
++    /// BaseHalf (0008): per-solver-body, indexed like `solver_bodies`: what its inertia in the world follows its turn by.
++    #[cfg(feature = "dim3")]
++    pub solver_inertia: Vec<InertiaParams>,
+ }
+ 
+ impl VelocitySolver {
+@@ -67,6 +114,8 @@
+             multibody_roots: Vec::new(),
+             #[cfg(feature = "dim3")]
+             solver_gyro: Vec::new(),
++            #[cfg(feature = "dim3")]
++            solver_inertia: Vec::new(),
+         }
+     }
+ }

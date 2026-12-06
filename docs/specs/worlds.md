@@ -514,7 +514,9 @@ that holds it; the number of faces; whether it is closed; and the number
 of `pieces` it is in. The
 volume and the area take about as long to work out as the body took to
 build, so they are worked out when a report is asked for, and not for a
-card or a view.
+card or a view. A run asks each closed solid's volume and centre as it
+starts, in the view as by the command: its physics weighs each body by
+them ([world physics, "Mass"](world-physics.md#mass), D220).
 
 How true a volume is depends on what the body's faces are (measured on
 2026-11-29 over twenty bodies, each in twelve directions):

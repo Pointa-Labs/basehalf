@@ -1,0 +1,420 @@
+--- a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_cuboid_capsule.rs
++++ b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_cuboid_capsule.rs
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0007-contact-points-of-curved-shapes.diff.
+ use crate::math::{Pose, Real, Vector};
+ use crate::query::{sat, ContactManifold};
+ #[cfg(feature = "dim3")]
+@@ -51,11 +52,8 @@
+ ) where
+     ContactData: Default + Copy,
+ {
+-    if (!flipped && manifold.try_update_contacts(&pos12))
+-        || (flipped && manifold.try_update_contacts(&pos21))
+-    {
+-        return;
+-    }
++    // BaseHalf: a capsule's side is curved, and the place it touches by moves over it as it turns, so its contact's
++    // points are not kept as points of the two shapes from one step to the next (`contact_manifold_pfm_pfm` says why).
+ 
+     let segment2 = capsule2.segment;
+ 
+--- a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs
++++ b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0007-contact-points-of-curved-shapes.diff.
+ use crate::math::{Pose, Real, Vector};
+ use crate::query::contact_manifolds::{NormalConstraints, NormalConstraintsPair};
+ use crate::query::{
+@@ -5,8 +6,186 @@
+     gjk::{GJKResult, VoronoiSimplex},
+     ContactManifold, TrackedContact,
+ };
+-use crate::shape::{PackedFeatureId, PolygonalFeature, PolygonalFeatureMap, Shape};
++use crate::shape::{PackedFeatureId, PolygonalFeature, PolygonalFeatureMap, Shape, SupportMap};
+ 
++// BaseHalf: the normal of a contact, where it can be had exactly.
++//
++// GJK, and EPA after it, give the direction in which two convex shapes are nearest or least in each other within a
++// tolerance that is a thousandth of the distance, or of the larger shape's size where they touch: the normal of a
++// cylinder lying on a face came out turned by more than 0.1 degree in one step in thirty, by up to 90, and the floor
++// pushed the cylinder along itself. Two things are known beyond what they give:
++//
++// - Where a shape of flat features has a face before which the other shape's deepest part (its nearest, where they are
++//   apart) lies over the face itself, the face's normal is the contact's normal exactly. Turned a little from it in
++//   any direction, the two shapes are deeper in each other: some point of the face lies further along the turned
++//   direction than the point below that deepest part.
++// - The contact's normal is the direction along which the shapes are farthest apart, or least in each other. So of
++//   two directions the one with the greater separation is the better, and the normal of the step before is one more
++//   direction to hold the new one against.
++//
++// The points of the contact are those the two shapes' features give. The point GJK found is one more only where it
++// lies deeper than all of them, as the lowest point of a tilted cylinder's rim does, which the square that stands for
++// its cap may miss: found within the same tolerance, it lay up to 0.16 mm beside the line of a cylinder on a face.
++
++/// The rounding of the lengths at hand in a contact along `dir`: of the two shapes' farthest points along it, and of
++/// where the second shape is from the first.
++fn rounding<S1, S2>(pos12: &Pose, pfm1: &S1, pfm2: &S2, dir: Vector) -> Real
++where
++    S1: ?Sized + SupportMap,
++    S2: ?Sized + SupportMap,
++{
++    let size = pfm1
++        .local_support_point(dir)
++        .length()
++        .max(
++            pfm2.local_support_point(pos12.rotation.inverse() * -dir)
++                .length(),
++        )
++        .max(pos12.translation.length());
++    16.0 * crate::math::DEFAULT_EPSILON * size
++}
++
++/// How far apart the two shapes are along `normal1`, a direction of the first shape's frame that points out of it: the
++/// least of the second shape along it, less the most of the first. Below 0 where they are in each other along it.
++fn separation_along<S1, S2>(pos12: &Pose, pfm1: &S1, pfm2: &S2, normal1: Vector) -> Real
++where
++    S1: ?Sized + SupportMap,
++    S2: ?Sized + SupportMap,
++{
++    let most1 = pfm1.local_support_point(normal1);
++    let least2 = pos12 * pfm2.local_support_point(pos12.rotation.inverse() * -normal1);
++    (least2 - most1).dot(normal1)
++}
++
++/// The normal of `face1`, a face of the first shape, out of that shape, where the part of the second shape that lies
++/// deepest behind it (as that shape's feature toward it gives the part) is over the face. `toward` is a direction out of
++/// the first shape, by which the normal's sign is told; `tolerance` is the rounding of the lengths at hand.
++fn normal_of_touched_face<S2>(
++    pos12: &Pose,
++    face1: &PolygonalFeature,
++    toward: Vector,
++    pfm2: &S2,
++    tolerance: Real,
++) -> Option<Vector>
++where
++    S2: ?Sized + PolygonalFeatureMap,
++{
++    if face1.num_vertices < 3 {
++        return None;
++    }
++    let normal1 = (face1.vertices[2] - face1.vertices[1])
++        .cross(face1.vertices[0] - face1.vertices[1])
++        .try_normalize()?;
++    let normal1 = if normal1.dot(toward) < 0.0 {
++        -normal1
++    } else {
++        normal1
++    };
++    let normal2 = pos12.rotation.inverse() * -normal1;
++    let mut feature2 = PolygonalFeature::default();
++    pfm2.local_support_feature(normal2, &mut feature2);
++    if feature2.num_vertices == 0 {
++        return None;
++    }
++
++    // The vertices of that feature that are its deepest, in their order: one point, a line, or a face.
++    let mut heights = [0.0; 4];
++    let mut least = Real::MAX;
++    for i in 0..feature2.num_vertices {
++        heights[i] = (pos12 * feature2.vertices[i]).dot(normal1);
++        least = least.min(heights[i]);
++    }
++    let mut deepest2 = PolygonalFeature::default();
++    for i in 0..feature2.num_vertices {
++        if heights[i] <= least + tolerance {
++            deepest2.vertices[deepest2.num_vertices] = feature2.vertices[i];
++            deepest2.num_vertices += 1;
++        }
++    }
++    for i in deepest2.num_vertices..4 {
++        deepest2.vertices[i] = deepest2.vertices[deepest2.num_vertices - 1];
++    }
++
++    // Whether any of it is over the face: by the clipping that finds a contact's points.
++    let mut over = ContactManifold::<(), ()>::new();
++    PolygonalFeature::contacts(
++        pos12,
++        &pos12.inverse(),
++        normal1,
++        normal2,
++        face1,
++        &deepest2,
++        &mut over,
++        false,
++    );
++    if over.points.is_empty() {
++        None
++    } else {
++        Some(normal1)
++    }
++}
++
++/// The contact's normal, out of the first shape and in its frame: `dir`, which GJK or EPA found, or a direction that is
++/// known to be better (above). `before` is the normal of the step before, where there was one.
++fn contact_normal<S1, S2>(
++    pos12: &Pose,
++    pfm1: &S1,
++    pfm2: &S2,
++    dir: Vector,
++    before: Option<Vector>,
++) -> Vector
++where
++    S1: ?Sized + PolygonalFeatureMap,
++    S2: ?Sized + PolygonalFeatureMap,
++{
++    let pos21 = pos12.inverse();
++    let tolerance = rounding(pos12, pfm1, pfm2, dir);
++
++    let mut best = dir;
++    let mut best_separation = separation_along(pos12, pfm1, pfm2, dir);
++    let mut best_is_face = false;
++    for (index, toward) in [Some(dir), before].into_iter().enumerate() {
++        let Some(toward) = toward else { continue };
++        if index == 1 && toward == dir {
++            continue;
++        }
++        let mut faces = [None, None];
++        if pfm1.has_flat_features_only() {
++            let mut face1 = PolygonalFeature::default();
++            pfm1.local_support_feature(toward, &mut face1);
++            faces[0] = normal_of_touched_face(pos12, &face1, toward, pfm2, tolerance);
++        }
++        if pfm2.has_flat_features_only() {
++            let toward2 = pos21.rotation * -toward;
++            let mut face2 = PolygonalFeature::default();
++            pfm2.local_support_feature(toward2, &mut face2);
++            faces[1] = normal_of_touched_face(&pos21, &face2, toward2, pfm1, tolerance)
++                .map(|normal2| pos12.rotation * -normal2);
++        }
++        for normal in faces.into_iter().flatten() {
++            let separation = separation_along(pos12, pfm1, pfm2, normal);
++            let better = if best_is_face {
++                separation > best_separation + tolerance
++            } else {
++                separation >= best_separation - tolerance
++            };
++            if better {
++                best = normal;
++                best_separation = separation;
++                best_is_face = true;
++            }
++        }
++        if index == 1 && !best_is_face {
++            let separation = separation_along(pos12, pfm1, pfm2, toward);
++            if separation > best_separation + tolerance {
++                best = toward;
++                best_separation = separation;
++            }
++        }
++    }
++    best
++}
++
+ /// Computes the contact manifold between two convex shapes implementing the `PolygonalSupportMap`
+ /// trait, both represented as `Shape` trait-objects.
+ pub fn contact_manifold_pfm_pfm_shapes<ManifoldData, ContactData>(
+@@ -59,7 +238,19 @@
+     // We use very small thresholds for the manifold update because something to high would
+     // cause numerical drifts with the effect of introducing bumps in
+     // what should have been smooth rolling motions.
+-    if manifold.try_update_contacts_eps(pos12, crate::utils::COS_1_DEGREES, 1.0e-6) {
++    //
++    // BaseHalf: the update keeps the contact's points as points of the two shapes, each riding its shape, until the
++    // shapes turned a degree against each other. That is what happens to a point of a flat face. Where a shape is
++    // curved, the place it touches by moves over it as it turns: a cylinder that rolls touches by its lowest line,
++    // and the kept points were lines it had rolled past, up to a degree behind. The floor then held it up from
++    // behind its axis and turned it on: a cylinder lying on a level floor rolled away by itself at some 40 mm/s^2
++    // whatever its radius, and one on a slope of 2 degrees rolled a fifth too fast. Such a contact is worked out
++    // again at every step; `match_contacts` below still carries its impulses over.
++    let flat = border_radius1 == 0.0
++        && border_radius2 == 0.0
++        && pfm1.has_flat_features_only()
++        && pfm2.has_flat_features_only();
++    if flat && manifold.try_update_contacts_eps(pos12, crate::utils::COS_1_DEGREES, 1.0e-6) {
+         return;
+     }
+ 
+@@ -78,10 +269,16 @@
+     manifold.clear();
+ 
+     match contact {
+-        GJKResult::ClosestPoints(p1, p2_1, dir) => {
++        GJKResult::ClosestPoints(p1, p2_1, found_dir) => {
++            // BaseHalf: the normal found, or a better one that is known (`contact_normal`).
++            let dir = contact_normal(pos12, pfm1, pfm2, found_dir, init_dir);
+             let mut local_n1 = dir;
+             let mut local_n2 = pos12.rotation.inverse() * -dir;
+-            let dist = (p2_1 - p1).dot(local_n1);
++            let dist = if dir == found_dir {
++                (p2_1 - p1).dot(local_n1)
++            } else {
++                separation_along(pos12, pfm1, pfm2, dir)
++            };
+ 
+             if !(normal_constraints1, normal_constraints2).project_local_normals(
+                 pos12,
+@@ -112,18 +309,36 @@
+                 false,
+             );
+ 
+-            if (cfg!(feature = "dim3") || cfg!(feature = "dim2") && manifold.points.is_empty())
+-                // If normal constraints changed the GJK direction, it is no longer valid so we cant use it for this additional contact.
+-                && local_n1 == dir
+-            {
+-                let contact = TrackedContact::new(
+-                    p1,
+-                    pos12.inverse_transform_point(p2_1),
+-                    PackedFeatureId::UNKNOWN, // TODO: We don't know what features are involved.
+-                    PackedFeatureId::UNKNOWN,
+-                    (p2_1 - p1).dot(local_n1),
+-                );
+-                manifold.points.push(contact);
++            // BaseHalf: one more point where it lies deeper than every point of the features (above): the point GJK
++            // found, or, of another normal than the one it found, the second shape's farthest point against that
++            // normal with the point of the first shape's outside straight before it. Not where normal constraints
++            // changed the normal: the point is no longer one of it.
++            if local_n1 == dir {
++                let (extra1, extra2, extra_dist) = if dir == found_dir {
++                    (
++                        p1,
++                        pos12.inverse_transform_point(p2_1),
++                        (p2_1 - p1).dot(local_n1),
++                    )
++                } else {
++                    let least2 = pfm2.local_support_point(local_n2);
++                    (pos12 * least2 - local_n1 * dist, least2, dist)
++                };
++                let deepest = manifold
++                    .points
++                    .iter()
++                    .fold(Real::MAX, |deepest, point| deepest.min(point.dist));
++                if manifold.points.is_empty()
++                    || extra_dist < deepest - rounding(pos12, pfm1, pfm2, dir)
++                {
++                    manifold.points.push(TrackedContact::new(
++                        extra1,
++                        extra2,
++                        PackedFeatureId::UNKNOWN, // TODO: We don't know what features are involved.
++                        PackedFeatureId::UNKNOWN,
++                        extra_dist,
++                    ));
++                }
+             }
+ 
+             if normal_constraints1.is_some() || normal_constraints2.is_some() {
+--- a/crates/parry3d/src/shape/convex_polygon.rs
++++ b/crates/parry3d/src/shape/convex_polygon.rs
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0007-contact-points-of-curved-shapes.diff.
+ use crate::math::{ComplexField, Real, RealField, Vector};
+ use crate::shape::{FeatureId, PackedFeatureId, PolygonalFeature, PolygonalFeatureMap, SupportMap};
+ use crate::utils;
+@@ -562,6 +563,10 @@
+             fid: PackedFeatureId::face(i1 as u32 * 2 + 1),
+             num_vertices: 2,
+         };
++    }
++
++    fn has_flat_features_only(&self) -> bool {
++        true
+     }
+ }
+ 
+--- a/crates/parry3d/src/shape/convex_polyhedron.rs
++++ b/crates/parry3d/src/shape/convex_polyhedron.rs
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0007-contact-points-of-curved-shapes.diff.
+ use crate::math::{Real, Vector, DIM};
+ use crate::shape::{FeatureId, PackedFeatureId, PolygonalFeature, PolygonalFeatureMap, SupportMap};
+ // use crate::transformation;
+@@ -976,6 +977,10 @@
+     }
+ 
+     fn is_convex_polyhedron(&self) -> bool {
++        true
++    }
++
++    fn has_flat_features_only(&self) -> bool {
+         true
+     }
+ }
+--- a/crates/parry3d/src/shape/polygonal_feature_map.rs
++++ b/crates/parry3d/src/shape/polygonal_feature_map.rs
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0007-contact-points-of-curved-shapes.diff.
+ use crate::math::Vector;
+ #[cfg(feature = "dim3")]
+ use crate::shape::{Cone, Cylinder, PackedFeatureId};
+@@ -34,24 +35,45 @@
+     fn is_convex_polyhedron(&self) -> bool {
+         false
+     }
++
++    // BaseHalf: a contact's points may be kept from one step to the next as points of the two shapes only where each
++    // shape's features are flat (`contact_manifold_pfm_pfm`).
++    /// Whether every feature of this shape is flat: a face, an edge, or a vertex that is the same part of the shape
++    /// whichever way the shape is turned. The side of a cylinder or a cone is not one, nor is its rim: the line or the
++    /// point it touches by moves over it as it turns.
++    fn has_flat_features_only(&self) -> bool {
++        false
++    }
+ }
+ 
+ impl PolygonalFeatureMap for Segment {
+     fn local_support_feature(&self, _: Vector, out_feature: &mut PolygonalFeature) {
+         *out_feature = PolygonalFeature::from(*self);
+     }
++
++    fn has_flat_features_only(&self) -> bool {
++        true
++    }
+ }
+ 
+ impl PolygonalFeatureMap for Triangle {
+     fn local_support_feature(&self, dir: Vector, out_feature: &mut PolygonalFeature) {
+         *out_feature = self.support_face(dir);
+     }
++
++    fn has_flat_features_only(&self) -> bool {
++        true
++    }
+ }
+ 
+ impl PolygonalFeatureMap for Cuboid {
+     fn local_support_feature(&self, dir: Vector, out_feature: &mut PolygonalFeature) {
+         *out_feature = self.support_face(dir);
+     }
++
++    fn has_flat_features_only(&self) -> bool {
++        true
++    }
+ }
+ 
+ /// Azimuth (unit `xz` direction) orienting the polygonal approximation of a cylinder's or
+@@ -79,7 +101,12 @@
+         // Orienting the cap's square approximation so that one of its vertices (which lie on
+         // the cap's rim) sits at the contact's azimuth guarantees the approximation covers
+         // the cap's surface in the contact's neighborhood, wherever it lies on the cap.
+-        self.support_feature_with_azimuth(dir, feature_azimuth(dir, Some(hint)), out_features);
++        //
++        // BaseHalf: that is for a cap. The side's line toward `dir` is the line at `dir`'s own azimuth, the one
++        // farthest along `dir`; the place a contact was found at lies on it only as well as it was found, and put
++        // the line of a cylinder lying on a face up to 0.16 mm beside its lowest line.
++        let hint = if dir.y.abs() < 0.5 { None } else { Some(hint) };
++        self.support_feature_with_azimuth(dir, feature_azimuth(dir, hint), out_features);
+     }
+ }
+ 
+@@ -153,8 +180,9 @@
+         hint: Vector,
+         out_features: &mut PolygonalFeature,
+     ) {
+-        // See the comment in the cylinder's implementation.
+-        self.support_feature_with_azimuth(dir, feature_azimuth(dir, Some(hint)), out_features);
++        // See the comment in the cylinder's implementation. BaseHalf: the side's line is at `dir`'s own azimuth.
++        let hint = if dir.y > 0.0 { None } else { Some(hint) };
++        self.support_feature_with_azimuth(dir, feature_azimuth(dir, hint), out_features);
+     }
+ }
+ 

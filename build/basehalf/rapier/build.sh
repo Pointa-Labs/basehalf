@@ -18,6 +18,9 @@ RAPIER_URL=https://github.com/dimforge/rapier.git
 RAPIER_TAG=js-v0.20.0
 RAPIER_COMMIT=3e12c2679cb1940a876bde93af9cec0cf2f57944
 WASM_BINDGEN_VERSION=0.2.127
+PARRY_VERSION=0.30.2
+PARRY_URL=https://static.crates.io/crates/parry3d-f64/parry3d-f64-$PARRY_VERSION.crate
+PARRY_SHA256=8c5f71cd1d7f0c475116a52c61baa8d0de69fc258bc4debf86cb4c4ca8f35f3f
 TARGET=wasm32-unknown-unknown
 FEATURES="serde-serialize debug-render profiler enhanced-determinism"
 
@@ -54,7 +57,7 @@ if [ -z "$SOURCE" ]; then
 		git -c advice.detachedHead=false clone --depth 1 --branch "$RAPIER_TAG" "$RAPIER_URL" "$SOURCE"
 	fi
 fi
-[ -f "$SOURCE/crates/rapier3d/Cargo.toml" ] && [ -f "$SOURCE/typescript/src/lib.rs" ] || missing "$SOURCE does not hold Rapier's sources (crates/rapier3d and typescript/)."
+[ -f "$SOURCE/crates/rapier3d-f64/Cargo.toml" ] && [ -f "$SOURCE/typescript/src/lib.rs" ] || missing "$SOURCE does not hold Rapier's sources (crates/rapier3d-f64 and typescript/)."
 HEAD_COMMIT=$(git -C "$SOURCE" rev-parse HEAD)
 [ "$HEAD_COMMIT" = "$RAPIER_COMMIT" ] || missing "$SOURCE is at $HEAD_COMMIT, and the pinned commit is $RAPIER_COMMIT ($RAPIER_TAG)."
 
@@ -67,19 +70,54 @@ sha256() {
 }
 
 # A copy of what is compiled, BaseHalf's changes applied to it in the order of their names; the checkout is left as it is. The
-# root manifest comes along because crates/rapier3d takes its version, edition, and dependencies from it.
+# root manifest comes along because crates/rapier3d-f64 takes its version, edition, and dependencies from it.
 COPY=$BUILD/work
 rm -rf "$COPY"
 mkdir -p "$COPY/crates" "$COPY/typescript/builds/rapier3d-deterministic"
 cp "$SOURCE/Cargo.toml" "$SOURCE/LICENSE" "$COPY/"
 cp -R "$SOURCE/src" "$COPY/src"
-cp -R "$SOURCE/crates/rapier3d" "$COPY/crates/rapier3d"
+cp -R "$SOURCE/crates/rapier3d-f64" "$COPY/crates/rapier3d-f64"
 cp -R "$SOURCE/typescript/src" "$SOURCE/typescript/src.ts" "$COPY/typescript/"
 cp "$SOURCE/typescript/LICENSE" "$COPY/typescript/"
+
+# parry, Rapier's geometry, as crates.io publishes it at the version Rapier asks: BaseHalf's patches change it too, so it is
+# compiled from the copy, beside Rapier. Cargo's own copy of the crate's file serves where it has one, and else the file is
+# fetched; either way it is the file of the hash below, which is the checksum the lock had of it.
+PARRY=$WORK/parry3d-f64-$PARRY_VERSION.crate
+if [ ! -f "$PARRY" ]; then
+	mkdir -p "$WORK"
+	CACHED=$(find "$CARGO_HOME/registry/cache" -name "parry3d-f64-$PARRY_VERSION.crate" 2>/dev/null | head -n 1)
+	if [ -n "$CACHED" ]; then
+		cp "$CACHED" "$PARRY"
+	else
+		command -v curl >/dev/null 2>&1 || missing "curl is not on PATH, and Cargo holds no parry3d-f64-$PARRY_VERSION.crate to take."
+		curl -sSfL "$PARRY_URL" -o "$PARRY"
+	fi
+fi
+[ "$(sha256 "$PARRY")" = "$PARRY_SHA256" ] || missing "$PARRY is not parry3d-f64 $PARRY_VERSION as crates.io publishes it (its hash is not $PARRY_SHA256)."
+tar -xzf "$PARRY" -C "$COPY/crates"
+mv "$COPY/crates/parry3d-f64-$PARRY_VERSION" "$COPY/crates/parry3d"
+
 PATCHES=
 for patch in "$HERE"/patches/*.diff; do
 	[ -f "$patch" ] || continue
-	patch -s -p1 -d "$COPY" < "$patch" || missing "$(basename "$patch") does not apply to Rapier at the pinned commit."
+	patch -s -p1 -d "$COPY" < "$patch" || missing "$(basename "$patch") does not apply to Rapier at the pinned commit and parry $PARRY_VERSION."
+	PATCHES="$PATCHES $patch"
+done
+find "$COPY" -name '*.orig' -delete
+
+# The bindings in double precision (D221): rapier.js is written for Rapier in single precision, and BaseHalf compiles
+# Rapier in double (the crates rapier3d-f64 and parry3d-f64, which are the same sources). So the bindings name that crate,
+# every f32 of theirs is an f64, and every Float32Array a Float64Array, in their Rust and in their TypeScript: a number of
+# JavaScript, which is a double, reaches the solver and comes back as it is. The patches of patches/doubles then change the
+# few lines that this leaves wrong (a voxel's place in its grid, a colour of the debug lines).
+find "$COPY/typescript/src" -type f -name '*.rs' -exec sed -i.bak -e 's/extern crate rapier3d as rapier;/extern crate rapier3d_f64 as rapier;/' -e 's/f32/f64/g' -e 's/Float32Array/Float64Array/g' {} +
+find "$COPY/typescript/src.ts" -type f -name '*.ts' -exec sed -i.bak -e 's/Float32Array/Float64Array/g' {} +
+find "$COPY/typescript" -name '*.bak' -delete
+grep -q 'extern crate rapier3d_f64 as rapier;' "$COPY/typescript/src/lib.rs" || missing "The bindings' lib.rs does not name rapier3d as it did: the line that names the crate was not found."
+for patch in "$HERE"/patches/doubles/*.diff; do
+	[ -f "$patch" ] || continue
+	patch -s -p1 -d "$COPY" < "$patch" || missing "doubles/$(basename "$patch") does not apply to the bindings of the pinned commit in double precision."
 	PATCHES="$PATCHES $patch"
 done
 find "$COPY" -name '*.orig' -delete
@@ -147,10 +185,15 @@ cp "$PKG/rapier_wasm3d.d.ts" "$OUT/"
 {
 	printf '{\n'
 	printf '\t"rapier": {\n'
-	printf '\t\t"name": "Rapier (rapier3d 0.35.1) and its JavaScript bindings (rapier.js 0.20.0)",\n'
+	printf '\t\t"name": "Rapier in double precision (rapier3d-f64 0.35.1) and its JavaScript bindings (rapier.js 0.20.0)",\n'
 	printf '\t\t"repository": "%s",\n' "$RAPIER_URL"
 	printf '\t\t"tag": "%s",\n' "$RAPIER_TAG"
 	printf '\t\t"commit": "%s"\n' "$HEAD_COMMIT"
+	printf '\t},\n'
+	printf '\t"parry": {\n'
+	printf '\t\t"name": "parry3d-f64 %s, compiled from the copy with the patches",\n' "$PARRY_VERSION"
+	printf '\t\t"crate": "%s",\n' "$PARRY_URL"
+	printf '\t\t"sha256": "%s"\n' "$PARRY_SHA256"
 	printf '\t},\n'
 	printf '\t"rustc": "%s",\n' "$(rustc --version)"
 	printf '\t"target": "%s",\n' "$TARGET"
@@ -173,7 +216,7 @@ cp "$PKG/rapier_wasm3d.d.ts" "$OUT/"
 	printf '\t"patches": {'
 	separator=
 	for patch in $PATCHES; do
-		printf '%s\n\t\t"%s": "%s"' "$separator" "$(basename "$patch")" "$(sha256 "$patch")"
+		printf '%s\n\t\t"%s": "%s"' "$separator" "${patch#"$HERE"/patches/}" "$(sha256 "$patch")"
 		separator=,
 	done
 	printf '\n\t},\n'
@@ -190,6 +233,6 @@ cp "$PKG/rapier_wasm3d.d.ts" "$OUT/"
 cargo metadata --format-version 1 --locked --filter-platform "$TARGET" --manifest-path "$MANIFEST" > "$WORK/metadata.json"
 # shellcheck disable=SC2086
 node "$HERE/notices.mts" "$WORK/metadata.json" "$COPY" "$OUT/rapierNotices.txt" \
-	"rapier.wasm and rapier.js hold Rapier 0.35.1 (the crate rapier3d) and rapier.js 0.20.0, its JavaScript bindings, compiled from $RAPIER_URL at commit $HEAD_COMMIT (tag $RAPIER_TAG) with the features $FEATURES, and the JavaScript of wasm-bindgen $WASM_BINDGEN_VERSION." $PATCHES
+	"rapier.wasm and rapier.js hold Rapier 0.35.1 in double precision (the crate rapier3d-f64) and rapier.js 0.20.0, its JavaScript bindings, compiled from $RAPIER_URL at commit $HEAD_COMMIT (tag $RAPIER_TAG) with the features $FEATURES, and the JavaScript of wasm-bindgen $WASM_BINDGEN_VERSION." $PATCHES
 
 echo "Wrote $OUT: rapier.wasm ($(wc -c < "$OUT/rapier.wasm" | tr -d ' ') bytes), rapier.js, its declarations, rapier.json, and rapierNotices.txt."

@@ -77,7 +77,9 @@ export async function buildBaseHalfWorldMeshes(world: IBaseHalfWorld, file: stri
 		for (const object of build.objects) {
 			const mesh = object.body !== undefined ? builder.mesh(object) : undefined;
 			if (mesh && mesh.triangles.length > 0) {
-				meshes.set(object.name, { positions: mesh.positions, triangles: mesh.triangles, ...object.density !== undefined ? { density: object.density } : {} });
+				// The solid itself, which a body weighs by (D220): a closed solid has a volume and a centre.
+				const measure = object.bounds?.closed ? builder.measure(object) : undefined;
+				meshes.set(object.name, { positions: mesh.positions, triangles: mesh.triangles, ...object.density !== undefined ? { density: object.density } : {}, ...measure && measure.volume > 0 ? { solid: { volume: measure.volume, centre: measure.centre } } : {} });
 				if (pictured) {
 					bodies.set(object.name, baseHalfWorldPictureBodies(mesh, baseHalfWorldColor(object.color), object.faceColors, baseHalfWorldColor));
 					if (showing.has(object.name)) {

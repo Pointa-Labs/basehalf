@@ -115,6 +115,40 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 		}
 	});
 
+	test('a slow body goes and turns as its speed says: no way or turn of a substep is too small to count (D221)', () => {
+		// A ball of 0.1 kg and 20 mm with no gravity. Pushed to 1 m/s it goes 0.3 m, and a push against it leaves it 10 µm/s: in 2 s it
+		// goes 20 µm more. Turned at 10 rad/s by a radian, a torque against it leaves it 1e-4 rad/s: in 2 s it turns 2e-4 rad more. In
+		// single precision a substep's 2.5 nm at 300 mm, and its 2.5e-8 rad at a radian, were less than the last figure, and both stood.
+		const mass = 0.1, moment = 0.4 * mass * 4e-4;
+		const world = engine.world(baseHalfWorldSolverOptions([0, 0, 0], 0.02));
+		const ball = (y: number) => world.body({
+			kind: 'dynamic', ccd: false,
+			shapes: [{ shape: { kind: 'ball', middle: [0, y, 0], radius: 0.02 }, friction: 0.5, bounce: 0 }],
+			mass: { mass, centre: [0, y, 0], inertia: [moment, moment, moment], axes: UNTURNED }
+		}).body;
+		const going = ball(0), turning = ball(1);
+		world.push(going, [mass * 1 / STEP, 0, 0], undefined, undefined);
+		world.push(turning, [0, 0, 0], undefined, [0, 0, moment * 10 / STEP]);
+		for (let step = 0; step < 300; step++) {
+			world.step();
+			if (step === 99) {
+				world.push(turning, [0, 0, 0], undefined, [0, 0, moment * (1e-4 - world.velocity(turning).angular[2]) / STEP]);
+			}
+		}
+		world.push(going, [mass * (1e-5 - world.velocity(going).linear[0]) / STEP, 0, 0], undefined, undefined);
+		world.step();
+		const angleOf = () => 2 * Math.atan2(world.pose(turning).turn[2], world.pose(turning).turn[3]);
+		const wayStart = world.pose(going).at[0], angleStart = angleOf();
+		assert.ok(Math.abs(wayStart - 0.3) < 0.002 && Math.abs(angleStart - 1) < 0.03, JSON.stringify([wayStart, angleStart]));
+		for (let step = 0; step < 2000; step++) {
+			world.step();
+		}
+		const way = world.pose(going).at[0] - wayStart, angle = angleOf() - angleStart;
+		world.dispose();
+		assert.ok(Math.abs(way / 2e-5 - 1) < 1e-6, `it went ${way} m, by hand 2e-5`);
+		assert.ok(Math.abs(angle / 2e-4 - 1) < 1e-6, `it turned ${angle} rad, by hand 2e-4`);
+	});
+
 	test('a free box keeps its angular momentum turning about each of its principal axes, and its turn about its middle axis is not stable', () => {
 		// A box of 1 kg, 100 by 200 by 300 mm: its moments m (b² + c²) / 12, the most about x, the middle about y, the least about z. Set
 		// turning at 10 rad/s about one of them, and a thousandth of that about the other two, by a push of one step.
@@ -189,6 +223,10 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 		assert.ok(Math.abs(precession / byHand - 1) <= 0.02, `it precesses at ${precession} rad/s, by hand ${byHand}`);
 		assert.ok(lowest > -5 * Math.PI / 180, `its axle fell to ${lowest * 180 / Math.PI} degrees`);
 		assert.ok(Math.abs(spinStart - spin) < 1, String(spinStart));
+		// Nothing acts about the disc's axle, so its spin about it stays (D223): its weight turns the axle round, and the pivot's
+		// joints push through the disc's inertia as the disc stands at each substep. Through its inertia of the step's start, the
+		// spin grew by 0.54% in these 4 s.
+		assert.ok(Math.abs(spinEnd / spinStart - 1) < 1e-4, `its spin went from ${spinStart} to ${spinEnd} rad/s`);
 	});
 
 	// --- Rolling
@@ -213,9 +251,11 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 		const within = (measured: number, byHand: number, what: string) => assert.ok(Math.abs(measured / byHand - 1) <= 0.01, `${what}: ${measured} m/s², by hand ${byHand}`);
 		within(await accelerationOf('ball', 10, 0.5), 5 / 7 * g * sine(10), 'a ball at 10 degrees');
 		within(await accelerationOf('ball', 30, 0.2), 5 / 7 * g * sine(30), 'a ball at 30 degrees with a friction of 0.2, above (2/7) tan 30 = 0.165');
-		// A cylinder rolls by Rapier's contact of a cylinder, whose force acts behind its axis and turns it on: within 1% from 20 degrees,
-		// 1.2% fast at 10 (docs/specs/world-physics.md, "Limits", D199).
-		within(await accelerationOf('cylinder', 20, 0.5), 2 / 3 * g * sine(20), 'a cylinder at 20 degrees');
+		// A cylinder's contact is its lowest line as it stands (D222), so it keeps the law on a gentle slope as on a steep one: when the
+		// solver kept the points of the step before, the floor's force acted behind its axis, and it rolled 21% fast at 2 degrees.
+		for (const degrees of [0.5, 2, 5, 10, 20]) {
+			within(await accelerationOf('cylinder', degrees, 0.5), 2 / 3 * g * sine(degrees), `a cylinder at ${degrees} degrees`);
+		}
 		within(await accelerationOf('cylinder', 30, 0.5), 2 / 3 * g * sine(30), 'a cylinder at 30 degrees with a friction of 0.5, above (1/3) tan 30 = 0.192');
 		within(await accelerationOf('ball', 30, 0.1), g * (sine(30) - 0.1 * cosine(30)), 'a ball at 30 degrees with a friction of 0.1, below 0.165: it slides');
 		within(await accelerationOf('cylinder', 30, 0.1), g * (sine(30) - 0.1 * cosine(30)), 'a cylinder at 30 degrees with a friction of 0.1, below (1/3) tan 30 = 0.192: it slides');
@@ -297,7 +337,7 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 
 	test('a double pendulum keeps its energy within 0.5% over 10 s, its chain taking the substeps of its swing, and its joints stay together', () => {
 		// Two rods let go level from a hinge at the origin about y: their energy, as their centres move and turn, against 2 m g L, the
-		// fall of the chain from level to hanging. At the world's four substeps it lost 12% of that in 10 s.
+		// fall of the chain from level to hanging. At the world's four substeps it lost 6.7% of that in 10 s, at 29 1.9% (D221).
 		const physics = physicsOf({
 			world: 1,
 			parameters: { upper: { value: 0, range: [-400, 400] }, lower: { value: 0, range: [-400, 400] } },
@@ -324,8 +364,8 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 			const end = physics.pointOf('upper', [200, 0, 0]), begin = physics.pointOf('lower', [200, 0, 0]);
 			apart = Math.max(apart, Math.hypot(end[0] - begin[0], end[1] - begin[1], end[2] - begin[2]));
 		}
-		// Its fastest swing is the lower rod's about its hinge, √(m g (L / 2) / (m L² / 3)) = 8.6 rad/s: 29 substeps of its island.
-		assert.deepStrictEqual([physics.substepsOf('upper'), physics.substepsOf('lower'), physics.substepsOf('post')], [29, 29, 4]);
+		// Its fastest swing is the lower rod's about its hinge, √(m g (L / 2) / (m L² / 3)) = 8.6 rad/s: 108 substeps of its island.
+		assert.deepStrictEqual([physics.substepsOf('upper'), physics.substepsOf('lower'), physics.substepsOf('post')], [108, 108, 4]);
 		physics.dispose();
 		assert.ok(worst / (2 * m * g * L) <= 0.005, `its energy changed by ${worst / (2 * m * g * L)} of 2 m g L`);
 		assert.ok(apart <= 0.02, `its rods' ends came ${apart} mm apart at their hinge`);

@@ -82,7 +82,7 @@ export const unicodeFilter = Object.freeze<string[]>([
 	'!extensions/basehalf/physics-engine-src/rapier/**',
 	'!build/basehalf/rapier/Cargo.toml',
 	// BaseHalf: a patch of Rapier carries Rapier's own lines around each change as they are, its characters with them (D203)
-	'!build/basehalf/rapier/patches/*.diff',
+	'!build/basehalf/rapier/patches/**/*.diff',
 	// BaseHalf: the RP2040's code, taken from rp2040js into BaseHalf's own and kept in rp2040js's style, each file it changed marked (D208)
 	'!extensions/basehalf/board-engine-src/chips/**',
 ]);
@@ -191,7 +191,7 @@ export const indentationFilter = Object.freeze<string[]>([
 	// BaseHalf: Rapier as its build writes it, the lock of its crates as Cargo writes it, and changes to its sources in their own style (D201)
 	'!extensions/basehalf/physics-engine-src/rapier/**',
 	'!build/basehalf/rapier/Cargo.lock',
-	'!build/basehalf/rapier/patches/*.diff',
+	'!build/basehalf/rapier/patches/**/*.diff',
 	// BaseHalf: the RP2040's code, taken from rp2040js into BaseHalf's own and kept in rp2040js's style, each file it changed marked (D208)
 	'!extensions/basehalf/board-engine-src/chips/**',
 ]);
@@ -266,7 +266,7 @@ export const copyrightFilter = Object.freeze<string[]>([
 	'!extensions/basehalf/physics-engine-src/rapier/**',
 	'!build/basehalf/rapier/Cargo.toml',
 	'!build/basehalf/rapier/Cargo.lock',
-	'!build/basehalf/rapier/patches/*.diff',
+	'!build/basehalf/rapier/patches/**/*.diff',
 	// BaseHalf: the RP2040's code taken from rp2040js, under rp2040js's licence beside it, each file it changed marked; BaseHalf's
 	// own files in it carry its header (D208)
 	'!extensions/basehalf/board-engine-src/chips/**',

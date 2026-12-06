@@ -84,6 +84,13 @@ export interface IBaseHalfWorldBuildRequest {
 	 * view").
 	 */
 	readonly spaces?: boolean;
+	/**
+	 * Asks each closed solid's volume and centre as the kernel measures them,
+	 * which a run's physics weighs a body by (docs/specs/world-physics.md,
+	 * "Mass", D220). Measuring takes as long as building, so it is asked when a
+	 * run starts and not at every build.
+	 */
+	readonly solids?: boolean;
 }
 
 /** Tells the worker that a key is no longer shown, so that it lets go of its bodies. */
@@ -187,6 +194,8 @@ export interface IBaseHalfWorldBuiltObjectData {
 	readonly faces: readonly string[];
 	readonly bounds: IBaseHalfWorldBounds | undefined;
 	readonly mesh: IBaseHalfWorldMesh | undefined;
+	/** The closed solid's volume in cubic millimetres and its centre, where they were asked for (D220). */
+	readonly solid?: { readonly volume: number; readonly centre: readonly [number, number, number] };
 }
 
 /** Two objects that share space, with the triangles and edges of that space where the meshes were asked for. */
