@@ -419,17 +419,25 @@ says that no table of materials is read and what the object gives instead.
   nothing for a material it did not name. What it held, with each figure's
   source, is in D227.
 - **Where a figure comes from.** The agent that writes the file finds it.
-  The person who asked for the product is not asked for figures.
-  - A part that is bought, as a motor, a bearing, a wheel, or a cell, gives
-    its `mass`, which its maker's or its seller's page says for its model.
-  - A part that is made, as one printed, cut, or turned, has no data sheet
-    of its own. It gives the `density` of what it is made of, which the
-    stock's data sheet says and which the grades of one metal share within a
-    few per cent. A part that is not solid throughout, as a print with its
-    infill, weighs less than its solid at that density, and gives its
-    `mass`.
-  - A `friction` is given where it was measured for the two surfaces: on the
-    object, or for the pair in `pairs`. A part's data sheet seldom has one.
+  The person who asked for the product is not asked for figures. The twin
+  comes before the thing: it is built and run first, and the prototype is
+  made from it once it is found good. So no part of it is at hand to be
+  weighed or measured, and each figure is one the design settles.
+  - A part that will be bought, as a motor, a bearing, a wheel, or a cell,
+    is a real product that the design chooses: it gives the `mass` that its
+    maker's or its seller's page says for its model.
+  - A part that will be made from the twin, as one to be printed, cut, or
+    turned, is the design's own. The design settles what stock it is made
+    from, and the part gives the `density` that the stock's data sheet says,
+    which the grades of one metal share within a few per cent. Where the
+    design has it made not solid throughout, as a print with its infill, it
+    will weigh less than its solid at that density: it gives the `mass`
+    worked out from that density and its fill, which the agent says is
+    worked out. The person is told what each such part is to be made from,
+    and makes the prototype by it.
+  - A `friction` is given where a measurement of two such surfaces is
+    known: on the object, or for the pair in `pairs`. A part's data sheet
+    seldom has one.
   - An `elastic` is given where its three figures are known: the modulus and
     Poisson's ratio from the stock's data sheet, the loss from a measurement
     ([rolling resistance](#rolling-resistance), "Where a loss comes from").

@@ -66,7 +66,7 @@ suite('BaseHalf worlds: an object\'s own figures, what stands in for them, and t
 		// The engine holds no table of materials: the field is an error at its place, which says what an object gives.
 		const material = await run('material.world.json', { world: 1, objects: [plate(), cube({ material: 'aluminium' })] });
 		assert.deepStrictEqual(material.errors?.map(error => error.path), ['objects[1].material']);
-		assert.match(material.errors![0].message, /^"material" is no field: BaseHalf holds no table of materials\. An object gives its own figures: its "mass" in grams, or the "density" of what it is made of in grams a cubic centimetre; the "friction" of its surface, where it was measured; and its "elastic", where its three figures are known\.$/);
+		assert.match(material.errors![0].message, /^"material" is no field: BaseHalf holds no table of materials\. An object gives its own figures: its "mass" in grams, or the "density" of what it is made of in grams a cubic centimetre; the "friction" of its surface, where a measurement of such surfaces is known; and its "elastic", where its three figures are known\.$/);
 	});
 
 	test('the notes say once the objects that touched with no friction given, and the balls and cylinders that touched where one of the two gave no elastic figures (criterion 79)', async () => {

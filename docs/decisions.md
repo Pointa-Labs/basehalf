@@ -14378,9 +14378,12 @@ their place ([world physics, "Materials"](specs/world-physics.md#materials)).
   table of materials is held and what an object gives. A figure that several objects share is a parameter of the world
   or of a shared file, since these numbers were expressions already.
 - **Where a figure comes from.** The agent that writes the file finds it, and the person who asked for the product is
-  not asked for figures. A part that is bought takes the `mass` on its maker's or its seller's page. A part that is made
-  has no data sheet: it takes the `density` of what it is made of, or its `mass` where it is not solid throughout, as a
-  print with its infill. A `friction` and an `elastic` are given where they were measured, and else left out.
+  not asked for figures. The twin comes before the thing, so no part is at hand to be weighed: each figure is one the
+  design settles. A part that will be bought is a real product the design chooses, and takes the `mass` on its maker's
+  or its seller's page. A part that will be made from the twin is the design's own: the design settles what stock it is
+  made from, and it takes that stock's `density`, or the `mass` worked out from it and its fill where it is to be made
+  not solid throughout, as a print with its infill. The person is told what each such part is to be made from. A
+  `friction` and an `elastic` are given where a measurement is known, and else left out.
 - **What stands in**, said in the report's `notes` in every run it acts in. A body with no `mass` and no `density`
   weighs as water, as before, a note for each. A surface with no `friction` takes 0.5, as before, and one note now names
   the objects that touched something with none given. Nothing resists the rolling of a ball or a cylinder where one of
@@ -14414,10 +14417,15 @@ remove and add nothing, and the owner said: "开始做". While it was built: "�
   10 times, aluminium 6, PLA 4), where `mass` is written 41 times and `density` about 40: an object's own figures were
   the common way already.
 - The people who use this ask for a product in a sentence, and do not look up figures. So the rule names who finds a
-  figure, the agent, and where: the page of a part that is bought, the stock of a part that is made. Of a sewing
-  machine, the motor, the bearings, the belt, and the screws have such a page; the frame, the cams, and the needle bar
-  have none, and take the density of what they are made of. A friction and a loss are on almost no data sheet, so they
-  are left out, and the report says what the run took.
+  figure, the agent, and where: the page of a part that will be bought, the stock of a part that will be made. Of a
+  sewing machine, the motor, the bearings, the belt, and the screws have such a page; the frame, the cams, and the
+  needle bar are the design's own, and take the density of the stock the design has them made from. A friction and a
+  loss are on almost no data sheet, so they are left out, and the report says what the run took.
+- The first wording of this record, of the specification, and of the skill spoke of "a part that is made" as a thing at
+  hand, with a print's weight as one would find it. The owner, on 2026-12-07, after reading the report of the work:
+  "一般是没有自己做的零件的，基本要先有数字文件，再有实体零件，并不是说自己先做了一个壳子，然后再放到这个虚拟系统里面。我们产品的目的，就是先有数字孪生，在虚拟世界验证了以后，用户再在现实中搓出原型机" The twin is
+  first, is proved in the run, and the prototype is made from it afterwards. So a made part's figures are what the
+  design settles, the stock and how it is made, and the agent tells the person what to make it from.
 - A note that asked for a figure would have an agent make one up to clear it. So the notes of what stood in state it,
   and the skill says to leave them where no measurement is known.
 

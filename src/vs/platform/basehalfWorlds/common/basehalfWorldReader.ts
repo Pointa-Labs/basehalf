@@ -28,7 +28,7 @@ export function readBaseHalfWorld(text: string, options?: IBaseHalfWorldReadOpti
  * likely to try (docs/specs/world-physics.md, "Materials", D227).
  */
 const BASEHALF_WORLD_OBJECT_TOLD: ReadonlyMap<string, string> = new Map([
-	['material', '"material" is no field: BaseHalf holds no table of materials. An object gives its own figures: its "mass" in grams, or the "density" of what it is made of in grams a cubic centimetre; the "friction" of its surface, where it was measured; and its "elastic", where its three figures are known.']
+	['material', '"material" is no field: BaseHalf holds no table of materials. An object gives its own figures: its "mass" in grams, or the "density" of what it is made of in grams a cubic centimetre; the "friction" of its surface, where a measurement of such surfaces is known; and its "elastic", where its three figures are known.']
 ]);
 
 /** How a world file is read other than as it stands. */
