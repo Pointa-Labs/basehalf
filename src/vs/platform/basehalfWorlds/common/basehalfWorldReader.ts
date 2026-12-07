@@ -3,7 +3,6 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BASEHALF_WORLD_MATERIALS, baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
@@ -23,6 +22,14 @@ export function readBaseHalfWorld(text: string, options?: IBaseHalfWorldReadOpti
 	// What runs the world is read with the rest of it, and given beside it (docs/specs/world-running.md).
 	return reading.world && reader.run ? { world: { ...reading.world, ...reader.run } } : reading;
 }
+
+/**
+ * What is said of a name that is no field of an object and that a writer is
+ * likely to try (docs/specs/world-physics.md, "Materials", D227).
+ */
+const BASEHALF_WORLD_OBJECT_TOLD: ReadonlyMap<string, string> = new Map([
+	['material', '"material" is no field: BaseHalf holds no table of materials. An object gives its own figures: its "mass" in grams, or the "density" of what it is made of in grams a cubic centimetre; the "friction" of its surface, where it was measured; and its "elastic", where its three figures are known.']
+]);
 
 /** How a world file is read other than as it stands. */
 export interface IBaseHalfWorldReadOptions {
@@ -446,7 +453,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener', 'gear', 'rack', 'moves', 'mass', 'friction', 'bounce', 'collides', 'on', 'surface', 'material', 'elastic', 'part']);
+		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener', 'gear', 'rack', 'moves', 'mass', 'friction', 'bounce', 'collides', 'on', 'surface', 'elastic', 'part'], BASEHALF_WORLD_OBJECT_TOLD);
 		if (!fields) {
 			return undefined;
 		}
@@ -600,15 +607,8 @@ class WorldReader extends BaseHalfWorldFileReader {
 	 * touches, what it hangs from, and a belt's surface. What names another
 	 * object is held to the file's objects once they are all read.
 	 */
-	private readObjectPhysics(fields: Fields, path: string, owner: Node): Pick<IBaseHalfWorldObject, 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'elastic' | 'part'> {
-		const read: { -readonly [K in 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'elastic' | 'part']?: IBaseHalfWorldObject[K] } = {};
-		// Its material, of those whose figures were read from published sources (D196).
-		const materialNode = fields.get('material');
-		if (materialNode && (materialNode.type !== 'string' || !baseHalfWorldMaterial(materialNode.value))) {
-			this.fail(`${path}.material`, materialNode, `"material" is what the object is made of: one of ${BASEHALF_WORLD_MATERIALS.map(material => `"${material.name}"`).join(', ')}, each with its density and its friction; an object of another gives its "density" and its "friction".`);
-		} else if (materialNode) {
-			read.material = materialNode.value as string;
-		}
+	private readObjectPhysics(fields: Fields, path: string, owner: Node): Pick<IBaseHalfWorldObject, 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'elastic' | 'part'> {
+		const read: { -readonly [K in 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'elastic' | 'part']?: IBaseHalfWorldObject[K] } = {};
 		// The part of a board whose body it is, off the board, which it weighs (D196); that it names a board's part is held once all objects are read.
 		const partNode = fields.get('part');
 		if (partNode) {

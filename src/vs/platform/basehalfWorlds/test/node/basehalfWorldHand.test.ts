@@ -34,7 +34,7 @@ suite('BaseHalf worlds: a person\'s hand moves the machine with no more than a p
 		parameters: { k: { value: 0, range: [-4, 0] } },
 		objects: [
 			{ name: 'frame', color: '#888888', steps: [{ name: 'base', do: 'box', from: [-15, -15, -5], to: [15, 15, 0] }] },
-			{ name: 'key', color: '#dddddd', material: 'PLA', friction: 0.5, at: [0, 0, 'k'], steps: [{ name: 'cap', do: 'box', from: [-9, -9, 10], to: [9, 9, 18] }] }
+			{ name: 'key', color: '#dddddd', density: 1.24, friction: 0.5, at: [0, 0, 'k'], steps: [{ name: 'cap', do: 'box', from: [-9, -9, 10], to: [9, 9, 18] }] }
 		],
 		// 10 mm long at rest and 14 mm free: 4 mm short, 0.3 N; at the bottom 8 mm short, 0.6 N.
 		springs: [{ objects: ['frame', 'key'], from: [0, 0, 0], to: [0, 0, 10], rate: 0.075, length: 14, damping }]
@@ -51,7 +51,7 @@ suite('BaseHalf worlds: a person\'s hand moves the machine with no more than a p
 			parameters: { knob: 0 },
 			objects: [
 				{ name: 'panel', color: '#333333', steps: [{ name: 'plate', do: 'box', from: [-20, -20, -5], to: [20, 20, 0] }] },
-				{ name: 'knob', color: '#aaaaaa', material: 'aluminium', turn: { around: 'z', at: [0, 0, 0], angle: 'knob' }, steps: [{ name: 'cap', do: 'cylinder', from: [0, 0, 1], to: [0, 0, 14], radius: 10 }] }
+				{ name: 'knob', color: '#aaaaaa', density: 2.7, friction: { static: 0.61, dynamic: 0.47 }, turn: { around: 'z', at: [0, 0, 0], angle: 'knob' }, steps: [{ name: 'cap', do: 'cylinder', from: [0, 0, 1], to: [0, 0, 14], radius: 10 }] }
 			]
 		}));
 		// A lever of 60 mm and 6 mm wide on a hinge about z, whose edge, 3 mm from its line, meets the corner of a block at (40, 20) as it
@@ -62,7 +62,7 @@ suite('BaseHalf worlds: a person\'s hand moves the machine with no more than a p
 			parameters: { a: { value: 0, range: [0, 120] } },
 			objects: [
 				{ name: 'base', color: '#888888', steps: [{ name: 'plate', do: 'box', from: [-20, -20, -10], to: [80, 20, -5] }] },
-				{ name: 'lever', color: '#cc8844', material: 'aluminium', turn: { around: 'z', at: [0, 0, 0], angle: 'a' }, steps: [{ name: 'bar', do: 'box', from: [0, -3, 0], to: [60, 3, 6] }] },
+				{ name: 'lever', color: '#cc8844', density: 2.7, friction: { static: 0.61, dynamic: 0.47 }, turn: { around: 'z', at: [0, 0, 0], angle: 'a' }, steps: [{ name: 'bar', do: 'box', from: [0, -3, 0], to: [60, 3, 6] }] },
 				{ name: 'block', color: '#444444', steps: [{ name: 'stop', do: 'box', from: [30, 20, 0], to: [40, 30, 6] }] }
 			]
 		}));

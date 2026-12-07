@@ -14368,3 +14368,92 @@ aside and sinking alike in each of its first five steps.
 
 **Not done here:** a contact on a face is not changed, and the normal found is as fine as the search resolves at a gap
 of a thousandth of the shapes' size.
+
+## D227 — The engine has no table of materials: an object gives its own figures, and the report says what stood in for those it left out (NEW, 2026-12-07)
+
+**Decision.** The table of ten materials is removed, with the `material` field of an object, and nothing is added in
+their place ([world physics, "Materials"](specs/world-physics.md#materials)).
+- **The file.** What a thing is made of reaches a run as the figures its object gives: its `mass` or its `density`, its
+  surface's `friction`, and its `elastic`. A file that writes `material` has an error at the field, which says that no
+  table of materials is held and what an object gives. A figure that several objects share is a parameter of the world
+  or of a shared file, since these numbers were expressions already.
+- **Where a figure comes from.** The agent that writes the file finds it, and the person who asked for the product is
+  not asked for figures. A part that is bought takes the `mass` on its maker's or its seller's page. A part that is made
+  has no data sheet: it takes the `density` of what it is made of, or its `mass` where it is not solid throughout, as a
+  print with its infill. A `friction` and an `elastic` are given where they were measured, and else left out.
+- **What stands in**, said in the report's `notes` in every run it acts in. A body with no `mass` and no `density`
+  weighs as water, as before, a note for each. A surface with no `friction` takes 0.5, as before, and one note now names
+  the objects that touched something with none given. Nothing resists the rolling of a ball or a cylinder where one of
+  the two bodies gives no `elastic`, as before, and one note now names those that touched so. Each note says what the
+  run took and asks for no figure.
+- **What stays.** The law of rolling resistance and the `elastic` field (D225); Coulomb's two coefficients and `pairs`
+  (D197, D205); a fastener's weight as steel, 7.85, by its standard part's rule; the mass of the body of a board's part,
+  its own or the typical one of its kind (D196).
+- **The skill**, version 28, says the same to an agent: no `material`, where each figure comes from, to leave out a
+  friction or an `elastic` it cannot find, never to make one up to clear a note, and to tell the user in a plain
+  sentence which figures the run took as typical.
+
+This takes back the part of D196 that gave an object a `material`, the part of D197 that gave a material two
+coefficients, and the part of D225 that gave steel and glass their elastic figures in the table.
+
+**Why.** The owner, on 2026-12-07, in the order the question was narrowed. First: "对，好像这个材料学是不是咱们也得搞一下呢？" To a proposal
+of grades and a library: "我们只是固定一些标准化的吧，就是它那个数字是确定性的、固定性的，我们才给规定这个系数，其他的一律不规定系数，你觉得怎么样？" Then: "或者这个材料系数要不要让用户的Agent决定？"
+And: "问题是 那十种材料，也有很多细分，要不要全都不规定了". Asked whether that was the best answer, "这是不是最优解？请自行评估", the evaluation proposed to
+remove and add nothing, and the owner said: "开始做". While it was built: "数字从零件自己的数据表找 这个表在哪 记得用户是vibe engineering", and:
+"比如说用户说“我想造一个缝纫机”，那么组成缝纫机材料的所有的材料相关的物理特性都是agent去找的吗？他会去厂家或者卖家找吗？"
+- A material's name stands for many materials. The table's own sources gave steel on steel a friction at rest of 0.5 to
+  0.8 and wood on metal 0.2 to 0.6, a rubber's modulus to a factor of ten, one rubber's loss with carbon black 23 times
+  the same rubber's without, and the loss of PLA three times apart in two sources. The table took the middle of a range,
+  or one source, and gave it the look of a constant.
+- A friction is no figure of one material: it is measured for two surfaces together. The table's were each material's
+  against steel, which is right for neither surface of most contacts.
+- The figure of the table that is definite is a density, and an agent writes `"density": 7.85` as easily as `"material":
+  "steel"`. The steels the sources gave lie between 7.8 and 8.03.
+- Nothing needs adding. A block of named materials in a file was weighed and dropped: a parameter already names a figure
+  and shares it between files. In the repository's own worlds, counted on 2026-12-07, `material` stood in 6 files (steel
+  10 times, aluminium 6, PLA 4), where `mass` is written 41 times and `density` about 40: an object's own figures were
+  the common way already.
+- The people who use this ask for a product in a sentence, and do not look up figures. So the rule names who finds a
+  figure, the agent, and where: the page of a part that is bought, the stock of a part that is made. Of a sewing
+  machine, the motor, the bearings, the belt, and the screws have such a page; the frame, the cams, and the needle bar
+  have none, and take the density of what they are made of. A friction and a loss are on almost no data sheet, so they
+  are left out, and the report says what the run took.
+- A note that asked for a figure would have an agent make one up to clear it. So the notes of what stood in state it,
+  and the skill says to leave them where no measurement is known.
+
+**What the table held**, read on 2026-11-30 (densities and frictions, D196 and D197) and 2026-12-07 (elastic figures,
+D225), kept here since the specification no longer has it. Density in g/cm³; friction against steel, at rest and
+sliding, from The Engineering ToolBox's "Friction - Coefficients for Common Materials and Surfaces".
+- `PLA` 1.24 (NatureWorks, Ingeo 3D850 technical data sheet, by ASTM D792); no friction read.
+- `PETG` 1.27 (Eastman, Eastar copolyester 6763 product data sheet, by ISO 1183); no friction read.
+- `nylon` 1.13 (BASF, Ultramid B3S processing data sheet, by ISO 1183); 0.4, one figure.
+- `aluminium` 2.7 (USDA Forest Products Laboratory, Wood Handbook FPL-GTR-282, ch. 4, p. 4-11); 0.61 and 0.47, on mild
+  steel.
+- `steel` 7.8 (Wood Handbook, the same page); 0.65, the middle of 0.5 to 0.8, and 0.42; elastic 200 GPa and 0.303 (The
+  Engineering ToolBox: structural steel ASTM-A36, mild steel) and a loss of 0.003 (Johnson, 1959, from rolling: k =
+  0.0018).
+- `stainless steel` 8.03 (Cleveland-Cliffs, 304/304L product data bulletin, p. 4); steel's two, taken as a steel's.
+- `brass` 8.53 (Aurubis, CuZn30 material data sheet, p. 1); 0.51 and 0.44.
+- `wood` 0.717 (Wood Handbook, ch. 4, Table 4-6a: beech at 12% moisture); 0.4, the middle of 0.2 to 0.6.
+- `rubber` 0.93 (TSE Industries, Natural Rubber Material Properties); no friction read against steel.
+- `glass` 2.5 (AGC, Planibel technical data sheet, p. 4); 0.6, the middle of 0.5 to 0.7; elastic 70 GPa, 0.2, and a loss
+  of 0.0013 (Cremer and Heckl, as given by Irvine, the middle of 0.6 to 2 e-3).
+
+The readings of a loss stay in the specification as examples with their sources ([rolling resistance, "Where a loss
+comes from"](specs/world-physics.md#rolling-resistance)), for an object that is of that very stuff.
+
+**Checked**, on 2026-12-07. The solver is not changed, and its build was not run. The tests that named a material give
+the same figures on their objects and pass as they did: a block of 0.65 and 0.42 holds at 32° and slides at 36° and 40°
+within 3%; a ball with the figures read for hard steel has μ = 5.1e-6 and stays on 0.9 μ. The Node tests of worlds and
+boards: 467 passing. The window's tests of boards, worlds, and the Agent Area: 502 passing; of the platform: 504
+passing.
+
+**Tests.** `basehalfWorldOwnFigures.test.ts`, which was `basehalfWorldMaterials.test.ts` (criteria 22 and 79): an
+object's weight by its mass, its density, and as water; the error of a `material`; the two notes, for objects in the
+file's order, one alone, none where all give theirs or a pair has its own friction, and eight named with the rest
+counted. `basehalfWorldRollingResistance.test.ts` (criterion 75) gives the figures read for steel and glass on the
+objects. The skill's test holds version 28 and the new sentences.
+
+**Not done here:** BaseHalf holds no library of figures of its own, and checks no figure's source. The note of the
+typical friction names objects and not pairs. A print's weight by its infill is the agent's to give: the build does not
+work it out.

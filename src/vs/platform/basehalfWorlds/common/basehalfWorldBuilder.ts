@@ -4,7 +4,6 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { baseHalfWorldInertiaOfSolid, IBaseHalfWorldWeighedSolid } from './basehalfWorldMassProperties.js';
-import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
 import { baseHalfWorldGearSteps } from './basehalfWorldGears.js';
@@ -978,14 +977,14 @@ export class BaseHalfWorldBuilder {
 				throw new ObjectError(problemOf(object.board, found?.problem ?? BASEHALF_WORLD_FILE_NOT_THERE));
 			}
 			// The bodies are kept by the board file, so that every object that is this board shares them.
-			return { shape: `${file}\n board`, steps: found.steps, placements: placement, color: object.color ?? BASEHALF_WORLD_BOARD_COLOR, density: object.density ?? baseHalfWorldMaterial(object.material)?.density, mass: object.mass, from: undefined, board: file };
+			return { shape: `${file}\n board`, steps: found.steps, placements: placement, color: object.color ?? BASEHALF_WORLD_BOARD_COLOR, density: object.density, mass: object.mass, from: undefined, board: file };
 		}
 		if (object.fastener) {
 			// A fastener is the steps its standard's sizes make, kept by its name, so that every object that is that fastener shares them.
 			const steps = baseHalfWorldFastenerSteps(object.fastener, object.line, `${object.path}.fastener`);
 			return {
 				shape: `fastener\n${object.fastener.name}`, steps, placements: placement, color: object.color ?? BASEHALF_WORLD_FASTENER_COLOR,
-				density: object.density ?? baseHalfWorldMaterial(object.material)?.density ?? BASEHALF_WORLD_STEEL_DENSITY, mass: object.mass, from: undefined, board: undefined, fastener: object.fastener
+				density: object.density ?? BASEHALF_WORLD_STEEL_DENSITY, mass: object.mass, from: undefined, board: undefined, fastener: object.fastener
 			};
 		}
 		if (object.gear) {
@@ -993,11 +992,11 @@ export class BaseHalfWorldBuilder {
 			const steps = baseHalfWorldGearSteps(object.gear, object.line, `${object.path}.${object.gear.kind === 'spur' ? 'gear' : 'rack'}`);
 			return {
 				shape: `gear\n${JSON.stringify(object.gear)}`, steps, placements: placement, color: object.color ?? BASEHALF_WORLD_FASTENER_COLOR,
-				density: object.density ?? baseHalfWorldMaterial(object.material)?.density, mass: object.mass, from: undefined, board: undefined
+				density: object.density, mass: object.mass, from: undefined, board: undefined
 			};
 		}
 		if (!object.source) {
-			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: placement, color: object.color, density: object.density ?? baseHalfWorldMaterial(object.material)?.density, mass: object.mass, from: undefined, board: undefined };
+			return { shape: `${path}\n${object.name}`, steps: object.steps, placements: placement, color: object.color, density: object.density, mass: object.mass, from: undefined, board: undefined };
 		}
 		const file = baseHalfWorldUsedPath(path, object.source.file);
 		const name = (which: string) => which.slice(which.lastIndexOf('/') + 1);
@@ -1023,7 +1022,7 @@ export class BaseHalfWorldBuilder {
 			placements: [...inner.placements, ...placement],
 			color: object.color ?? inner.color,
 			// A part weighs what its own file says, unless the world that uses it says otherwise.
-			density: object.density ?? baseHalfWorldMaterial(object.material)?.density ?? inner.density,
+			density: object.density ?? inner.density,
 			mass: object.mass ?? inner.mass,
 			from: inner.from ?? { file, object: taken.name },
 			board: inner.board,

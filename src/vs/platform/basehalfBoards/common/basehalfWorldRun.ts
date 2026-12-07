@@ -6,7 +6,7 @@
 import { hasKey } from '../../../base/common/types.js';
 import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldBodySense, IBaseHalfWorldSense, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
-import { BASEHALF_WORLD_PHYSICS_STEP, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, IBaseHalfWorldPhysicsNote } from '../../basehalfWorlds/common/basehalfWorldPhysics.js';
+import { BASEHALF_WORLD_FRICTION, BASEHALF_WORLD_PHYSICS_STEP, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, IBaseHalfWorldPhysicsNote } from '../../basehalfWorlds/common/basehalfWorldPhysics.js';
 import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BASEHALF_WORLD_HAND_FORCE, BASEHALF_WORLD_HAND_STALL, BASEHALF_WORLD_PUSH_BUTTON_MOST, IBaseHalfWorldHandAction, baseHalfWorldHandJoints, baseHalfWorldHandMost, baseHalfWorldHandPath, baseHalfWorldHandTypical } from '../../basehalfWorlds/common/basehalfWorldHand.js';
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
@@ -216,6 +216,8 @@ const JITTER = 0.02;
 const DRIVEN = 0.1;
 /** Two spans of a contact less than this apart are one, in seconds. */
 const CONTACT_JOIN = 0.01;
+/** How many objects a note of what stood in for figures names before it counts the rest (D227). */
+const STAND_IN_NAMES_MOST = 8;
 /** The time over which the report gives the most a pair pressed with, as the mean of the solver's force, in seconds (D209). */
 const CONTACT_WINDOW = 0.01;
 
@@ -1579,6 +1581,56 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	/** A pair of objects that touched: its spans, how fast they met, the most they pressed with over 10 ms, and what they pressed with in each step of the last 10 ms (D209). */
 	interface IContact { readonly a: string; readonly b: string; readonly from: number[]; readonly to: (number | undefined)[]; speed: number; force: number; touching: boolean; lastAt: number; readonly recent: { readonly at: number; readonly force: number }[] }
 	const contacts: IContact[] = [];
+	/** Every pair of objects that touched, each as its two names with a line break between: for what the notes say of them (D227). */
+	const touched = new Set<string>();
+
+	/**
+	 * What stood in for the figures that objects which touched did not give
+	 * (docs/specs/world-physics.md, "Materials", D227): the typical friction
+	 * of a surface, and no resistance to the rolling of a ball or a cylinder.
+	 * Each says what the run took, once, of the objects in the file's order.
+	 */
+	const standIns = (): string[] => {
+		const objects = new Map(world.objects.map(object => [object.name, object]));
+		const ownPair = (a: string, b: string) => (world.pairs ?? []).some(pair => (pair.objects[0] === a && pair.objects[1] === b) || (pair.objects[0] === b && pair.objects[1] === a));
+		const typical = new Set<string>(), unresisted = new Set<string>();
+		for (const key of touched) {
+			const [a, b] = key.split('\n');
+			const one = objects.get(a), other = objects.get(b);
+			if (!one || !other) {
+				continue;
+			}
+			// A pair with a friction of its own takes neither surface's.
+			if (!ownPair(a, b)) {
+				for (const object of [one, other]) {
+					if (object.friction === undefined) {
+						typical.add(object.name);
+					}
+				}
+			}
+			if (!one.elastic || !other.elastic) {
+				for (const object of [one, other]) {
+					if (physics.round.has(object.name)) {
+						unresisted.add(object.name);
+					}
+				}
+			}
+		}
+		const listed = (names: ReadonlySet<string>) => {
+			const all = world.objects.filter(object => names.has(object.name)).map(object => object.name);
+			const said = all.slice(0, STAND_IN_NAMES_MOST), more = all.length - said.length;
+			const parts = more > 0 ? [...said, `${more} more`] : said;
+			return parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
+		};
+		const notes: string[] = [];
+		if (typical.size > 0) {
+			notes.push(`${listed(typical)} touched with no "friction" given: ${typical.size === 1 ? 'its surface' : 'each surface'} took a typical ${BASEHALF_WORLD_FRICTION}.`);
+		}
+		if (unresisted.size > 0) {
+			notes.push(`Nothing resists the rolling of ${listed(unresisted)}: a ball or a cylinder is resisted where it and what it touches both give "elastic".`);
+		}
+		return notes;
+	};
 
 	const sample = () => {
 		for (const name of reported) {
@@ -1899,6 +1951,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		for (const touch of physics.touches()) {
 			const key = `${touch.a}\n${touch.b}`;
 			touchingNow.add(key);
+			touched.add(key);
 			let contact = contacts.find(each => each.a === touch.a && each.b === touch.b);
 			const sum = contact && pressed.get(contact);
 			if (sum) {
@@ -2034,7 +2087,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			a: contact.a, b: contact.b, from: contact.from.map(seconds), to: contact.to.map(to => seconds(to ?? ran)),
 			speed: Math.round(contact.speed * 10) / 10 + 0, force: Number(contact.force.toPrecision(3)) + 0
 		}));
-		const notes = [...physics.notes.map((note: IBaseHalfWorldPhysicsNote) => note.message), ...handNotes];
+		const notes = [...physics.notes.map((note: IBaseHalfWorldPhysicsNote) => note.message), ...standIns(), ...handNotes];
 		const ok = findings.length === 0 && Object.values(boardReports).every(board => board.ok);
 		return {
 			ok, ran, every,

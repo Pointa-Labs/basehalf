@@ -81,9 +81,9 @@ suite('BaseHalf worlds: gears by their standard, and their bodies in a run (D198
 		assert.strictEqual(baseHalfWorldGearPieces({ kind: 'rack', module: 1, teeth: 30, width: 10, height: 10 }).length, 31);
 	});
 
-	test('in a run a gear weighs its solid at its material\'s density, and with no joint falls as g t² / 2', async () => {
+	test('in a run a gear weighs its solid at its density, and with no joint falls as g t² / 2', async () => {
 		// A steel gear of 20 teeth, its axis z, 100 mm above nothing, free: its solid is its outline's area less its bore's, times its width.
-		const physics = await physicsOf({ world: 1, objects: [{ name: 'gear', gear: { module: 1, teeth: 20, width: 10, bore: 5 }, material: 'steel', at: [0, 0, 100], moves: 'free' }] });
+		const physics = await physicsOf({ world: 1, objects: [{ name: 'gear', gear: { module: 1, teeth: 20, width: 10, bore: 5 }, density: 7.8, friction: { static: 0.65, dynamic: 0.42 }, at: [0, 0, 100], moves: 'free' }] });
 		const volume = (areaOf(baseHalfWorldGearOutline(SPUR)) - Math.PI * 2.5 ** 2) * 10;
 		assert.ok(Math.abs(physics.massOf('gear')! - volume * 7.8e-6) < 1e-3 * volume * 7.8e-6, `${physics.massOf('gear')} kg against ${volume * 7.8e-6}`);
 		const start = physics.placeOf('gear').centre[2];
@@ -103,12 +103,12 @@ suite('BaseHalf worlds: gears by their standard, and their bodies in a run (D198
 		// line at the pinion's pitch circle, loaded by 5 N. The pinion is driven by a motor's line of a stall torque of 1 N·m at its
 		// no-load speed. Past the first 0.2 s, the gear turns half the pinion's angle and the rack the pinion's pitch radius times
 		// its angle, each within 0.1%, and neither slips by half a tooth (4.5 degrees of the gear, 1.57 mm of the rack).
-		const pinion = (name: string, angle: string, at: readonly number[], teeth: number, rotate: readonly number[]) => ({ name, gear: { module: 1, teeth, width: 10, bore: 5 }, material: 'steel', rotate, at, turn: { around: 'y', at, angle } });
+		const pinion = (name: string, angle: string, at: readonly number[], teeth: number, rotate: readonly number[]) => ({ name, gear: { module: 1, teeth, width: 10, bore: 5 }, density: 7.8, friction: { static: 0.65, dynamic: 0.42 }, rotate, at, turn: { around: 'y', at, angle } });
 		const floor = { name: 'floor', steps: [{ name: 'plate', do: 'box', from: [-60, -20, -5], to: [120, 30, 0] }] };
 		const measure = async (scene: 'pair' | 'rack', seconds: number, rpm: number) => {
 			const objects = scene === 'pair'
 				? [floor, pinion('pinion', 'a', [0, 0, 100], 20, [-90, 0, 0]), pinion('gear', 'b', [30, 0, 100], 40, [-90, 4.5, 0])]
-				: [floor, pinion('pinion', 'a', [0, 0, 100], 20, [-90, 0, 0]), { name: 'rack', rack: { module: 1, teeth: 100, width: 10, height: 10 }, material: 'steel', rotate: [90, 0, 0], at: [`-30 * ${Math.PI} + b`, 10, 90] }];
+				: [floor, pinion('pinion', 'a', [0, 0, 100], 20, [-90, 0, 0]), { name: 'rack', rack: { module: 1, teeth: 100, width: 10, height: 10 }, density: 7.8, friction: { static: 0.65, dynamic: 0.42 }, rotate: [90, 0, 0], at: [`-30 * ${Math.PI} + b`, 10, 90] }];
 			const parameters = scene === 'pair'
 				? { a: { value: 0, range: [-400, 400] }, b: { value: 0, range: [-400, 400], friction: 0.1 } }
 				: { a: { value: 0, range: [-400, 400] }, b: { value: 0, range: [-250, 10], friction: 5 } };
@@ -145,7 +145,7 @@ suite('BaseHalf worlds: gears by their standard, and their bodies in a run (D198
 		// pinion. The motor's line, a stall torque of 1 N·m at a no-load speed of 60 rpm, turns a rotor of 5e-4 kg·m^2 at its shaft, as
 		// a gearmotor's rotor does through its gears. From 0.5 s to 1.5 s its mean torque, read from its line at the shaft's speed, is
 		// within 2% of 0.05 N·m (0.7% measured).
-		const gear = (name: string, angle: string, at: readonly number[], teeth: number, rotate: readonly number[]) => ({ name, gear: { module: 1, teeth, width: 10, bore: 5 }, material: 'steel', friction: 0, rotate, at, turn: { around: 'y', at, angle } });
+		const gear = (name: string, angle: string, at: readonly number[], teeth: number, rotate: readonly number[]) => ({ name, gear: { module: 1, teeth, width: 10, bore: 5 }, density: 7.8, friction: 0, rotate, at, turn: { around: 'y', at, angle } });
 		const reading = readBaseHalfWorld(JSON.stringify({
 			world: 1,
 			parameters: { a: { value: 0, range: [-400, 400] }, b: { value: 0, range: [-400, 400], friction: 0.1 } },

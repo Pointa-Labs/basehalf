@@ -7,7 +7,6 @@ import { baseHalfWorldExpressionNames } from './basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { baseHalfWorldGearPieces, baseHalfWorldGearPassing } from './basehalfWorldGears.js';
 import { BASEHALF_WORLD_HAND_GIVE_HINGE, BASEHALF_WORLD_HAND_GIVE_SLIDE } from './basehalfWorldHand.js';
-import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { IBaseHalfWorldMassProperties, IBaseHalfWorldWeighedSolid, baseHalfWorldMassOfShape, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
 import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
 import { baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from './basehalfWorldTrails.js';
@@ -459,28 +458,24 @@ interface IBelt {
 
 /**
  * The friction of an object's surface (docs/specs/world-physics.md,
- * "Surfaces", D197): its own, or its material's, or a typical surface's; at
- * rest and while it slides, the second the first where nothing gives it
- * apart.
+ * "Surfaces", D197): its own, or a typical surface's (D227: the engine holds
+ * no table of materials); at rest and while it slides, the second the first
+ * where nothing gives it apart.
  */
 function surfaceFrictionOf(object: IBaseHalfWorldObject | undefined): ISurfaceFriction {
 	if (object?.friction !== undefined) {
 		return { friction: object.friction, sliding: object.sliding ?? object.friction };
-	}
-	const material = baseHalfWorldMaterial(object?.material);
-	if (material?.friction !== undefined) {
-		return { friction: material.friction, sliding: material.sliding ?? material.friction };
 	}
 	return { friction: BASEHALF_WORLD_FRICTION, sliding: BASEHALF_WORLD_FRICTION };
 }
 
 /**
  * How an object's material gives under a load (docs/specs/world-physics.md,
- * "Rolling resistance", D225): its own figures, or its material's where a
- * source gives all three; its modulus in pascals. None where neither does.
+ * "Rolling resistance", D225): its own figures, its modulus in pascals, or
+ * none (D227).
  */
 function surfaceElasticOf(object: IBaseHalfWorldObject | undefined): { readonly modulus: number; readonly poisson: number; readonly loss: number } | undefined {
-	const elastic = object?.elastic ?? baseHalfWorldMaterial(object?.material)?.elastic;
+	const elastic = object?.elastic;
 	return elastic ? { modulus: elastic.modulus * 1e9, poisson: elastic.poisson, loss: elastic.loss } : undefined;
 }
 
@@ -592,6 +587,12 @@ export class BaseHalfWorldPhysics {
 	/** What each object is in the run, by its name. */
 	readonly roles = new Map<string, BaseHalfWorldPhysicsRole>();
 	readonly notes: IBaseHalfWorldPhysicsNote[] = [];
+	/**
+	 * The objects that move and touch as a ball or a cylinder, the shapes that
+	 * resist rolling where both bodies give their figures (D225); the report
+	 * says those that touched where one gave none (D227).
+	 */
+	readonly round = new Set<string>();
 	/** The pairs of objects that shared space at the start, which do not touch each other in the run. */
 	readonly overlaps: (readonly [string, string, number])[] = [];
 	/** The joints of the world whose values the run keeps, in the order of the file. */
@@ -887,7 +888,7 @@ export class BaseHalfWorldPhysics {
 			for (let index = 0; index < vertices.length; index++) {
 				vertices[index] = mesh.positions[index] * MM;
 			}
-			// Its surface's friction is its own, or its material's, or a typical surface's, said in a note (D196): at rest and sliding
+			// Its surface's friction is its own, or a typical surface's, which the run's notes say of what touched (D227): at rest and sliding
 			// (D197), both held by the solver (D205); a belt's as any surface's, its top moving.
 			const { friction, sliding } = surfaceFrictionOf(info.object), bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
 			// How its material gives under a load, by which round shapes resist rolling (D225).
@@ -912,6 +913,9 @@ export class BaseHalfWorldPhysics {
 			if (primitive) {
 				// An object of one ball, box, or cylinder touches by it, exactly (docs/specs/world-physics.md, "The shape that touches").
 				shape = primitive;
+				if (moving && (primitive.kind === 'ball' || primitive.kind === 'cylinder')) {
+					this.round.add(info.object.name);
+				}
 			} else if (!moving) {
 				shape = { kind: 'mesh', vertices, triangles: mesh.triangles };
 			} else {
@@ -942,18 +946,15 @@ export class BaseHalfWorldPhysics {
 			if (!(volume > 0)) {
 				return undefined;
 			}
-			// What it weighs: its own mass; the mass of the part of a board whose body it is (D196); its solid at its own density, its
-			// material's, or its part file's; and else as water, said in a note.
+			// What it weighs: its own mass; the mass of the part of a board whose body it is (D196); its solid at its own density or
+			// its part file's; and else as water, said in a note. No table of materials gives one (D227).
 			const ofPart = setup.masses?.get(info.object.name);
-			const density = info.object.density ?? baseHalfWorldMaterial(info.object.material)?.density ?? info.mesh?.density;
+			const density = info.object.density ?? info.mesh?.density;
 			const grams = info.object.mass ?? ofPart?.grams ?? volume / 1000 * (density ?? BASEHALF_WORLD_WATER);
 			if (info.object.mass === undefined && ofPart?.typical !== undefined) {
 				this.notes.push({ object: info.object.name, message: `${info.object.name} weighs ${Number(grams.toPrecision(4))} g, ${ofPart.typical}: give its part's "mass" from its data sheet.` });
 			} else if (info.object.mass === undefined && ofPart === undefined && density === undefined) {
-				this.notes.push({ object: info.object.name, message: `${info.object.name} has no "material", "density", or "mass", and weighs as water: ${Number((grams).toPrecision(4))} g.` });
-			}
-			if (info.object.friction === undefined && info.object.material !== undefined && baseHalfWorldMaterial(info.object.material)?.friction === undefined && !this.notes.some(note => note.object === info.object.name && note.message.includes('friction'))) {
-				this.notes.push({ object: info.object.name, message: `${info.object.name} is of ${info.object.material}, whose friction no table read gives, and its surface takes a typical ${BASEHALF_WORLD_FRICTION}: give its "friction".` });
+				this.notes.push({ object: info.object.name, message: `${info.object.name} has no "density" or "mass", and weighs as water: ${Number((grams).toPrecision(4))} g.` });
 			}
 			if (own) {
 				// In kilograms and metres already.

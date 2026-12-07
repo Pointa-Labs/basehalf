@@ -270,7 +270,7 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 	// --- Coulomb's two coefficients
 
 	test('a block holds on a slope below the angle whose tangent is its static friction, and slides above it with its dynamic friction', async () => {
-		// A cube of 50 mm at rest on a plate turned about x, both of steel: static 0.65 and dynamic 0.42 from their material, so held
+		// A cube of 50 mm at rest on a plate turned about x, both with the 0.65 at rest and 0.42 sliding read for steel on steel, so held
 		// below atan 0.65 = 33.0 degrees; and a pair's own { "static": 0.6, "dynamic": 0.4 }, held below 31.0 degrees. Above, it slides
 		// with g (sin θ - μd cos θ): the friction it slides with, from its way at 0.2, 0.3, and 0.4 s, within 1% of μd. It is let go
 		// resting on the plate: one let go a little above it lands sliding, and a block that slides on a slope steeper than atan μd
@@ -279,8 +279,8 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 			const report = await run(`coulomb-${degrees}-${pair}.world.json`, {
 				world: 1,
 				objects: [
-					{ name: 'plate', rotate: [degrees, 0, 0], material: 'steel', steps: [{ name: 'slab', do: 'box', from: [-100, -400, -10], to: [100, 100, 0] }] },
-					{ name: 'cube', moves: 'free', material: 'steel', rotate: [degrees, 0, 0], steps: [{ name: 'body', do: 'box', from: [-25, -25, 0], to: [25, 25, 50] }] }
+					{ name: 'plate', rotate: [degrees, 0, 0], density: 7.8, friction: { static: 0.65, dynamic: 0.42 }, steps: [{ name: 'slab', do: 'box', from: [-100, -400, -10], to: [100, 100, 0] }] },
+					{ name: 'cube', moves: 'free', density: 7.8, friction: { static: 0.65, dynamic: 0.42 }, rotate: [degrees, 0, 0], steps: [{ name: 'body', do: 'box', from: [-25, -25, 0], to: [25, 25, 50] }] }
 				],
 				...pair ? { pairs: [{ objects: ['cube', 'plate'], friction: { static: 0.6, dynamic: 0.4 } }] } : {}
 			}, { for: 0.4, every: 0.01 });

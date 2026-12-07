@@ -1061,7 +1061,7 @@ against what is around it.
   draws the whole object in its one colour.
 - It weighs as any object does ([what a world weighs](#what-a-world-weighs)):
   its `mass` in grams, the board and its parts together, or its volume at
-  its `density` or its `material`'s. A board object that gives none is
+  its `density`. A board object that gives none is
   among `unweighed` in a check, and weighs as water in a run, which a note
   says; one that gives its `mass` is weighed, at the centre of its body's
   volume. The first benchmark's clock gave its board `mass` from the
@@ -1380,7 +1380,7 @@ of a world may be a spur gear or a rack by its figures, as a fastener is by
 its name (D198):
 
 ```json
-{ "name": "pinion", "gear": { "module": 1, "teeth": 20, "width": 10, "bore": 5 }, "material": "steel" }
+{ "name": "pinion", "gear": { "module": 1, "teeth": 20, "width": 10, "bore": 5 }, "density": 7.85 }
 { "name": "rack", "rack": { "module": 1, "teeth": 30, "width": 10, "height": 10 } }
 ```
 
@@ -1422,7 +1422,7 @@ its name (D198):
 - Its body is its outline extruded and its bore cut, named `gear` (or
   `rack`) and `bore` as steps would name them. Its colour is the grey of
   steel, `#8a8f96`, unless `color` says another, and it weighs by its
-  `material`, `density`, or `mass` as any object does.
+  `density` or its `mass` as any object does.
 - **In a run** ([world physics, "Gears"](world-physics.md#gears)) it is a
   body with its mass under gravity that touches by its teeth, each a convex
   piece of its own, with its hub (its bore filled) or a rack's back one
@@ -1468,23 +1468,21 @@ does not say the gap is there.
 ## What a world weighs
 
 - An object may have `density`: what a cubic centimetre of it weighs, in
-  grams. It may instead be of a `material`, `"material": "aluminium"`,
-  whose density, with the friction of its surface in a run, is a physical
-  constant read from a published source ([world physics,
-  "Materials"](world-physics.md#materials), D196): `PLA`, `PETG`, `nylon`,
-  `aluminium`, `steel`, `stainless steel`, `brass`, `wood`, `rubber`, and
-  `glass`. Its own `density` or `mass` takes the place of its material's. An
-  object may also say how its material gives under a load and what of that
-  it loses, `"elastic": { "modulus": 200, "poisson": 0.303, "loss": 0.003 }`:
-  its Young's modulus in gigapascals, above 0; its Poisson's ratio, above −1
-  and at most 0.5; and its loss tangent, from 0 to 1; the three together,
-  its own or its material's where published sources gave all three, as for
-  `steel` and `glass`. By them a ball or a cylinder resists rolling in a run
-  ([world physics, "Rolling resistance"](world-physics.md#rolling-resistance),
-  D225); a check does not use them. An
-  object taken from a file weighs what that file says, unless the world that
-  uses it says otherwise. A fastener weighs as steel, 7.85, unless its object
-  says otherwise ([fasteners](#fasteners)).
+  grams. It is the object's own figure: BaseHalf holds no table of
+  materials, and an object has no `material` ([world physics,
+  "Materials"](world-physics.md#materials), D227, which says where a figure
+  comes from). A density that several objects share is a parameter, as
+  `"density": "steel"` with a parameter `steel` of 7.85 ([sizes that files
+  share](#sizes-that-files-share)). An object may also say how its material
+  gives under a load and what of that it loses, `"elastic": { "modulus":
+  200, "poisson": 0.303, "loss": 0.003 }`: its Young's modulus in
+  gigapascals, above 0; its Poisson's ratio, above −1 and at most 0.5; and
+  its loss tangent, from 0 to 1; the three together. By them a ball or a
+  cylinder resists rolling in a run ([world physics, "Rolling
+  resistance"](world-physics.md#rolling-resistance), D225); a check does not
+  use them. An object taken from a file weighs what that file says, unless
+  the world that uses it says otherwise. A fastener weighs as steel, 7.85,
+  unless its object says otherwise ([fasteners](#fasteners)).
 - An object may be the body of a part of a board the world holds, off the
   board, as the case of a motor whose connector the board has:
   `"part": "pcb.M1"`. In a run it weighs that part's mass ([world physics,

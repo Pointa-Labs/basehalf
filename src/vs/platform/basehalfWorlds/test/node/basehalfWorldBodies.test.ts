@@ -149,7 +149,8 @@ suite('BaseHalf worlds: the bodies of a running world (D195)', function () {
 		// 200 g with its centre at 30 and 100 g at 55: 300 g at 38.33; it falls 20 mm onto the plate, the battery with it.
 		assert.deepStrictEqual([chassis.mass, chassis.parts, chassis.start, Object.keys(report.objects!)], [300, ['battery'], [0, 0, 38.333], ['chassis']]);
 		assert.ok(Math.abs(chassis.end[2] - 18.333) < 0.02 && Math.hypot(chassis.end[0], chassis.end[1]) < 0.5, JSON.stringify(chassis.end));
-		assert.deepStrictEqual(report.notes, undefined);
+		// The one note is of the friction that the two that touched did not give (D227); the battery touches nothing.
+		assert.deepStrictEqual(report.notes, ['plate and chassis touched with no "friction" given: each surface took a typical 0.5.']);
 	});
 
 	test('a pair\'s friction holds where its two touch, in place of the mean of their two surfaces\'; a pair that is not one is refused in words', async () => {
@@ -222,7 +223,8 @@ suite('BaseHalf worlds: the bodies of a running world (D195)', function () {
 				{ name: 'weight', moves: 'free', mass: 100, steps: [{ name: 'cube', do: 'box', from: [-20, -10, 3], to: [20, 10, 23] }] }
 			]
 		}, { for: 0.1 });
-		assert.strictEqual(report.notes?.length, 1);
+		// After it, the note of the friction that those which touched did not give (D227).
+		assert.deepStrictEqual(report.notes?.slice(1), ['plate, tray, and weight touched with no "friction" given: each surface took a typical 0.5.']);
 		assert.match(report.notes![0], /^The shapes the run gives tray and weight lie [0-9.]+ mm deep in each other at the start, where their solids do not share space \(`check` finds none\): tray's convex pieces hold space its solid leaves open, as the inside of a hollow body\. The two do not touch each other in the run\./);
 	});
 });

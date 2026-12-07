@@ -137,7 +137,7 @@ suite('BaseHalfAgentSkill', () => {
 			inDescription: /basehalf\.com|github\.com/.test(BASEHALF_AGENT_SKILL_DESCRIPTION),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes(BASEHALF_AGENT_SKILL_HOME_PAGE)
 		}, {
-			version: '27',
+			version: '28',
 			inFirstSection: true,
 			missing: [],
 			where: ['https://basehalf.com', 'https://github.com/Pointa-Labs/basehalf'],
@@ -157,7 +157,7 @@ suite('BaseHalfAgentSkill', () => {
 			beforeTheFormats: body.indexOf(section) < body.indexOf(BASEHALF_AGENT_NOTE_FORMATS_SECTION.join('\n')),
 			missing: ['a tool of your own', 'the folder of the canvas the user works on', '`.bh/cache/selection.yaml`', '`folder`', 'ask the user'].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('image you make')
-		}, { version: '27', inBody: true, afterShared: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
+		}, { version: '28', inBody: true, afterShared: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('describes the record of what the user selected, and names the request it answers', () => {
@@ -183,7 +183,7 @@ suite('BaseHalfAgentSkill', () => {
 				'The workspace folder itself is `.`.'
 			].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('selection.yaml')
-		}, { version: '27', namesTheRequest: true, afterTheBadge: true, missing: [], inLaunchInstruction: false });
+		}, { version: '28', namesTheRequest: true, afterTheBadge: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('tells agents where comments are, that highlights are entries apart, how to quote a passage, and that they write with their name and never change the user\'s unasked, after the formats (comments, "Agents")', () => {
@@ -208,7 +208,7 @@ suite('BaseHalfAgentSkill', () => {
 			].filter(phrase => !section.includes(phrase)),
 			selectionNamesComments: body.includes('- `comment`: the comment whose note, or the highlight whose tools, the user has open'),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('comments.yaml')
-		}, { version: '27', inBody: true, last: true, missing: [], selectionNamesComments: true, inLaunchInstruction: false });
+		}, { version: '28', inBody: true, last: true, missing: [], selectionNamesComments: true, inLaunchInstruction: false });
 	});
 
 	test('tells agents where a note\'s files are, how to put one in and take one out, before the formats and outside the launch instruction (files in notes, rule 47)', () => {
@@ -229,7 +229,7 @@ suite('BaseHalfAgentSkill', () => {
 				'A selected file under `.bh/attachments/` belongs to the note whose links name its folder.',
 			].filter(phrase => !section.includes(phrase)),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('attachments')
-		}, { version: '27', inBody: true, afterOwnImage: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
+		}, { version: '28', inBody: true, afterOwnImage: true, beforeTheFormats: true, missing: [], inLaunchInstruction: false });
 	});
 
 	test('tells agents the formats a note keeps, each spelled as BaseHalf\'s writer writes it, before the comments and outside the launch instruction (note formats, rule 86)', () => {
@@ -257,7 +257,7 @@ suite('BaseHalfAgentSkill', () => {
 			palette: ['gray `#9b9a97` and `#3f3e3b`', 'pink `#e36aaf` and `#62294b`'].filter(color => !section.includes(color)),
 			keepsOthers: section.includes('keeps any other spelling as written'),
 			inLaunchInstruction: BASEHALF_AGENT_SHARED_SECTIONS.join('\n').includes('<u>')
-		}, { version: '27', last: true, notWritten: [], toggle: true, palette: [], keepsOthers: true, inLaunchInstruction: false });
+		}, { version: '28', last: true, notWritten: [], toggle: true, palette: [], keepsOthers: true, inLaunchInstruction: false });
 	});
 
 	test('ends with what a world, a board, and a world that runs are, and names the file beside it that holds each in full (agent skill, "The skill", item 9, D186)', () => {
@@ -277,7 +277,7 @@ suite('BaseHalfAgentSkill', () => {
 			// The hardware is beside `SKILL.md`, not in it.
 			hardwareInSkill: [BASEHALF_AGENT_WORLDS_SECTION, BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION, BASEHALF_AGENT_RUNNING_WORLD_SECTION]
 				.filter(hardware => BASEHALF_AGENT_SKILL_MARKDOWN.includes(hardware[0])).map(hardware => hardware[0])
-		}, { version: '27', last: true, fewLines: true, missing: [], tellsWhatToRead: false, hardwareInSkill: [] });
+		}, { version: '28', last: true, fewLines: true, missing: [], tellsWhatToRead: false, hardwareInSkill: [] });
 	});
 
 	test('is a folder of `SKILL.md` and the three files of the hardware, each begun by its title and a line of what it covers, and each section in one file (agent skill, "The files of the hardware")', () => {
@@ -624,7 +624,7 @@ suite('BaseHalfAgentSkill', () => {
 				'teeth times their pitch (20 x 2 = 40 mm)', 'by its lead (8 mm)', 'by 360 degrees', 'a joint is driven by one drive', '`stalled`', '`lost steps`',
 				'home a stepper to a switch, not to the frame', '"10 <= x <= 12"', '"x > 0.5"', '`A` leads `B` going forward', 'at the very step of a stepper',
 				// Its bodies under physics, actuators under load, and senses of the bodies (D193).
-				'`"moves": "free"`', '`"moves": "placed"`', '`"collides": false`', 'or as water where it has none', '`"material"` is one of', '`"part": "pcb.M1"`, weighs that part\'s `mass`', '`friction` is the material\'s or 0.5, and `bounce` 0, unless given', '"gravity": [0, 0, -9810]',
+				'`"moves": "free"`', '`"moves": "placed"`', '`"collides": false`', 'or as water where it has neither', 'BaseHalf holds no table of materials, and `material` is no field', 'do not ask the user for figures', 'never make one up to clear the note', '`"part": "pcb.M1"`, weighs that part\'s `mass`', '`friction` is 0.5, and `bounce` 0, unless given', '"gravity": [0, 0, -9810]',
 				'`"surface": { "joint": "belt", "along": [1, 0, 0] }`', 'up to its friction times how hard it is pressed', 'Its ends hold by force', '`"friction": 0.05`',
 				'`torque` 0.4, its holding torque', '`detent` 0.022, its detent torque', '`torque` 0.1765, its stall torque', '`rated`, the N\u00b7m its gearbox takes', 'turns slower and draws more',
 				'fall back four full steps at a time', 'its rotor\'s inertia over the square of its ratio', 'by that body', 'by its load', 'the belt slips under it by its friction',
@@ -1023,7 +1023,7 @@ suite('BaseHalfAgentSkill', () => {
 		assert.deepStrictEqual({
 			tripod: tripod.errors,
 			servo: [servo.errors, servo.board?.parts[0].model],
-			worlds: ['a joint of it, a parameter with a `range`, is a size with no range in the file that shares it', 'share that file from the world too', 'and `mass`, `density`, or `material` as one with steps does', 'among `unweighed`', '`on` (running a world, below) fixes it to another object\'s body only in a run', '`#2-56`, `#4-40`, `#6-32`, `#8-32`, `#10-24`, `#10-32`, `1/4-20`', '`"counterbore": "socket head"`', '`"1/4-20x1/2 flat head"`', '`"1/4-20 hex nut"`', '`"1/4-20 washer"`'].filter(word => !worlds.includes(word)),
+			worlds: ['a joint of it, a parameter with a `range`, is a size with no range in the file that shares it', 'share that file from the world too', 'and `mass` or `density` as one with steps does', 'among `unweighed`', '`on` (running a world, below) fixes it to another object\'s body only in a run', '`#2-56`, `#4-40`, `#6-32`, `#8-32`, `#10-24`, `#10-32`, `1/4-20`', '`"counterbore": "socket head"`', '`"1/4-20x1/2 flat head"`', '`"1/4-20 hex nut"`', '`"1/4-20 washer"`'].filter(word => !worlds.includes(word)),
 			boards: ['a part for each other thing at the same `at` and `rotate`, with `"place": false`', '`qfn`, `mlp`, and `quad`', '`qfn24_w4mm` 4 by 4 mm', 'a round hole, which has copper around it', 'one of the board\'s `holes` at the part\'s place', '`"VBUS": [6, 15]`, `"CC1": 8`, `"CC2": 14`, `"GND": [5, 16]`', 'A net has one width', 'carry its current in copper poured for it'].filter(word => !boards.includes(word)),
 			running: ['each register and each quantity its own', '`bias` (in its unit, a number, or one for each axis as `noise` is, never a list)'].filter(word => !running.includes(word)),
 			world: ['`deadBand` 10', 'A servo\'s dead band is a band of its error', 'whatever the switch\'s `"normally"`', 'so one closed at rest (`"normally": "closed"`) opens while it is pressed', 'a whole number of milliseconds', 'A picture of a run draws the panel on its face with its pixels at that moment', 'A picture of a run draws each trail as far as it was made then', 'A world\'s run takes no `watch`', 'or of a file it shares, another number'].filter(word => !world.includes(word))

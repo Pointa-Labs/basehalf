@@ -103,7 +103,10 @@ selected; version 26, 2026-12-07, D222: a cylinder rolls by its law, and the
 text no longer says that it rolls a little fast on a gentle slope; version
 27, 2026-12-07, D225: an object's `elastic`, by which a ball or a cylinder
 resists rolling, the two materials that have its figures, and what rolls on
-with nothing against it)
+with nothing against it; version 28, 2026-12-07, D227: no `material`: where
+an object's `mass`, `density`, `friction`, and `elastic` come from, what
+stands in for one left out, and that a note of it asks for no made-up
+figure)
 
 ## Problem
 
@@ -574,8 +577,9 @@ the senses of the bodies set a sensor chip in its own directions, `axes`,
 and what a sense of a chip is refused, and `displays` on a face of an
 object, with a display's picture in `pictures`.
 Since D214, where the first benchmark's seven agents found the text silent,
-"Worlds" also says: that a board object takes `mass`, `density`, and
-`material` as any object; that `on` acts in a run alone, so that a part a
+"Worlds" also says: that a board object takes `mass` and `density` as any
+object (and, until D227, `material`); that `on` acts in a run alone, so
+that a part a
 `vary` is to move names its joints itself; that a joint of a shared file is
 a size, with no range, in the file that shares it; that `set` reaches the
 sizes of shared files; and holes and fasteners of the unified inch threads

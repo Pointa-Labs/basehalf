@@ -426,8 +426,8 @@ and real circuits. Every rule below follows from that sentence, and a change
 to a world, a board, or their runs is held to all of them (D196).
 
 - **A file says what exists, never what happens.** A world file and a board
-  file give geometry, materials, parts, the figures of parts, joints,
-  connections, and firmware. No field of either prescribes an outcome: where
+  file give geometry, the figures of what things are made of, parts, the
+  figures of parts, joints, connections, and firmware. No field of either prescribes an outcome: where
   a part goes, when a switch closes, or how far one joint moves for another.
 - **What happens comes only from physical law,** at the engine's level of
   description:
@@ -438,14 +438,15 @@ to a world, a board, or their runs is held to all of them (D196).
 - **Every item has its own mass and follows the same law.** The owner,
   2026-11-30: "难道不是所有的物品都是各有质量，每个部件都要符合物理定律吗？"
   A gear, a screw, a board, a motor's body, and a part that lies loose are
-  bodies alike: each weighs what its material or its data sheet makes it,
+  bodies alike: each weighs what its density or its data sheet makes it,
   falls under gravity, and is held only by what holds it.
 - **Parts are data the user brings.** The engine is laws, part models by
   kind, standards (footprints by package, fasteners, gears by module and
-  teeth), the materials' physical constants, and the chips it executes. A
-  specific part is a part file or a board's own figures, written from that
-  part's data sheet with the place of each figure; the engine holds no
-  catalogue of named parts.
+  teeth), and the chips it executes. A specific part is a part file or a
+  board's own figures, written from that part's data sheet with the place
+  of each figure; the engine holds no catalogue of named parts, and no table
+  of materials (D227): what a thing is made of is the figures its object
+  gives.
 - **No invented figures.** A figure a run cannot go without that a part does
   not give is the typical figure of its kind, said in the report as assumed,
   with the field that gives the part's own. A figure only needed to hold a

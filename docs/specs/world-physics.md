@@ -60,7 +60,10 @@ material's Young's modulus and Poisson's ratio and the moment against its
 rolling from the materials' loss tangent, for a ball and a cylinder, with
 the figures read for steel and glass and none for a material whose three
 were not all read; D226: the normal of two curved shapes that just touch,
-found with the two drawn a little apart)
+found with the two drawn a little apart; D227: no table of materials and no
+`material`: an object gives its own `mass` or `density`, `friction`, and
+`elastic`, and the notes say the surfaces that took the typical friction
+and the round bodies that nothing held back)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
@@ -81,7 +84,8 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D223](../decisions.md#d223--a-bodys-inertia-in-the-world-follows-its-turn-through-a-steps-substeps-new-2026-12-07),
 [D224](../decisions.md#d224--a-substep-is-the-same-taken-from-either-end-the-joints-of-a-group-are-solved-together-and-a-laws-error-is-held-against-the-step-new-2026-12-07),
 [D225](../decisions.md#d225--a-body-that-rolls-is-resisted-by-law-hertzs-contact-and-its-materials-loss-with-figures-only-where-they-were-read-new-2026-12-07),
-[D226](../decisions.md#d226--the-normal-of-two-curved-shapes-that-just-touch-is-found-with-the-two-drawn-a-little-apart-new-2026-12-07)
+[D226](../decisions.md#d226--the-normal-of-two-curved-shapes-that-just-touch-is-found-with-the-two-drawn-a-little-apart-new-2026-12-07),
+[D227](../decisions.md#d227--the-engine-has-no-table-of-materials-an-object-gives-its-own-figures-and-the-report-says-what-stood-in-for-those-it-left-out-new-2026-12-07)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -332,8 +336,8 @@ millimetres taken to metres:
 
 - A moving body's mass is its `mass` in grams where its object gives one;
   else, for the body of a part of a board, the part's mass (below); else its
-  solid's volume times its `density`, or its `material`'s density, or the
-  density its part file gives where the world that uses the part gives none;
+  solid's volume times its `density`, or the density its part file gives
+  where the world that uses the part gives none;
   else its volume at 1 g a cubic centimetre, the density of water, an
   assumption the report's `notes` say of each body weighed so.
 - **The body of a part of a board** (D196). An object of the world with
@@ -396,95 +400,68 @@ millimetres taken to metres:
 
 ### Materials
 
-An object may be of a material, `"material": "aluminium"` (D196): its
-density and its surface's friction are the material's, physical constants
-read from published sources on 2026-11-30, each in the table with its
-source, and so are the figures by which it resists rolling, where all three
-of them were read (D225, the second table). An object's own `density`,
-`mass`, `friction`, and `elastic` take their place.
+The engine has no table of materials, and an object has no `material`
+(D227). What a thing is made of reaches a run as the figures its object
+gives: its `mass` or its `density`, its surface's `friction`, and its
+`elastic`. A file that writes `material` has an error at the field, which
+says that no table of materials is read and what the object gives instead.
 
-| Material | Density, g/cm³ | From | Friction at rest | Sliding | From |
-| --- | --- | --- | --- | --- | --- |
-| `PLA` | 1.24 | NatureWorks, Ingeo 3D850 technical data sheet (NW3D850_090716V1), p. 1, by ASTM D792 | none read | | |
-| `PETG` | 1.27 | Eastman, Eastar copolyester 6763 product data sheet (2021-02-18), by ISO 1183 | none read | | |
-| `nylon` | 1.13 | BASF, Ultramid B3S (a PA6) processing data sheet (09/2026), p. 2, by ISO 1183 | 0.4 | 0.4 | nylon on steel, 0.4, no sliding figure |
-| `aluminium` | 2.7 | USDA Forest Products Laboratory, Wood Handbook FPL-GTR-282 (2021), ch. 4, p. 4-11 | 0.61 | 0.47 | aluminium on mild steel, 0.61 static and 0.47 sliding |
-| `steel` | 7.8 | Wood Handbook, the same page | 0.65 | 0.42 | steel on steel, 0.5 to 0.8 static and 0.42 sliding |
-| `stainless steel` | 8.03 | Cleveland-Cliffs, 304/304L product data bulletin (May 2021), p. 4 | 0.65 | 0.42 | the table's steel on steel, taken by a stainless steel as a steel |
-| `brass` | 8.53 | Aurubis, CuZn30 (C26000) material data sheet (EN_2026_01), p. 1 | 0.51 | 0.44 | brass on steel, 0.51 static and 0.44 sliding |
-| `wood` | 0.717 | Wood Handbook, ch. 4, Table 4-6a: beech at 12% moisture | 0.4 | 0.4 | wood on clean metal, 0.2 to 0.6 static, no sliding figure |
-| `rubber` | 0.93 | TSE Industries, Natural Rubber Material Properties: a typical compound | none read against steel | | |
-| `glass` | 2.5 | AGC, Planibel technical data sheet (11/2024), p. 4, section 3.2: soda-lime glass at 18 °C | 0.6 | 0.6 | glass on metal, 0.5 to 0.7 static, no sliding figure |
+- **Why none.** A material's name stands for many materials, and a figure
+  under the name is one of them. Of the ten names the table held from D196
+  to D225, the sources read gave steels from 7.8 to 8.03 g a cubic
+  centimetre, a spread that matters little; but steel on steel a friction at
+  rest of 0.5 to 0.8 and wood on metal 0.2 to 0.6, a rubber's modulus to a
+  factor of ten, the loss of one rubber compound with carbon black 23 times
+  that of the same rubber without, and the loss of PLA three times apart in
+  two sources. A friction is no figure of one material at all: it is of two
+  surfaces and what lies between them ([surfaces](#surfaces), "Why the
+  mean"). The table gave such figures the look of constants, and gave
+  nothing for a material it did not name. What it held, with each figure's
+  source, is in D227.
+- **Where a figure comes from.** The agent that writes the file finds it.
+  The person who asked for the product is not asked for figures.
+  - A part that is bought, as a motor, a bearing, a wheel, or a cell, gives
+    its `mass`, which its maker's or its seller's page says for its model.
+  - A part that is made, as one printed, cut, or turned, has no data sheet
+    of its own. It gives the `density` of what it is made of, which the
+    stock's data sheet says and which the grades of one metal share within a
+    few per cent. A part that is not solid throughout, as a print with its
+    infill, weighs less than its solid at that density, and gives its
+    `mass`.
+  - A `friction` is given where it was measured for the two surfaces: on the
+    object, or for the pair in `pairs`. A part's data sheet seldom has one.
+  - An `elastic` is given where its three figures are known: the modulus and
+    Poisson's ratio from the stock's data sheet, the loss from a measurement
+    ([rolling resistance](#rolling-resistance), "Where a loss comes from").
+  - A figure that several objects share is a parameter of the world or of a
+    shared file (worlds.md, "Sizes that files share"), since each of these
+    numbers may be an expression: `"density": "steel"`, with a parameter
+    `steel` of 7.85.
+- **What stands in for a figure that is not given**, each said in the
+  report's `notes` in every run it acts in ([what the report
+  says](#what-the-report-says)):
+  - no `mass` and no `density`: the body weighs as water, 1 g a cubic
+    centimetre, and a note says it of each such body;
+  - no `friction`: the surface takes a typical 0.5, and one note names the
+    objects that touched something with none given;
+  - no `elastic` on one of two bodies that touch: nothing holds a ball or a
+    cylinder back as it rolls, and one note names those that touched so.
 
-- **Friction** is a material's coefficients of dry friction against steel,
-  the counterface the tables give most, from The Engineering ToolBox's table
-  "Friction - Coefficients for Common Materials and Surfaces", read again on
-  2026-11-30 for D197: at rest, its static one, the middle of a range; while
-  it slides, its sliding one where the table gives it, else the one
-  coefficient for both (nylon, wood, and glass, whose rows give one figure).
-  A material no table read gives against steel (PLA, PETG, rubber) gives
-  none: its surface takes the typical 0.5 for both, which the report's
-  `notes` say. Two surfaces meet with the mean of their two, each
-  coefficient alike; a pair the tables give by name, as rubber on rubber
-  (1.16 static), glass on glass (0.9 to 1.0 static, 0.4 sliding), aluminium
-  on aluminium (1.05 to 1.35 static, 0.4 sliding), or nylon on nylon (0.15
-  to 0.25 static), is given its own with `pairs`.
-**How a material gives under a load, and what of that it loses** (D225),
-read on 2026-12-07: its Young's modulus, its Poisson's ratio, and its loss
-tangent, by which a ball or a cylinder of it [resists
-rolling](#rolling-resistance). A material has the three or none: where one
-was not read or not taken, the row says what was read, and an object of that
-material gives its own `elastic` from its part's data.
-
-| Material | Young's modulus, GPa | Poisson's ratio | From | Loss tangent | From |
-| --- | --- | --- | --- | --- | --- |
-| `steel` | 200 | 0.303 | The Engineering ToolBox, "Young's Modulus of Elasticity - Values for Common Materials": structural steel ASTM-A36; its "Poisson's Ratio - Definition, Values for Materials, and Applications": mild steel | 0.003 | K. L. Johnson, "The influence of elastic deformation upon the motion of a ball rolling between two surfaces", Proc. Instn Mech. Engrs 173 (1959), p. 804 and the author's reply: hard steel balls between hard steel flats, measured rolling, resist by k a / r with k = 0.0018, which is 6/π² of a loss tangent of 0.0030 |
-| `glass` | 70 | 0.2 | AGC, Planibel technical data sheet (11/2024), p. 4, section 3.2 | 0.0013 | L. Cremer and M. Heckl, Structure-Borne Sound (Springer, 1988), as given in T. Irvine, "Damping Properties of Materials", Revision D (2010), Table 7: glass, a loss factor of 0.6 to 2 e-3, its middle |
-| `PLA` | 2.315 | none read | NatureWorks, the sheet of its density, by ASTM D638 | none taken | around 0.01 at 1 Hz in a strand of filament (Thermo Fisher Scientific, application note V305); about 0.03 at 3 Hz in a printed bar (Struz and others, Polymers 16 (2024) 3018, Table 9) |
-| `PETG` | 2.1 | none read | Eastman, the sheet of its density, by ISO 527 | none taken | about 0.02 at 3 Hz in a printed bar (Struz and others, the same table) |
-| `nylon` | 3.5 dry, 1.2 conditioned | none read | BASF, Ultramid B3S product information (09/2016), p. 2, by ISO 527 | none taken | 0.075 at 1 Hz and 30 °C in a moulded PA6 (Slapnik and others, Materials 15 (2022) 6600, section 3.6) |
-| `aluminium` | 69 | 0.334 | The Engineering ToolBox, the same two tables | none read of rolling | in small vibrations, 3.6e-6 for an alloy 6061 in torsion and about 0.001 (Cook and Lakes, two papers of 1995) |
-| `stainless steel` | 193 | 0.305 | Cleveland-Cliffs, the bulletin of its density, p. 4; The Engineering ToolBox: stainless steel 18-8 | none read | |
-| `brass` | 110 | 0.331 | Aurubis, the sheet of its density, p. 1; The Engineering ToolBox: brass 70-30 | none read of rolling | in small vibrations along a rod, 0.2 to 1 e-3 (Cremer and Heckl, as given in Irvine, Table 2) |
-| `wood` | 11.9 along the grain | none read | Wood Handbook, ch. 5, Table 5-3a: beech at 12% moisture | none taken | 0.0093 in bending along the grain at 11.7% moisture (Nop and others, Wood and Fiber Science 55(2), 2023, Table 4) |
-| `rubber` | 0.01 to 0.1 | 0.48 to 0.5 | The Engineering ToolBox, the same two tables: rubber at small strain | none taken | 0.0069 at 1 Hz and 25 °C in a natural rubber with no filler, 0.159 with carbon black (Lubura and others, Polymers 15 (2023) 2397, Table 4) |
-
-- **The loss is the one a rolling contact shows**, where that was measured.
-  For steel it was: Johnson rolled hard steel balls between hard steel flats
-  and found the part of their resistance that their material's loss gives to
-  be k a / r, a the contact's radius and r the ball's, with k = 0.0018; the
-  law below gives k = (6/π²) tan δ, so tan δ = 0.0030, and a ball of steel
-  on steel in a run resists as those balls did. In a small vibration
-  cold-rolled mild steel loses 0.6e-4, the same from 500 Hz to 20 kHz (R. A.
-  Johnston, "Internal and Acoustic Damping of Vibrating Beams and Rods",
-  thesis, University of Edinburgh, 1966, p. 1), a fiftieth of it: a metal
-  pressed at a contact loses more than its small vibrations show. So a metal
-  whose rolling was not read, aluminium, stainless steel, and brass, has no
-  figure, rather than its vibrations'.
-- **Glass** stays elastic until it breaks, and its loss in a contact is
-  taken as its vibrations': the middle of the range its table gives, as a
-  friction is the middle of its range.
-- **The polymers, wood, and rubber have none.** No source read gives the
-  Poisson's ratio of PLA, of PETG, or of the nylon, and their losses were
-  read at one rate each, in two sources that differ by three times for PLA.
-  Wood is pressed across its grain by a contact, and its modulus across the
-  grain and its Poisson's ratios were not read for beech. A rubber's modulus
-  and loss are its compound's: the table read gives the modulus to a factor
-  of ten, and the loss of one study's compound with carbon black is 23 times
-  that of the same rubber without.
-- `material` is one of the names of the table; another is an error of the
-  file at the field, which names those there are. ABS, acrylic, and FR4,
-  whose densities were not read from a maker's data sheet in this round, are
-  not in it ([unresolved](#unresolved)): an object of one gives its
-  `density`.
+  A note says what the run took. It asks for no figure: one that was not
+  measured is left out, and the note stays.
+- **Standard parts keep their rule.** A fastener weighs as steel, 7.85 g a
+  cubic centimetre, unless its object gives its `density` or its `mass`
+  (worlds.md, "Fasteners"). The body of a part of a board weighs that part's
+  mass ([mass](#mass)).
 
 ### Surfaces
 
 - `friction` is the friction of the object's surface (D197): one number, a
   coefficient for sticking and sliding alike, or two, `{ "static": 0.61,
   "dynamic": 0.47 }`, the first at rest and the second while it slides, not
-  above the first; its own, or its material's, or a typical 0.5. Two
-  surfaces in contact have the mean of their two, each coefficient alike.
+  above the first; its own, or a typical 0.5, which the report's `notes` say
+  of the objects that touched ([materials](#materials), D227). Two surfaces
+  in contact have the mean of their two, each coefficient alike.
   How the run keeps two coefficients is [Coulomb's two
   coefficients](#coulombs-two-coefficients).
 - `bounce` is the share of its speed that a body keeps along the line of an
@@ -494,9 +471,9 @@ material gives its own `elastic` from its part's data.
   it loses (D225): `{ "modulus": 200, "poisson": 0.303, "loss": 0.003 }`,
   its Young's modulus in gigapascals, above 0; its Poisson's ratio, above −1
   and at most 0.5; and its loss tangent, from 0 to 1. The three are given
-  together; an object has its own, or its material's where the table has
-  them, or none. By them a ball or a cylinder [resists
-  rolling](#rolling-resistance), and they change nothing else of a run: a
+  together; an object has its own or none (D227). By them a ball or a
+  cylinder [resists rolling](#rolling-resistance), and they change nothing
+  else of a run: a
   body stays rigid, and rests on another sunk by what the solver gives, as
   below. A figure outside its range, one of the three missing, or an
   `elastic` that is no object is an error of the file at its place.
@@ -525,13 +502,14 @@ material gives its own `elastic` from its part's data.
   is an error of the file at its place.
 - **Why the mean** (D205). No law gives the friction of two surfaces from
   each one's: a coefficient is a pair's, measured on the two together, and
-  `pairs` hold the pairs the tables give by name. The materials' figures are
-  each one's against steel, and for the metals of the table, 0.4 to 0.65,
-  any rule of two (the mean, the geometric mean of game engines, the least)
-  lies within a few hundredths of another; they part only for a slick
-  surface, where the pair's own figure is the one to give (a smooth stop is a
-  pair of 0, D195). The mean is what every file and the skill say, and two
-  surfaces of one material keep that material's figure under it.
+  `pairs` hold a pair's own figure. Where each surface has a figure of its
+  own, measured against some third surface, and the two are as near as those
+  the tables read for D196 gave dry metals against steel, 0.4 to 0.65, any
+  rule of two (the mean, the geometric mean of game engines, the least) lies
+  within a few hundredths of another; they part only for a slick surface,
+  where the pair's own figure is the one to give (a smooth stop is a pair of
+  0, D195). The mean is what every file and the skill say, and two surfaces
+  of one figure keep that figure under it.
 
 ### Coulomb's two coefficients
 
@@ -615,10 +593,11 @@ the rolling.
   steeper one with 5/7 (a ball) or 2/3 (a cylinder) of g (sin θ − μ cos θ);
   on a level floor it slows by 5/7 μ g or 2/3 μ g and then lies still. μ
   grows with the load, by its cube root for a ball and by its square root
-  for a cylinder. A ball of steel of 10 mm radius, 32.7 g, on steel touches
-  over a = 0.028 mm and has μ = 5.1e-6: let go at 100 mm/s it rolls 140 m.
-  The tests' soft material, of 5 MPa and a loss of 0.3, gives a ball of 4 g
-  a patch of 0.36 mm and a μ of 0.0065.
+  for a cylinder. With the figures read for hard steel (200 GPa, 0.303, and
+  a loss of 0.0030, below) on both, a ball of 10 mm radius, 32.7 g, touches
+  its floor over a = 0.028 mm and has μ = 5.1e-6: let go at 100 mm/s it
+  rolls 140 m. The tests' soft material, of 5 MPa and a loss of 0.3, gives a
+  ball of 4 g a patch of 0.36 mm and a μ of 0.0065.
 - **Where the law comes from.** The patch is Hertz's (1882). The moment is
   the loss of a linear material whose loss tangent is the same at every
   rate, rolled over steadily: B. N. J. Persson, "Rolling friction for hard
@@ -629,6 +608,34 @@ the rolling.
   ball, α being Tabor's share of the strain's energy that a cycle loses; the
   two agree with α = (32/π²) tan δ, and steel's α of about 1 per cent there
   is its 0.0030 here.
+- **Where a loss comes from** (D225, D227). The loss is the one a rolling
+  contact shows, where that was measured. The engine holds none; these are
+  the readings of 2026-12-07, each an example with its source, for the
+  object that is of that very stuff.
+  - Hard steel: K. L. Johnson, "The influence of elastic deformation upon
+    the motion of a ball rolling between two surfaces", Proc. Instn Mech.
+    Engrs 173 (1959), rolled hard steel balls between hard steel flats and
+    found the part of their resistance that their material's loss gives to
+    be k a / r, with k = 0.0018; the law above gives k = (6/π²) tan δ, so
+    tan δ = 0.0030. With a modulus of 200 GPa and a Poisson's ratio of 0.303
+    (The Engineering ToolBox: structural steel ASTM-A36, mild steel), a ball
+    so written resists as those balls did.
+  - A metal pressed at a contact loses more than its small vibrations show:
+    cold-rolled mild steel loses 0.6e-4 in a vibration, the same from 500 Hz
+    to 20 kHz (R. A. Johnston, "Internal and Acoustic Damping of Vibrating
+    Beams and Rods", thesis, University of Edinburgh, 1966, p. 1), a
+    fiftieth of its loss in rolling. A metal whose rolling was not measured
+    has no figure to give, rather than its vibrations'.
+  - Glass stays elastic until it breaks, and its loss in a contact may be
+    taken as its vibrations': 0.6 to 2 e-3 (L. Cremer and M. Heckl,
+    Structure-Borne Sound, Springer, 1988, as given in T. Irvine, "Damping
+    Properties of Materials", Revision D, 2010, Table 7), with 70 GPa and
+    0.2 for a soda-lime glass (AGC, Planibel technical data sheet, 11/2024,
+    p. 4).
+  - A polymer's, a wood's, and a rubber's are those of the very stock, at
+    the rate and the temperature they were read at: the sources read differ
+    by three times for PLA, and by 23 times between one rubber with carbon
+    black and without.
 - **How the run gives it.** The hook that sets a contact's friction
   ([Coulomb's two coefficients](#coulombs-two-coefficients)) also gives the
   solver, for a contact of two shapes it knows, the law's factor and, for a
@@ -649,7 +656,8 @@ the rolling.
   a cylinder's side on a flat; a cylinder's side along another's, their axes
   parallel. The line's length is as far as the contact reaches along it.
 - **What has none**, and rolls as before with nothing against its rolling: a
-  contact where either body has no figures, or where neither loses; a ball
+  contact where either body has no figures, which the report's `notes` say
+  of a ball or a cylinder (D227), or where neither loses; a ball
   on a cylinder's side and cylinders across each other, whose patch is an
   ellipse; a rim or an edge; a body that touches by a hull, by convex
   pieces, or by its triangles, as a wheel with a hub, a gear, a cone, or a
@@ -1433,7 +1441,13 @@ beside what it had:
 - `notes`: what the model of the run made of the files that is not a
   finding: an object placed because its joint is no slide and no hinge, a
   body weighed as water, an object that is no body, and two objects that
-  share space at the start. Two objects whose solids do not share space, as
+  share space at the start. One note names the objects that touched
+  something in the run with no `friction` given, and says the 0.5 their
+  surfaces took; one names the bodies that touch as a ball or a cylinder and
+  touched something where one of the two gave no `elastic`, and says that
+  nothing held them back as they rolled (D227, [materials](#materials)).
+  Each names its objects in the order of the file, eight at most and then
+  how many more. Two objects whose solids do not share space, as
   `check` finds them, while the shapes the solver gives them do (a hull holds
   the inside of a hollow chassis) are said so, and are kept apart all the
   same (D195).
@@ -1929,10 +1943,10 @@ mechanism ([unresolved](#unresolved)).
 | Gravity | every body | a box falls as g t² / 2, within 1 mm and 1 mm/s (criterion 2) | `basehalfWorldPhysics.test.ts` (a box dropped from 100 mm) | kept |
 | Joints that do not drift | hinges and slides, and chains of them | a chain of four links held level by its motors moves no joint by 0.001° from 1 s to 60 s, its links' ends together within 0.02 mm; a double pendulum's joints together within 0.02 mm over 10 s; a free chassis on two wheels hinged to it, tumbling as it falls to 17 m/s, its hinges together within 0.02 mm | `basehalfWorldLaws.test.ts` (a chain of four links; a double pendulum): measured no move to 2e-10°, 0.000016 mm; the pendulum's 0.0047 mm at the world's four substeps (D224), 0.000024 mm at the 108 it took before (D221; in single precision 0.00014 and 0.00044 mm); `basehalfWorldPhysicsStable.test.ts` (a chassis that tumbles as it falls): measured 0.0029 mm at 17.8 m/s | kept: a fast body's sweep skips the bodies its joints keep it from touching (D209); before, it took the wheels its axle reaches into for an impact, and the hinges came 28.7 mm apart at 16.5 m/s |
 | Contact that does not sink beyond its tolerance | bodies at rest on each other | a box rests within 0.1 mm of where it rests by hand; a stack of four blocks of 33 g sinks less than 0.05 mm; cubes of 3 to 16 mm that touch by their hulls, one on a block and one on it, rest within 0.01 and 0.02 mm (D199) | `basehalfWorldPhysics.test.ts` (a box, and the cubes as hulls); `basehalfWorldBodies.test.ts` (a stack of four blocks) | yes (D199): with the solver in millimetres, cubes of 3 to 16 mm as hulls rest 0.007 mm deep on a block and 0.013 mm on two contacts, unthrown and unturned, as a box does; in metres those of 3, 5, and 12 mm fell through the block or off it, and those of 8 and 16 mm were thrown 2 to 6 mm sideways (D198, [limits](#limits)) |
-| Coulomb friction with two coefficients | a contact that sticks or slides | at rest below atan(μs), sliding above it with g (sin θ − μd cos θ), the friction it slides with within 1% of μd; a pull that rises slowly holds until it passes μs N, within 2%, and the block then slides against μd N, within 0.5% | `basehalfWorldLaws.test.ts` (a block on a slope, of a material and of a pair; a rising pull): measured 0.4200 and 0.4000 sliding, set off at 1.014 μs N, sliding against 0.39999 m g; `basehalfWorldMaterials.test.ts` (steel on steel held at 32°, sliding at 36° and 40°); (D205) in the solver, steel sliding with 0.42000 at 36° and 40°, the pair with 0.40000 and 0.39999, set off at 1.014 μs N, sliding against 0.40000 m g; `basehalfWorldPhysicsRun.test.ts` (a box held by a stop beneath a belt of 0.6 and 0.4: its motor carries 0.4 m g on the roller's radius, 0.1830 A against 0.1826 by hand) | kept: the solver holds both coefficients, the one a contact's slip chooses as each step starts (D205); before, the solver held the static one and the run gave back the difference a step late (D197) |
+| Coulomb friction with two coefficients | a contact that sticks or slides | at rest below atan(μs), sliding above it with g (sin θ − μd cos θ), the friction it slides with within 1% of μd; a pull that rises slowly holds until it passes μs N, within 2%, and the block then slides against μd N, within 0.5% | `basehalfWorldLaws.test.ts` (a block on a slope, of a material and of a pair; a rising pull): measured 0.4200 and 0.4000 sliding, set off at 1.014 μs N, sliding against 0.39999 m g; `basehalfWorldOwnFigures.test.ts` (a block and a plate of 0.65 and 0.42 held at 32°, sliding at 36° and 40°); (D205) in the solver, steel sliding with 0.42000 at 36° and 40°, the pair with 0.40000 and 0.39999, set off at 1.014 μs N, sliding against 0.40000 m g; `basehalfWorldPhysicsRun.test.ts` (a box held by a stop beneath a belt of 0.6 and 0.4: its motor carries 0.4 m g on the roller's radius, 0.1830 A against 0.1826 by hand) | kept: the solver holds both coefficients, the one a contact's slip chooses as each step starts (D205); before, the solver held the static one and the run gave back the difference a step late (D197) |
 | Restitution | an impact | a ball of bounce 0.5 rises to a quarter of its height, within 0.02 of it (criterion 5) | `basehalfWorldPhysics.test.ts` (a ball dropped) | kept |
 | Rolling without slipping | a ball or a cylinder on a slope | a ball rolls down with 5/7 g sin θ, a cylinder with 2/3, within 1%, where μ is at least (2/7) tan θ or (1/3) tan θ, and each slides with g (sin θ − μ cos θ) where it is not | `basehalfWorldLaws.test.ts` (a ball and a cylinder): measured (D221, D222) a ball at 10° and 30° within 0.006%, a cylinder at 0.5° within 0.034%, at 2° within 0.013%, and at 5°, 10°, 20°, and 30° within 0.006%, sliding within 0.00003%; the wheel of `basehalfWorldBodies.test.ts` on 0.5° rolls 114.15 mm in 2 s against 114.14 by hand, and turns by its way over its radius | kept (D222): a cylinder's contact is its lowest line as it stands. Before, its contact's points were kept from steps before, behind its axis, and turned it on: within 1% at 20° and steeper, 1.2% fast at 10°, 5.9% at 5°, 21% at 2° (D199), and the wheel on 0.5° rolled 198 mm in those 2 s |
-| Rolling resistance (D225) | a ball, or a cylinder on its side, on a flat, a ball on a ball, and a cylinder along a cylinder, where both bodies have their elastic figures | at rest below μ = M / (N r), with M = (6/π²) tan δ a N at a point and (8/(3π)) tan δ a N along a line, a by Hertz; rolling down a steeper slope with 5/7 or 2/3 of g (sin θ − μ cos θ), within 1% at 1.05 μ, 0.1% at twice μ, and 0.05% at ten times; on the level, at rest after v² / (2 · 5/7 μ g), within 0.2% | `basehalfWorldRollingResistance.test.ts`: measured a ball 0.097% fast at 1.05 μ, 0.005% at twice, and 0.002% at ten times; a cylinder within 0.004%; at 0.95 μ a ball settles by 0.00003 mm and then turns at less than 1e-70 rad/s; to rest after 606.88 mm against 607.17 by hand; steel on steel and glass on steel, of the table's figures, by the same shares | kept (D225), for the shapes the engine knows the round and the flat of; a body that touches by a hull, a ball on a cylinder's side, and a contact where either body has no figures have none ([rolling resistance](#rolling-resistance)) |
+| Rolling resistance (D225) | a ball, or a cylinder on its side, on a flat, a ball on a ball, and a cylinder along a cylinder, where both bodies have their elastic figures | at rest below μ = M / (N r), with M = (6/π²) tan δ a N at a point and (8/(3π)) tan δ a N along a line, a by Hertz; rolling down a steeper slope with 5/7 or 2/3 of g (sin θ − μ cos θ), within 1% at 1.05 μ, 0.1% at twice μ, and 0.05% at ten times; on the level, at rest after v² / (2 · 5/7 μ g), within 0.2% | `basehalfWorldRollingResistance.test.ts`: measured a ball 0.097% fast at 1.05 μ, 0.005% at twice, and 0.002% at ten times; a cylinder within 0.004%; at 0.95 μ a ball settles by 0.00003 mm and then turns at less than 1e-70 rad/s; to rest after 606.88 mm against 607.17 by hand; the figures read for hard steel on both, and those read for glass on that steel, by the same shares | kept (D225), for the shapes the engine knows the round and the flat of; a body that touches by a hull, a ball on a cylinder's side, and a contact where either body has no figures have none ([rolling resistance](#rolling-resistance)) |
 | Energy kept, and lost only to friction and damping | a conservative system | a pendulum keeps its energy within 0.5% over three and a half periods (criterion 4); a double pendulum within 0.02% of 2 m g L over 10 s at the world's four substeps; in scenes that nothing drives, what moves never holds more energy than at its start | `basehalfWorldPhysics.test.ts` (a pendulum); `basehalfWorldLaws.test.ts` (a double pendulum of rods of 200 mm): measured 0.013% at four substeps (D224), where four lost 6.7% and its chain's 108 0.35% (D221); `basehalfWorldInvariants.test.ts` (nine scenes, [below](#the-steps-order-and-what-holds-in-every-scene)) | kept, at the world's four substeps ([chains](#chains), D224) |
 | An Atwood machine | two masses on a rope over a pulley | they move with (m1 − m2) g / (m1 + m2 + I/r²), within 1% | none yet: no rope | not yet |
 | A four-bar linkage | a closed loop of four hinges | its rocker's angle by the Freudenstein equation, within 0.1°, over three turns of its crank | `basehalfWorldLaws.test.ts` (a four-bar linkage closed by a pin): measured within 0.0085° | kept: a loop closes by a pin ([pins](#pins), D197) |
@@ -2144,18 +2158,19 @@ a scene that breaks one of them is added to it.
   - (D225) Where the round body and the plate have their elastic figures,
     its [rolling resistance](#rolling-resistance) holds it. Of the tests'
     soft material, a ball and a cylinder in the plate's middle and 37 and 21
-    mm off it go less than 1e-12 mm from the first second to the fifth. Of
-    the table's steel, the ball stays in the middle and off it, and the
-    cylinder in the middle; the cylinder off the middle rolls at 0.011 mm/s,
+    mm off it go less than 1e-12 mm from the first second to the fifth.
+    With the figures read for hard steel on all three, the ball stays in the
+    middle and off it, and the cylinder in the middle; the cylinder off the
+    middle rolls at 0.011 mm/s,
     since its μ on steel is 5.5e-7 and the plate leans by 7.5e-7 rad. That
     lean is the give of the solver's contacts, micrometres where steel gives
     nanometres: a body whose resistance is less than it is not held on it.
 - **Rolling resistance** (D225) is for the pairs of shapes and the materials
   [its section](#rolling-resistance) names, and by a loss that is the same
-  at every rate. Of the table's materials, steel and glass have their
-  figures ([materials](#materials)); a ball of any other rolls on a level
-  floor without end unless its object gives its own `elastic`, and so does a
-  wheel that touches by a hull.
+  at every rate. A ball that gives no `elastic`, or lies on a floor that
+  gives none, rolls on a level floor without end, which a note says
+  ([materials](#materials), D227); so does a wheel that touches by a hull,
+  with its figures or without.
 - **Two curved shapes that just touch** (D226) take the normal that the
   search gives with the two drawn a thousandth of their size apart: within
   what that search resolves, and for a contact on no face alone. A cylinder
@@ -2287,8 +2302,9 @@ a scene that breaks one of them is added to it.
 ## Acceptance criteria
 
 1. A world file with `gravity`, `moves`, `mass`, `friction`, `bounce`,
-   `collides`, `on`, a `surface`, a joint's `friction`, a `material` and a
-   `part` (D196), and each new sense reads, and each wrong field is an error of the file at its place; a drive
+   `collides`, `on`, a `surface`, a joint's `friction`, and a `part` (D196),
+   and each new sense reads, and each wrong field is an error of the file at
+   its place; a drive
    with `slips` is an error that says how a part slips now.
 2. A box of 50 mm dropped from 100 mm onto a plate comes to rest on it, within
    0.1 mm of where it rests by hand, and falls on its way as ½ g t², within
@@ -2344,14 +2360,11 @@ a scene that breaks one of them is added to it.
     a gyroscope, and a distance sensor set the analog sensors of a board,
     a late one reading what it reads at the start until its first reading
     comes.
-22. (D196) An object of a material weighs its solid at the material's
-    density, and its surface takes the material's friction; an object of a
-    material whose friction no table gives takes a typical 0.5, which the
-    notes say; an object's own `density`, `mass`, and `friction` take their
-    place; an unknown material is an error of the file at its field. A
-    block of steel on a plate of steel holds at 22 degrees, below the 22.8
-    whose tangent is steel's 0.42, and at 26 and 30 slides as
-    g (sin θ − 0.42 cos θ) gives, within 3%.
+22. (D196, D227) An object weighs its `mass`, or its solid at its `density`,
+    and one with neither weighs as water, which the notes say; its surface
+    takes its `friction`. A block on a plate, both of 0.65 at rest and 0.42
+    sliding, holds at 32 degrees, below the 33 whose tangent is 0.65, and at
+    36 and 40 slides as g (sin θ − 0.42 cos θ) gives, within 3%.
 23. (D196) The body of a board's part, `"part": "pcb.M1"`, weighs the part's
     own `mass`, or the typical mass of its kind, which the notes say as
     assumed; a board that is none of the world's is an error of the file, and
@@ -2366,8 +2379,8 @@ a scene that breaks one of them is added to it.
 25. (D197) A ball rolls down a slope with 5/7 g sin θ and a cylinder at 20°
     and 30° (D199) with 2/3 g sin θ, within 1%, where μ is at least (2/7) tan θ or
     (1/3) tan θ; each slides with g (sin θ − μ cos θ) where it is not.
-26. (D197) An object's `friction`, a material's, and a pair's have a static
-    and a dynamic coefficient: a block at rest holds below atan(μs) and above
+26. (D197) An object's `friction` and a pair's have a static and a dynamic
+    coefficient: a block at rest holds below atan(μs) and above
     it slides with μd, within 1%; a pull that rises slowly holds it until it
     passes μs N and then slides it against μd N; a dynamic coefficient above
     the static one, or one of the two left out, is an error of the file at
@@ -2590,11 +2603,12 @@ a scene that breaks one of them is added to it.
     below its own.
 75. (D225) Where either body has no figures, where neither loses, or where
     the floor touches by its triangles, a ball rolls with 5/7 g sin θ within
-    0.1%, as before. A ball of the table's steel on steel has μ = 0.0018 a /
-    R, 5.1e-6 at 10 mm radius, and a ball of its glass on steel the μ of the
-    two together: each stays on 0.9 μ and rolls on three times μ within
-    0.2%; a ball of aluminium, which has no figures, rolls on steel with
-    nothing against it. `elastic` is read with its three figures, and a
+    0.1%, as before. A ball with the figures read for hard steel (200,
+    0.303, 0.003) on a floor with the same has μ = 0.0018 a / R, 5.1e-6 at
+    10 mm radius, and a ball with those read for glass (70, 0.2, 0.0013) on
+    that floor the μ of the two together: each stays on 0.9 μ and rolls on
+    three times μ within 0.2%; a ball that gives none rolls on that floor
+    with nothing against it. `elastic` is read with its three figures, and a
     figure out of its range, one missing, and an `elastic` that is no object
     are errors at their places.
 76. (D225) A ball that rolls off a ramp of 2° onto a level floor lies still
@@ -2609,6 +2623,14 @@ a scene that breaks one of them is added to it.
     pressed along the line between their axes from its first step: in each
     of its first five steps its two ends have gone less than 1e-9 mm aside
     and along, and have sunk alike, by less than 0.001 mm.
+79. (D227) A world file's `material` is an error at the field, which says
+    that no table of materials is read and that the object gives its `mass`
+    or `density`, its `friction`, and its `elastic`. In a run, one note
+    names the objects that touched something with no `friction` given and
+    says the 0.5 their surfaces took, and one names the balls and cylinders
+    that touched something where one of the two gave no `elastic`. A run
+    whose touching objects all give theirs has neither note, and an object
+    that touches nothing is in neither.
 
 ## Verification
 
@@ -2622,8 +2644,10 @@ a scene that breaks one of them is added to it.
 - The same request twice, and a runner advanced in pieces: criterion 12.
 - A hand check in a real window, with screenshots and the frames a second
   with a few dozen bodies: criterion 13.
-- Node tests of materials and of the body of a board's part
-  (`basehalfWorldMaterials.test.ts`): criteria 22 and 23 (D196).
+- Node tests of an object's own figures, of what stands in for those not
+  given, and of the body of a board's part
+  (`basehalfWorldOwnFigures.test.ts`): criteria 22 and 23 (D196) and 79
+  (D227).
 - Node tests of the bodies of a run (`basehalfWorldBodies.test.ts`): criteria
   14 to 18 and 21; of the actuators under physics
   (`basehalfWorldPhysicsRun.test.ts`, `basehalfWorldRun.test.ts`): criteria
@@ -2651,7 +2675,7 @@ a scene that breaks one of them is added to it.
   `basehalfWorldPhysicsRun.test.ts` (a belt that carries a light box and a
   heavy one, a box held by a stop on a belt of two coefficients, a belt and
   its roller) and `basehalfWorldBodies.test.ts` (a belt's side); criterion
-  39 in `basehalfWorldLaws.test.ts` and `basehalfWorldMaterials.test.ts`;
+  39 in `basehalfWorldLaws.test.ts` and `basehalfWorldOwnFigures.test.ts`;
   criterion 40 by the round's script, which compares the reports byte for
   byte, and by `basehalfWorldSorterRunning.test.ts` and the tests of the
   same report twice; criterion 41 by the round's script, before and after
@@ -2775,12 +2799,11 @@ which follow from the laws.
      what it does not reach ([rolling resistance](#rolling-resistance)): a
      ball on a cylinder's side and cylinders across each other, whose patch
      is an ellipse of Hertz's general contact; a rim and an edge; a body
-     that touches by a hull, as a wheel with a hub. The figures not read
-     ([materials](#materials)): a loss measured in rolling for aluminium,
-     stainless steel, and brass; Poisson's ratios for PLA, PETG, and the
-     nylon; wood across its grain; a rubber by its compound. And a loss that
-     changes with the rate, by which a polymer's resistance changes with its
-     speed and a body at rest on it creeps;
+     that touches by a hull, as a wheel with a hub. And a loss that changes
+     with the rate, by which a polymer's resistance changes with its speed
+     and a body at rest on it creeps (the figures not read for the table's
+     materials, which stood here, are no work of the engine's since D227: an
+     object gives its own);
    - a chain in reduced coordinates (D201): BaseHalf's Rapier gives a
      multibody's hinge its damping, its motor, and its limits, and a
      multibody chain was measured ([chains](#chains)). It does not keep a
@@ -2852,9 +2875,9 @@ Besides:
   current and stall torque from its data sheet (Tower Pro gives the
   MG996R's 1400 mA and the SG90's none), and a finding where its load passes
   its gears' rating.
-- (D196) The materials ABS, acrylic, and FR4, whose densities were not read
-  from a maker's data sheet in this round, and a coefficient of PLA, PETG, or
-  FR4 against anything, which no table read gives.
+- (D196) The materials not in the table, and the coefficients no table
+  gave, which stood here, are no work of the engine's since D227: it holds
+  no table, and an object gives its own figures.
 
 - (D205) A belt whose load reaches its motor a step late, a belt that is no
   actuator's shaft (the second of an actuator or of a joint): a coupling of

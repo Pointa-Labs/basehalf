@@ -76,9 +76,9 @@ suite('BaseHalf worlds: a person\'s hand and what the world does not model, read
 			objects: [
 				{ name: 'case', color: '#333333', steps: [{ name: 'shell', do: 'box', from: [-40, -30, -10], to: [40, 30, 0] }] },
 				{ name: 'pcb', board: 'inputs.board.json', at: [0, 0, -8] },
-				{ name: 'knob', color: '#aaaaaa', material: 'aluminium', turn: { around: 'z', at: [20, 0, 0], angle: 'knob' }, steps: [{ name: 'cap', do: 'cylinder', from: [20, 0, 1], to: [20, 0, 14], radius: 10 }] },
-				{ name: 'key', color: '#eeeeee', material: 'PLA', friction: 0.5, at: [-20, 0, 'k'], steps: [{ name: 'cap', do: 'box', from: [-9, -9, 10], to: [9, 9, 18] }] },
-				{ name: 'valve', color: '#2266aa', material: 'PLA', friction: 0.5, at: ['valve', 25, 0], steps: [{ name: 'slider', do: 'box', from: [-5, -3, 1], to: [5, 3, 6] }] }
+				{ name: 'knob', color: '#aaaaaa', density: 2.7, friction: { static: 0.61, dynamic: 0.47 }, turn: { around: 'z', at: [20, 0, 0], angle: 'knob' }, steps: [{ name: 'cap', do: 'cylinder', from: [20, 0, 1], to: [20, 0, 14], radius: 10 }] },
+				{ name: 'key', color: '#eeeeee', density: 1.24, friction: 0.5, at: [-20, 0, 'k'], steps: [{ name: 'cap', do: 'box', from: [-9, -9, 10], to: [9, 9, 18] }] },
+				{ name: 'valve', color: '#2266aa', density: 1.24, friction: 0.5, at: ['valve', 25, 0], steps: [{ name: 'slider', do: 'box', from: [-5, -3, 1], to: [5, 3, 6] }] }
 			],
 			springs: [{ objects: ['case', 'key'], from: [-20, 0, 0], to: [-20, 0, 10], rate: 0.075, length: 14, damping: 0.001 }],
 			senses: [{ part: 'pcb.ENC1', cycles: `knob / 360 * ${cycles} + 0.125` }, { part: 'pcb.SW1', closed: 'k <= -2' }],

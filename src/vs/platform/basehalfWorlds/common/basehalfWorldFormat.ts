@@ -263,9 +263,7 @@ export interface IBaseHalfWorldObject {
 	readonly on?: string;
 	/** A belt: its surface moves along `along`, in its own coordinates, as the joint moves (docs/specs/world-physics.md, "A belt"). */
 	readonly surface?: { readonly joint: string; readonly along: BaseHalfWorldVec3 };
-	/** The material it is of, by its name (docs/specs/world-physics.md, "Materials", D196): its density, its surface's friction, and how it gives under a load. */
-	readonly material?: string;
-	/** How it gives under a load, in place of its material's (docs/specs/world-physics.md, "Rolling resistance", D225). */
+	/** How its material gives under a load (docs/specs/world-physics.md, "Rolling resistance", D225): its own figures, as the engine holds no table of materials (D227). */
 	readonly elastic?: IBaseHalfWorldElastic;
 	/** The part of a board whose body this object is, off the board, as a motor's: it weighs that part's mass in a run (D196). */
 	readonly part?: IBaseHalfWorldBoardPart;

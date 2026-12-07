@@ -96,8 +96,12 @@ export abstract class BaseHalfWorldFileReader {
 
 	// --- values
 
-	/** The fields of an object, with an error for a field the format does not have. */
-	protected fields(node: Node, path: string, allowed: readonly string[]): BaseHalfWorldFileFields | undefined {
+	/**
+	 * The fields of an object, with an error for a field the format does not
+	 * have; `told` holds what to say of a name that is no field and that a
+	 * writer is likely to try.
+	 */
+	protected fields(node: Node, path: string, allowed: readonly string[], told?: ReadonlyMap<string, string>): BaseHalfWorldFileFields | undefined {
 		if (node.type !== 'object') {
 			return this.fail(path, node, `${path ? `"${lastOf(path)}"` : this.kind} is an object in braces.`);
 		}
@@ -115,7 +119,7 @@ export abstract class BaseHalfWorldFileReader {
 				continue;
 			}
 			if (!allowed.includes(name)) {
-				this.fail(place, key, `"${name}" is not a field here. The fields are ${allowed.map(field => `"${field}"`).join(', ')}.`);
+				this.fail(place, key, told?.get(name) ?? `"${name}" is not a field here. The fields are ${allowed.map(field => `"${field}"`).join(', ')}.`);
 				continue;
 			}
 			fields.set(name, value);

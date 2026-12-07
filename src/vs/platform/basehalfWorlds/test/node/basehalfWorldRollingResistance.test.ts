@@ -204,8 +204,9 @@ suite('BaseHalf worlds: rolling resistance by Hertz\'s contact and a material\'s
 		}
 	});
 
-	test('the materials of the table: steel and glass give the figures read for them, and a material whose three were not all read gives none', async () => {
-		// The table's figures, written out here: steel 200 GPa, 0.303, and 0.003; glass 70 GPa, 0.2, and 0.0013.
+	test('the figures read for hard steel and for glass, given by the objects: each ball stays and rolls by them, and a ball that gives none rolls with nothing against it', async () => {
+		// The readings of the specification's "Where a loss comes from", written out: steel 200 GPa, 0.303, and 0.003; glass 70 GPa, 0.2,
+		// and 0.0013. The engine holds no table of materials (D227): each object gives its own.
 		const steel: Elastic = { modulus: 200, poisson: 0.303, loss: 0.003 };
 		const glass: Elastic = { modulus: 70, poisson: 0.2, loss: 0.0013 };
 		// By hand, a ball of steel of 10 mm, 32.67 g, on steel: N = 0.3204 N, 1/E* = 9.08e-12 /Pa, a = 0.0279 mm, and
@@ -214,15 +215,15 @@ suite('BaseHalf worlds: rolling resistance by Hertz\'s contact and a material\'s
 		assert.ok(Math.abs(ofSteel.a - 0.0279) < 0.0001 && Math.abs(ofSteel.mu - 5.1e-6) < 0.05e-6 && Math.abs(ofSteel.mu / (ofSteel.a / 10) - 0.0018) < 0.00003, `${ofSteel.a} ${ofSteel.mu}`);
 		// A ball of glass of 10 mm, 10.47 g, on steel: the loss is each one's by its share of the give, 0.00172.
 		const ofGlass = law(glass, steel, 10, 10.47, 1);
-		for (const [what, material, grams, mu] of [['steel on steel', 'steel', 32.67, ofSteel.mu], ['glass on steel', 'glass', 10.47, ofGlass.mu]] as const) {
-			const objects = [slab(undefined, { material: 'steel' }), ball(undefined, 10, grams, { material })];
+		for (const [what, elastic, grams, mu] of [['steel on steel', steel, 32.67, ofSteel.mu], ['glass on steel', glass, 10.47, ofGlass.mu]] as const) {
+			const objects = [slab(steel), ball(elastic, 10, grams)];
 			assertStays(`${what} below its rolling resistance`, await onSlope(objects, 0.9 * mu, [0, 0, 10], 3));
 			const { turning } = await onSlope(objects, 3 * mu, [0, 0, 10], 2);
 			assertRolls(`${what} on three times its rolling resistance`, turning, 5 / 7, 3 * mu, mu, 10, 2, 0.002);
 		}
-		// Aluminium's loss in a rolling contact was not read: a ball of it rolls on steel with nothing against it.
-		const { turning } = await onSlope([slab(undefined, { material: 'steel' }), ball(undefined, 10, 11.31, { material: 'aluminium' })], 3 * ofSteel.mu, [0, 0, 10], 2);
-		assertRolls('aluminium on steel', turning, 5 / 7, 3 * ofSteel.mu, 0, 10, 2, 0.002);
+		// A ball that gives no figures, of 11.31 g, rolls on that steel with nothing against it.
+		const { turning } = await onSlope([slab(steel), ball(undefined, 10, 11.31)], 3 * ofSteel.mu, [0, 0, 10], 2);
+		assertRolls('a ball with no figures on steel', turning, 5 / 7, 3 * ofSteel.mu, 0, 10, 2, 0.002);
 	});
 
 	test('a ball that rolls off a ramp onto a level floor comes to rest where 5/7 μ g stops it, and its energy only falls', async () => {
