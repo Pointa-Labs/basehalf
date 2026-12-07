@@ -7,6 +7,7 @@ import { IBaseHalfWorldInterference, IBaseHalfWorldStepResult } from './basehalf
 import { IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
 import { BaseHalfWorldVec3, IBaseHalfWorld } from './basehalfWorldFormat.js';
 import { IBaseHalfWorldBounds } from './basehalfWorldKernel.js';
+import { IBaseHalfWorldWeighedSolid } from './basehalfWorldMassProperties.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BaseHalfWorldColor, BaseHalfWorldView, IBaseHalfWorldMesh } from './basehalfWorldPicture.js';
 
@@ -195,7 +196,7 @@ export interface IBaseHalfWorldBuiltObjectData {
 	readonly bounds: IBaseHalfWorldBounds | undefined;
 	readonly mesh: IBaseHalfWorldMesh | undefined;
 	/** The closed solid's volume in cubic millimetres and its centre, where they were asked for (D220). */
-	readonly solid?: { readonly volume: number; readonly centre: readonly [number, number, number] };
+	readonly solid?: IBaseHalfWorldWeighedSolid;
 }
 
 /** Two objects that share space, with the triangles and edges of that space where the meshes were asked for. */

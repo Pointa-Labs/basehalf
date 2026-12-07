@@ -83,6 +83,149 @@ export function baseHalfWorldMassOfTriangles(positions: Float32Array | readonly 
 }
 
 /**
+ * A solid as a run weighs a body by it (docs/specs/world-physics.md, "Mass",
+ * D220, D224): its volume in cubic millimetres, its centre in the world's
+ * millimetres where the object stands at the start, and its inertia about
+ * that centre along the world's axes, of a density of 1, in mm^5.
+ */
+export interface IBaseHalfWorldWeighedSolid {
+	readonly volume: number;
+	readonly centre: BaseHalfWorldVec3;
+	readonly inertia?: BaseHalfWorldSymmetric;
+}
+
+/** The triangles of a solid's surface, with the surface's own direction at each corner. */
+export interface IBaseHalfWorldTriangles {
+	readonly positions: Float32Array | readonly number[];
+	readonly triangles: Uint32Array | readonly number[];
+	/** The direction the solid's surface faces at each corner, a unit vector for each. */
+	readonly normals: Float32Array | readonly number[];
+}
+
+/**
+ * Seven points of a triangle, each by its three shares of the corners and
+ * its share of the area, that sum a polynomial of the fifth degree over the
+ * triangle exactly (Radon 1948).
+ */
+const SEVEN_POINTS: readonly (readonly [number, number, number, number])[] = (() => {
+	const points: [number, number, number, number][] = [[1 / 3, 1 / 3, 1 / 3, 0.225]];
+	for (const [one, two, share] of [[0.059715871789770, 0.470142064105115, 0.132394152788506], [0.797426985353087, 0.101286507323456, 0.125939180544827]]) {
+		points.push([one, two, two, share], [two, one, two, share], [two, two, one, share]);
+	}
+	return points;
+})();
+
+/**
+ * What lies between the triangles of a surface and the surface itself, as a
+ * solid of a density of 1: its volume, and its inertia about `centre`. It is
+ * counted with its sign: more of the solid where a face bulges out of its
+ * triangles, less where it is hollow behind them.
+ *
+ * Along an edge the surface's own direction turns from one corner to the
+ * other, and the surface leaves the edge as an arc does its chord: by an
+ * eighth of the edge times the change of the direction along it, at the
+ * edge's middle, and, for the arc of a circle to hold the area its segment
+ * has, by 3/40 of the square of that change more. Over the triangle the
+ * surface stands off it, along the triangle's own direction, by the
+ * quadratic that is nothing at the corners and each edge's distance at its
+ * middle. An edge the surface does not bulge from, as one along the length
+ * of a cylinder, has no distance; nor has a flat face; and a triangle that
+ * stands across the surface, as the thin ones along the seam of a ball's
+ * face, holds next to nothing.
+ */
+function betweenTrianglesAndSurface(mesh: IBaseHalfWorldTriangles, centre: BaseHalfWorldVec3): { readonly volume: number; readonly inertia: BaseHalfWorldSymmetric } {
+	const { positions, triangles, normals } = mesh;
+	let volume = 0;
+	// The second moments about the centre: xx, xy, xz, yy, yz, zz.
+	let xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
+	const corner: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], facing: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], off = [0, 0, 0];
+	for (let index = 0; index < triangles.length; index += 3) {
+		for (let at = 0; at < 3; at++) {
+			const from = triangles[index + at] * 3;
+			for (let axis = 0; axis < 3; axis++) {
+				corner[at][axis] = positions[from + axis] - centre[axis];
+				facing[at][axis] = normals[from + axis];
+			}
+		}
+		const [a, b, c] = corner;
+		const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+		const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+		const twice = Math.hypot(nx, ny, nz);
+		if (!(twice > 0)) {
+			continue;
+		}
+		// The triangle's own direction, and how far the surface stands off the middle of each edge along it.
+		const mx = nx / twice, my = ny / twice, mz = nz / twice;
+		let curved = false;
+		for (let edge = 0; edge < 3; edge++) {
+			const from = edge, to = (edge + 1) % 3;
+			const tx = facing[to][0] - facing[from][0], ty = facing[to][1] - facing[from][1], tz = facing[to][2] - facing[from][2];
+			const turned = tx * tx + ty * ty + tz * tz;
+			off[edge] = 0;
+			if (turned === 0) {
+				continue;
+			}
+			const sx = facing[to][0] + facing[from][0], sy = facing[to][1] + facing[from][1], sz = facing[to][2] + facing[from][2];
+			const along = Math.hypot(sx, sy, sz);
+			if (!(along > 0)) {
+				continue;
+			}
+			const bulge = ((corner[to][0] - corner[from][0]) * tx + (corner[to][1] - corner[from][1]) * ty + (corner[to][2] - corner[from][2]) * tz) / 8 * (1 + 3 / 40 * turned);
+			// The surface leaves the edge along its own direction there: what of that is along the triangle's.
+			off[edge] = bulge * (sx * mx + sy * my + sz * mz) / along;
+			curved = curved || off[edge] !== 0;
+		}
+		if (!curved) {
+			continue;
+		}
+		for (const [la, lb, lc, share] of SEVEN_POINTS) {
+			const height = 4 * (off[0] * la * lb + off[1] * lb * lc + off[2] * lc * la), weight = twice / 2 * share;
+			const x = la * a[0] + lb * b[0] + lc * c[0], y = la * a[1] + lb * b[1] + lc * c[1], z = la * a[2] + lb * b[2] + lc * c[2];
+			// A column of the height on the point of the triangle: its volume, and its second moments along the triangle's direction.
+			const first = weight * height, second = weight * height * height / 2, third = weight * height * height * height / 3;
+			volume += first;
+			xx += first * x * x + second * 2 * mx * x + third * mx * mx;
+			xy += first * x * y + second * (mx * y + x * my) + third * mx * my;
+			xz += first * x * z + second * (mx * z + x * mz) + third * mx * mz;
+			yy += first * y * y + second * 2 * my * y + third * my * my;
+			yz += first * y * z + second * (my * z + y * mz) + third * my * mz;
+			zz += first * z * z + second * 2 * mz * z + third * mz * mz;
+		}
+	}
+	return { volume, inertia: [yy + zz, -xy, -xz, xx + zz, -yz, xx + yy] };
+}
+
+/**
+ * The inertia of a solid about its own centre, of a density of 1, where the
+ * solid's own measure gives its volume and its centre and no inertia
+ * (docs/specs/world-physics.md, "Mass", D224). The triangles of a curved
+ * face are flats inside or outside it, and their inertia is off by what lies
+ * between them and the face: by 0.2 to 0.8% within 0.05 mm of a tube, a
+ * cylinder, or a ball of some 10 mm. That is added, as
+ * `betweenTrianglesAndSurface` works it out of the triangles' corners and
+ * the surface's direction at each. The same sum gives a volume, and it is
+ * held against the solid's own, which is true to `measuredTo` of itself:
+ * where the triangles with what was added are further from the solid's
+ * volume than the triangles alone, the directions at the corners are not
+ * the surface's, and the inertia is the triangles'.
+ */
+export function baseHalfWorldInertiaOfSolid(volume: number, centre: BaseHalfWorldVec3, mesh: IBaseHalfWorldTriangles, measuredTo: number): BaseHalfWorldSymmetric {
+	// The inertia of the triangles about the solid's centre: their own about theirs, and their volume's at the distance.
+	const of = baseHalfWorldMassOfTriangles(mesh.positions, mesh.triangles);
+	const side = of.volume < 0 ? -1 : 1, held = Math.abs(of.volume);
+	const [x, y, z] = [of.centre[0] - centre[0], of.centre[1] - centre[1], of.centre[2] - centre[2]];
+	const flats: BaseHalfWorldSymmetric = [
+		side * of.inertia[0] + held * (y * y + z * z), side * of.inertia[1] - held * x * y, side * of.inertia[2] - held * x * z,
+		side * of.inertia[3] + held * (x * x + z * z), side * of.inertia[4] - held * y * z, side * of.inertia[5] + held * (x * x + y * y)
+	];
+	const between = betweenTrianglesAndSurface(mesh, centre);
+	if (between.volume === 0 || Math.abs(held + side * between.volume - volume) > Math.abs(held - volume) + volume * measuredTo) {
+		return flats;
+	}
+	return flats.map((value, index) => value + side * between.inertia[index]) as unknown as BaseHalfWorldSymmetric;
+}
+
+/**
  * The volume and the inertia about its middle of a ball, a box by its half
  * sizes, or a cylinder along its own y by its half length, of a density of
  * 1, as their formulas give them (docs/specs/world-physics.md, "Mass", D220):

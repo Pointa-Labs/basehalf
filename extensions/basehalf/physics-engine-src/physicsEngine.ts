@@ -445,20 +445,20 @@ class World implements IBaseHalfPhysicsWorld {
 
 	/**
 	 * The force of each spring for the next step (D197). The force is given
-	 * once a step and held through its substeps, in which a body's speed
-	 * changes before its place does: so a body's place moves by its speed
-	 * and (n + 1) / 2n of what the force adds over the step, for n substeps.
-	 * A force taken where the body stands at the step's start would put more
-	 * into a spring than it takes back, and its swing would grow; taken where
-	 * each point will be (n - 1) / 2n of the step on, the step keeps the area
-	 * of the spring's motion, which is to say its energy, as a swing without
-	 * a solver keeps it.
+	 * once a step and held through its substeps, each of which gives a body
+	 * half of what the force adds to its speed before it moves and half after
+	 * (D224): over the step a body's place moves by its speed and half of
+	 * what the force adds over the step, however many the substeps. A force
+	 * taken where the body stands at the step's start would put more into a
+	 * spring than it takes back, and its swing would grow; taken where each
+	 * point will be half the step on, the step is a move of half a step, the
+	 * force of there for the whole step, and a move of half a step: it keeps
+	 * the area of the spring's motion, which is to say its energy.
 	 */
 	private pushSprings(): void {
 		for (const each of this.springs) {
 			const a = this.pointOf(each.from, each.fromAt), b = this.pointOf(each.body, each.bodyAt);
-			const n = Math.max(this.substepsOf(each.from), this.substepsOf(each.body));
-			const ahead = this.options.step * (n - 1) / (2 * n);
+			const ahead = this.options.step / 2;
 			const aheadA: Vec = [a.at[0] + ahead * a.velocity[0], a.at[1] + ahead * a.velocity[1], a.at[2] + ahead * a.velocity[2]];
 			const aheadB: Vec = [b.at[0] + ahead * b.velocity[0], b.at[1] + ahead * b.velocity[1], b.at[2] + ahead * b.velocity[2]];
 			const way = sub(vector(aheadB), vector(aheadA));
@@ -475,11 +475,6 @@ class World implements IBaseHalfPhysicsWorld {
 			}
 			this.addForce(each.body, scale3(along, -force), b.at, undefined);
 		}
-	}
-
-	/** The substeps of the island a body was in at the last step: the world's, or more. */
-	private substepsOf(body: number | undefined): number {
-		return body === undefined ? this.options.substeps : this.islandSubsteps.get(this.bodies[body].handle) ?? this.options.substeps;
 	}
 
 	private addForce(body: number, force: Vec | undefined, at: Vec | undefined, torque: Vec | undefined): void {

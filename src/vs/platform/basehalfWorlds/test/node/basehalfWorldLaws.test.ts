@@ -9,7 +9,7 @@ import { tmpdir } from 'os';
 import { join } from '../../../../base/common/path.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IBaseHalfWorldRunReport } from '../../../basehalfBoards/common/basehalfWorldRun.js';
-import { BASEHALF_WORLD_GRAVITY, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, baseHalfWorldChainSubsteps, baseHalfWorldSolverOptions } from '../../common/basehalfWorldPhysics.js';
+import { BASEHALF_WORLD_GRAVITY, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, baseHalfWorldSolverOptions } from '../../common/basehalfWorldPhysics.js';
 import { BaseHalfPhysicsQuat, BaseHalfPhysicsVec3, IBaseHalfWorldPhysicsEngine } from '../../common/basehalfWorldPhysicsEngine.js';
 import { readBaseHalfWorld } from '../../common/basehalfWorldReader.js';
 import { runBaseHalfWorldCommand } from '../../node/basehalfWorldCommand.js';
@@ -182,10 +182,10 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 		}
 	});
 
-	test('a disc spinning on a pivot of two hinges precesses at m g r / (I ω), by Rapier\'s own gyroscopic forces', () => {
+	test('a disc spinning on a pivot of two hinges precesses at m g r / (I ω), nods by 2 m g r I⊥ / (I ω)² for as long as it turns, and keeps its spin', () => {
 		// A disc of 1 kg, 100 mm across and 10 mm thick, at r = 100 mm along its axle from the pivot, spun at 600 rad/s by a push of one
 		// step: I = m R² / 2 about its axle. Its axle lies level along y; the pivot is two rings of 20 g, the outer turning about z, the
-		// inner about x in it, and the disc turns about y in the inner one.
+		// inner about x in it, and the disc turns about y in the inner one. It takes the world's four substeps.
 		const [m, R, t, r, spin] = [1, 0.05, 0.01, 0.1, 600];
 		const own = m * R * R / 2, across = m * R * R / 4 + m * t * t / 12;
 		const world = engine.world(baseHalfWorldSolverOptions(BASEHALF_WORLD_GRAVITY, 0.02));
@@ -195,9 +195,6 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 		world.joint({ kind: 'hinge', from: undefined, body: outer, at: [0, 0, 0], axis: [0, 0, 1] });
 		world.joint({ kind: 'hinge', from: outer, body: inner, at: [0, 0, 0], axis: [1, 0, 0] });
 		world.joint({ kind: 'hinge', from: inner, body: disc, at: [0, 0, 0], axis: [0, 1, 0] });
-		// A chain of hinges takes the substeps of its fastest swing by the engine's rule: the disc's about the inner hinge, √(m g r / I).
-		const substeps = baseHalfWorldChainSubsteps(Math.sqrt(m * g * r / (across + m * r * r)));
-		[outer, inner, disc].forEach(body => world.substeps(body, substeps));
 		world.push(disc, [0, 0, 0], undefined, [0, own * spin / STEP, 0]);
 		world.step();
 		const axle = () => rotate(world.pose(disc).turn, [0, 1, 0]);
@@ -206,7 +203,7 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 			return along[0] * angular[0] + along[1] * angular[1] + along[2] * angular[2];
 		};
 		const spinStart = spinOf();
-		let turned = 0, last = 0, lowest = 0;
+		let turned = 0, last = 0, lowest = 0, lowestLate = 0;
 		for (let step = 1; step < 4000; step++) {
 			world.step();
 			// The precession: the turn of the axle about z, taken past a turn.
@@ -215,18 +212,27 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 			turned += ((yaw - last + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
 			last = yaw;
 			lowest = Math.min(lowest, Math.asin(along[2]));
+			if (step >= 3000) {
+				lowestLate = Math.min(lowestLate, Math.asin(along[2]));
+			}
 		}
 		const spinEnd = spinOf();
 		world.dispose();
+		// Let go level and at rest, the axle goes round at m g r / (I ω) = 1.308 rad/s in the mean, and nods as it goes: about the
+		// pivot the disc's moment across its axle is I⊥ = m R² / 4 + m t² / 12 + m r², its nod turns at I ω / I⊥ = 70.6 rad/s, and
+		// falls to 2 m g r I⊥ / (I ω)² = 2.118° below level. The nod swings the axle's turn by 1.308 / 70.6 = 0.0185 rad either way,
+		// 0.35% of the 5.2 rad it goes round in 4 s: the mean within 0.4%.
 		const precession = turned / (3999 * STEP), byHand = m * g * r / (own * (spinStart + spinEnd) / 2);
-		// Within 2% over 4 s: 1.3 rad/s, the axle nodding less than 5° below level as it goes round.
-		assert.ok(Math.abs(precession / byHand - 1) <= 0.02, `it precesses at ${precession} rad/s, by hand ${byHand}`);
-		assert.ok(lowest > -5 * Math.PI / 180, `its axle fell to ${lowest * 180 / Math.PI} degrees`);
+		assert.ok(Math.abs(precession / byHand - 1) <= 0.004, `it precesses at ${precession} rad/s, by hand ${byHand}`);
+		// Nothing takes the nod's energy: it is as deep in the fourth second as in the first (D224). Where the pivot's joints threw
+		// away their share of what the disc's own turning gave it in each substep, the nod was gone in two seconds.
+		const nod = 2 * m * g * r * (across + m * r * r) / (own * spin) ** 2 * 180 / Math.PI;
+		assert.ok(Math.abs(-lowest * 180 / Math.PI / nod - 1) < 0.02 && Math.abs(-lowestLate * 180 / Math.PI / nod - 1) < 0.02, `its axle fell to ${lowest * 180 / Math.PI} degrees, and in its last second to ${lowestLate * 180 / Math.PI}, by hand ${-nod}`);
 		assert.ok(Math.abs(spinStart - spin) < 1, String(spinStart));
 		// Nothing acts about the disc's axle, so its spin about it stays (D223): its weight turns the axle round, and the pivot's
 		// joints push through the disc's inertia as the disc stands at each substep. Through its inertia of the step's start, the
 		// spin grew by 0.54% in these 4 s.
-		assert.ok(Math.abs(spinEnd / spinStart - 1) < 1e-4, `its spin went from ${spinStart} to ${spinEnd} rad/s`);
+		assert.ok(Math.abs(spinEnd / spinStart - 1) < 1e-7, `its spin went from ${spinStart} to ${spinEnd} rad/s`);
 	});
 
 	// --- Rolling
@@ -335,9 +341,10 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 	const rod = (name: string, from: number, turn: object) => ({ name, mass: 100, turn, steps: [{ name: 'bar', do: 'box', from: [from, -5, -5], to: [from + 200, 5, 5] }] });
 	const post = { name: 'post', steps: [{ name: 'foot', do: 'box', from: [-50, -50, -500], to: [50, 50, -490] }] };
 
-	test('a double pendulum keeps its energy within 0.5% over 10 s, its chain taking the substeps of its swing, and its joints stay together', () => {
+	test('a double pendulum keeps its energy within 0.02% over 10 s at the world\'s four substeps, and its joints stay together', () => {
 		// Two rods let go level from a hinge at the origin about y: their energy, as their centres move and turn, against 2 m g L, the
-		// fall of the chain from level to hanging. At the world's four substeps it lost 6.7% of that in 10 s, at 29 1.9% (D221).
+		// fall of the chain from level to hanging. Its joints are solved together with the step taken the same from either end
+		// (D224): where each was pushed back by itself after the move, the chain lost 6.7% of that in 10 s at four substeps.
 		const physics = physicsOf({
 			world: 1,
 			parameters: { upper: { value: 0, range: [-400, 400] }, lower: { value: 0, range: [-400, 400] } },
@@ -364,11 +371,10 @@ suite('BaseHalf worlds: the laws the physics keeps, each against its closed form
 			const end = physics.pointOf('upper', [200, 0, 0]), begin = physics.pointOf('lower', [200, 0, 0]);
 			apart = Math.max(apart, Math.hypot(end[0] - begin[0], end[1] - begin[1], end[2] - begin[2]));
 		}
-		// Its fastest swing is the lower rod's about its hinge, √(m g (L / 2) / (m L² / 3)) = 8.6 rad/s: 108 substeps of its island.
-		assert.deepStrictEqual([physics.substepsOf('upper'), physics.substepsOf('lower'), physics.substepsOf('post')], [108, 108, 4]);
+		assert.deepStrictEqual([physics.substepsOf('upper'), physics.substepsOf('lower'), physics.substepsOf('post')], [4, 4, 4]);
 		physics.dispose();
-		assert.ok(worst / (2 * m * g * L) <= 0.005, `its energy changed by ${worst / (2 * m * g * L)} of 2 m g L`);
-		assert.ok(apart <= 0.02, `its rods' ends came ${apart} mm apart at their hinge`);
+		assert.ok(worst / (2 * m * g * L) <= 0.0002, `its energy changed by ${worst / (2 * m * g * L)} of 2 m g L`);
+		assert.ok(apart <= 0.01, `its rods' ends came ${apart} mm apart at their hinge`);
 	});
 
 	test('a chain of four links held level by its motors does not drift over 60 s', () => {

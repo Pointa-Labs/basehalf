@@ -6,7 +6,7 @@
 import { hasKey } from '../../../base/common/types.js';
 import { BaseHalfWorldExpressionError, baseHalfWorldExpressionNames, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from '../../basehalfWorlds/common/basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldBodySense, IBaseHalfWorldSense, IBaseHalfWorldTrail, baseHalfWorldTrailName } from '../../basehalfWorlds/common/basehalfWorldFormat.js';
-import { BASEHALF_WORLD_PHYSICS_STEP, BASEHALF_WORLD_PHYSICS_SUBSTEPS, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, IBaseHalfWorldPhysicsNote } from '../../basehalfWorlds/common/basehalfWorldPhysics.js';
+import { BASEHALF_WORLD_PHYSICS_STEP, BaseHalfWorldPhysics, IBaseHalfWorldPhysicsActuator, IBaseHalfWorldPhysicsMesh, IBaseHalfWorldPhysicsNote } from '../../basehalfWorlds/common/basehalfWorldPhysics.js';
 import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BASEHALF_WORLD_HAND_FORCE, BASEHALF_WORLD_HAND_STALL, BASEHALF_WORLD_PUSH_BUTTON_MOST, IBaseHalfWorldHandAction, baseHalfWorldHandJoints, baseHalfWorldHandMost, baseHalfWorldHandPath, baseHalfWorldHandTypical } from '../../basehalfWorlds/common/basehalfWorldHand.js';
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
@@ -1323,8 +1323,6 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		readonly take: number;
 		readonly most: number;
 		readonly give: number;
-		/** How far before the end of each step its place is taken on its path, as a share of the step (D210). */
-		readonly lead: number;
 		readonly index: number | undefined;
 		/** Since when it has pushed with its most and come no nearer its target than its give, and the nearest it came (D210). */
 		standing: { since: number; nearest: number } | undefined;
@@ -1387,7 +1385,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		const strength = slide === undefined ? 0 : most ?? baseHalfWorldHandMost(reach);
 		const grip: IGrip = {
 			report, joint, slide, start, to: target, at: time, take, index, most: strength,
-			give: physics.gripGive(joint), lead: physics.gripLead(joint, strength), standing: undefined, force: 0
+			give: physics.gripGive(joint), standing: undefined, force: 0
 		};
 		Object.assign(report, { at: seconds(time), start: value(start), to: value(target) });
 		if (slide === undefined) {
@@ -1467,13 +1465,12 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	/** Before a step of the physics that ends at `at`: each grip toward where its path is then, and each push at its point. */
 	const applyHand = (at: number) => {
 		pushedOn.clear();
-		// The solver holds a grip's place through the step's substeps: its path where it is its lead of the step before the step's end, with
-		// its speed over the step, so that the joint is on the path at each step's end, neither ahead of it nor behind.
+		// A grip's place is its path as the step starts, with its speed over the step: the solver's motor holds the place that moves at
+		// that speed through the step (D224), so the joint is on the path at each step's end, neither ahead of it nor behind.
 		for (const grip of grips.values()) {
 			const before = baseHalfWorldHandPath(grip.start, grip.to, grip.at, grip.take, at - dt);
 			const after = baseHalfWorldHandPath(grip.start, grip.to, grip.at, grip.take, at);
-			const place = baseHalfWorldHandPath(grip.start, grip.to, grip.at, grip.take, at - grip.lead * dt);
-			physics.grip(grip.joint, { value: grip.slide === undefined ? after.value : place.value, speed: (after.value - before.value) / dt, most: grip.most });
+			physics.grip(grip.joint, { value: before.value, speed: (after.value - before.value) / dt, most: grip.most });
 		}
 		for (const push of pushes.values()) {
 			physics.pushObject(push.object, physics.pointOf(push.object, push.point), push.force);
@@ -1670,11 +1667,10 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			// its driver's control of its current damps it critically, for its rotor and what its joint moves.
 			const stiffness = actuator.holding * actuator.fullSteps / 4;
 			const torque = actuator.holding * Math.max(0, 1 - Math.abs(shaft.speed) / actuator.pullOut);
-			// The speed its steps went at in the step, and the place its spring holds through the step's n substeps: where the steps were
-			// at the mean of the substeps' starts, (n - 1) / 2n of the step, which the solver's spring measures from, so that the rotor
-			// that follows them is neither ahead of them nor behind.
+			// The place its steps were at as the step started and the speed they went at in it: the solver's spring holds the place
+			// that moves at that speed through the step (D224), so the rotor that follows the steps is neither ahead of them nor behind.
 			const speed = (actuator.told - actuator.toldBefore) / dt;
-			const held = actuator.toldBefore + (actuator.told - actuator.toldBefore) * (BASEHALF_WORLD_PHYSICS_SUBSTEPS - 1) / (2 * BASEHALF_WORLD_PHYSICS_SUBSTEPS);
+			const held = actuator.toldBefore;
 			actuator.toldBefore = actuator.told;
 			physics.motor(actuator.index, { position: held, speed, stiffness, damping: 2 * Math.sqrt(stiffness * physics.shaftInertia(actuator.index)), most: torque });
 			return 0;

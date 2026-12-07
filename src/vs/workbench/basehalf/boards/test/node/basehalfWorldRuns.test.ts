@@ -460,14 +460,15 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189, D1
 	});
 
 	test('a trail\'s points are told as its path grows, with the stretch being made, the path within its tolerance; nothing is told of a trail that did not grow (D189, D193)', async function () {
-		// A zigzag of 600 legs, a step each 40 microseconds, a leg each millisecond: under physics a trail takes its point at each step of
-		// the physics, a millisecond apart, and a run makes up at most 2 s, so that a frame tells at most some 2,000 of its points, well
-		// within the 10,000 a frame takes (D193).
+		// A zigzag of 310 legs, a step each 120 microseconds, a leg each 3 milliseconds: under physics a trail takes its point at each step
+		// of the physics, a millisecond apart, and a run makes up at most 2 s, so that a frame tells at most some 2,000 of its points, well
+		// within the 10,000 a frame takes (D193). A stepper's rotor follows a zigzag of 160 Hz: on its magnets' spring it swings at
+		// 306 Hz, and of a leg each millisecond it follows less than the path's tolerance, a line with no corners to keep (D224).
 		this.timeout(20_000);
 		const machine = new Machine();
 		machine.cycleCost = 0.000001;
-		const legs = 600;
-		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(0, legs, 40)), physics);
+		const legs = 310;
+		const runs = new BaseHalfWorldRuns(machine, testFootprints, machine.chip(printerChip(0, legs, 120)), physics);
 		await runs.start({ type: 'basehalf.board.world.run', id: 6, files: { world: world(PRINTER), boards: printerFiles, meshes: [] } });
 		machine.pass(1000);
 		const told = machine.frames.filter(each => each.frame.trails['nozzle']);
@@ -479,7 +480,7 @@ suite('BaseHalf boards: a run of a world in the window\'s worker (D184, D189, D1
 			points.push(...each.frame.trails['nozzle'].kept);
 		}
 		const open = told.at(-1)!.frame.trails['nozzle'].open;
-		const runner = startBaseHalfWorldRun(world(PRINTER), [baseHalfWorldRunBoardOf('pcb', readBaseHalfWorldRunBoard('pcb', 'printer.board.json', PRINTER_BOARD, testFootprints, undefined).board!, new Uint8Array(4), () => ({})).board!], printerChip(0, legs, 40), { engine, meshes: new Map() });
+		const runner = startBaseHalfWorldRun(world(PRINTER), [baseHalfWorldRunBoardOf('pcb', readBaseHalfWorldRunBoard('pcb', 'printer.board.json', PRINTER_BOARD, testFootprints, undefined).board!, new Uint8Array(4), () => ({})).board!], printerChip(0, legs, 120), { engine, meshes: new Map() });
 		runner.advance(1);
 		const path = runner.trail('nozzle')!.polylines;
 		runner.dispose();

@@ -54,13 +54,15 @@ export function meshesOfBoxes(written: readonly object[]): Map<string, IBaseHalf
 }
 
 /**
- * A trail's path under physics: its steppers' rotors follow their steps a
- * few micrometres behind and ring about the last at a stop, some 12 µm at
- * 125 mm/s (docs/specs/world-physics.md, "Trails"), so a path is its corners
- * within 0.02 mm, and each of its points within as much of the way between
- * them.
+ * A trail's path under physics: its steppers' rotors follow their steps, and
+ * pass the last at a stop by the steps' speed over e times the frequency of
+ * the rotor on its magnets' spring, v / (e √(k / J)), as a critically damped
+ * mass does: 0.0239 mm at 125 mm/s for a rotor of 54 g·cm² on 20 N·m a radian
+ * and 40 mm a turn (docs/specs/world-physics.md, "A stepper", D224). So a path
+ * is its corners within 0.025 mm, and each of its points within as much of
+ * the way between them.
  */
-export const TRAIL_WITHIN = 0.02;
+export const TRAIL_WITHIN = 0.025;
 
 function fromSegment(point: readonly number[], a: readonly number[], b: readonly number[]): number {
 	const way = b.map((value, axis) => value - a[axis]);

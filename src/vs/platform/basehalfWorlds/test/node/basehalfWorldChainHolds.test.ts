@@ -13,10 +13,11 @@ import { loadBaseHalfWorldPhysics } from '../../node/basehalfWorldPhysicsLoader.
 
 /**
  * A chain of hinges that holds its weight across their lines
- * (docs/specs/world-physics.md, "Chains", D218; criterion 57): the solver's
- * joints give under what they hold by the square of the substep, the next
- * hinge's line leans, and its link turns downhill with nothing to turn it.
- * The chain takes the substeps of how fast that weight would tip it over.
+ * (docs/specs/world-physics.md, "Chains", D218, D224; criterion 57): a joint
+ * that gave under what it held let the next hinge's line lean, and its link
+ * turned downhill with nothing to turn it. The joints of a chain are solved
+ * together to a thousand-millionth, so nothing gives, at the world's four
+ * substeps.
  */
 suite('BaseHalf worlds: links on upright hinges stay where they are (D218)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -27,7 +28,7 @@ suite('BaseHalf worlds: links on upright hinges stay where they are (D218)', fun
 		engine = await loadBaseHalfWorldPhysics();
 	});
 
-	test('two links of 60 mm on upright hinges, bent 90 degrees, with no motor and no friction, take the most substeps, 128; after 2 s the end has sunk less than 0.002 mm and gone less than 0.1 mm, the shoulder less than 0.1 degrees', async () => {
+	test('two links of 60 mm on upright hinges, bent 90 degrees, with no motor and no friction, take the world\'s four substeps; after 2 s the end has sunk less than a millionth of a millimetre and gone less than 0.0001 mm, each hinge less than 0.0001 degrees', async () => {
 		const reading = readBaseHalfWorld(JSON.stringify({
 			world: 1,
 			parameters: { shoulder: { value: 0, range: [-170, 170] }, elbow: { value: 90, range: [-170, 170] } },
@@ -40,8 +41,9 @@ suite('BaseHalf worlds: links on upright hinges stay where they are (D218)', fun
 		assert.deepStrictEqual(reading.errors, undefined);
 		const { meshes } = await buildBaseHalfWorldMeshes(reading.world!, 'holds.world.json', async () => undefined, undefined);
 		const physics = new BaseHalfWorldPhysics({ world: reading.world!, meshes, actuators: [], engine });
-		// The second link would tip about its hinge as a rod about its end: the square root of 1.5 g / 60 mm, 15.7 radians a second, 197 substeps of 0.00008 radians, more than the most a chain takes.
-		assert.deepStrictEqual([physics.substepsOf('upper'), physics.substepsOf('fore')], [128, 128]);
+		// Measured: sunk 3.8e-8 mm, gone 3.6e-6 mm, the hinges 3.4e-6 and 3.8e-6 degrees. With each joint pushed back by itself the
+		// end sank 0.0001 mm at 128 substeps and 0.092 mm at four.
+		assert.deepStrictEqual([physics.substepsOf('upper'), physics.substepsOf('fore')], [4, 4]);
 		const end: [number, number, number] = [120, 0, 4];
 		const start = physics.pointOf('fore', end);
 		for (let step = 0; step < 2000; step++) {
@@ -49,7 +51,7 @@ suite('BaseHalf worlds: links on upright hinges stay where they are (D218)', fun
 		}
 		const at = physics.pointOf('fore', end);
 		const sunk = start[2] - at[2], gone = Math.hypot(at[0] - start[0], at[1] - start[1]);
-		assert.ok(sunk < 0.002 && gone < 0.1 && Math.abs(physics.value('shoulder')) < 0.1 && Math.abs(physics.value('elbow') - 90) < 0.1, JSON.stringify([sunk, gone, physics.value('shoulder'), physics.value('elbow')]));
+		assert.ok(Math.abs(sunk) < 1e-6 && gone < 1e-4 && Math.abs(physics.value('shoulder')) < 1e-4 && Math.abs(physics.value('elbow') - 90) < 1e-4, JSON.stringify([sunk, gone, physics.value('shoulder'), physics.value('elbow')]));
 		physics.dispose();
 	});
 });

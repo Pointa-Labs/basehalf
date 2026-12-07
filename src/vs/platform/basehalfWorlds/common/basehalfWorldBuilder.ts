@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { baseHalfWorldInertiaOfSolid, IBaseHalfWorldWeighedSolid } from './basehalfWorldMassProperties.js';
 import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
 import { baseHalfWorldFaceNameMatches, baseHalfWorldFaceNameText, baseHalfWorldMakerFace, IBaseHalfWorldFaceName } from './basehalfWorldFaceNames.js';
 import { BASEHALF_WORLD_FILE_NOT_THERE, baseHalfWorldUsedPath, IBaseHalfWorldUsedFiles } from './basehalfWorldFiles.js';
@@ -115,6 +116,8 @@ interface IPlaced {
 	readonly placements: readonly IPlacement[];
 	measure?: IBaseHalfWorldMeasure;
 	mesh?: IBaseHalfWorldMesh;
+	/** The solid a run weighs a body by, once it is asked for. */
+	weighed?: IBaseHalfWorldWeighedSolid;
 	/** The pieces of a board's solid by the steps that made them, where the board stands, once they are asked for. */
 	pieces?: readonly IBaseHalfWorldPiece[];
 	/** The body less the threads of its holes of a thread, by the thread, once a screw of it is met; nothing where it has none. */
@@ -676,6 +679,30 @@ export class BaseHalfWorldBuilder {
 		}
 		placed.measure ??= this.kernel.measure(placed.body, BASEHALF_WORLD_MEASURE_ACCURACY);
 		return placed.measure;
+	}
+
+	/**
+	 * The solid of a built object that a run weighs a body by
+	 * (docs/specs/world-physics.md, "Mass", D220, D224): its volume and its
+	 * centre as the kernel measures them, and its inertia about that centre,
+	 * of a density of 1, from its triangles and what lies between them and its
+	 * faces (`baseHalfWorldInertiaOfSolid`). Nothing for an object that is no
+	 * closed solid.
+	 */
+	weighed(object: IBaseHalfWorldBuiltObject): IBaseHalfWorldWeighedSolid | undefined {
+		const placed = this.placed.get(object.name);
+		if (!placed || placed.body !== object.body || !placed.bounds.closed) {
+			return undefined;
+		}
+		if (!placed.weighed) {
+			const measure = this.measure(object), mesh = this.mesh(object);
+			if (!measure || !(measure.volume > 0) || !mesh || mesh.triangles.length === 0) {
+				return undefined;
+			}
+			const inertia = baseHalfWorldInertiaOfSolid(measure.volume, measure.centre, mesh, BASEHALF_WORLD_MEASURE_ACCURACY);
+			placed.weighed = { volume: measure.volume, centre: measure.centre, inertia };
+		}
+		return placed.weighed;
 	}
 
 	/**

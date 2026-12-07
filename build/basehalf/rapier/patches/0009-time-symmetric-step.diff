@@ -1,0 +1,1726 @@
+diff -ru a/src/dynamics/integration_parameters.rs b/src/dynamics/integration_parameters.rs
+--- a/src/dynamics/integration_parameters.rs	2026-12-07 12:58:53
++++ b/src/dynamics/integration_parameters.rs	2026-12-07 16:07:44
+@@ -1,3 +1,4 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a joint's rows start a substep from the forces they held.
+ #[cfg(all(doc, feature = "alloc"))]
+ use super::RigidBodyActivation;
+ use crate::math::Real;
+@@ -398,8 +399,8 @@
+             contact_clustering: true,
+             contact_recycling: true,
+             normalized_contact_recycle_distance: 0.05,
+-            friction_in_bias_pass: false,
+-            warmstart_joints: false,
++            friction_in_bias_pass: true,
++            warmstart_joints: true,
+             length_unit: 1.0,
+             #[cfg(feature = "dim3")]
+             friction_model: FrictionModel::default(),
+diff -ru a/src/dynamics/joint/generic_joint.rs b/src/dynamics/joint/generic_joint.rs
+--- a/src/dynamics/joint/generic_joint.rs	2026-12-07 13:28:28
++++ b/src/dynamics/joint/generic_joint.rs	2026-12-07 16:07:44
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a joint has, for
+ // each degree of freedom, the armature of a rotor geared to it and a Coulomb friction, both solved with the joint's rows.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: no joint is solved on the wide rows: the joints of a group are solved together, on the
++// scalar ones.
+ #![allow(clippy::bad_bit_mask)] // Clippy will complain about the bitmasks due to JointAxesMask::FREE_FIXED_AXES being 0.
+ #![allow(clippy::unnecessary_cast)] // Casts are needed for switching between f32/f64.
+ 
+@@ -371,15 +373,8 @@
+     /// path.
+     #[cfg(feature = "alloc")]
+     pub(crate) fn supports_simd_constraints(&self) -> bool {
+-        #[cfg(feature = "dim2")]
+-        let motors_ok =
+-            (self.motor_axes.bits() & !self.locked_axes.bits() & JointAxesMask::LIN_AXES.bits())
+-                == 0;
+-        #[cfg(feature = "dim3")]
+-        let motors_ok = (self.motor_axes.bits() & !self.locked_axes.bits()) == 0;
+-        // BaseHalf (0004): a joint with an armature or a friction is solved by the scalar rows, which take them.
+-        let axis_rows_ok = self.free_axis_rows() == 0;
+-        motors_ok && axis_rows_ok && (self.limit_axes & self.coupled_axes).is_empty()
++        // BaseHalf (0009): no joint: the joints of a group are solved together, on the scalar rows (`joints_together`).
++        false
+     }
+ 
+     /// BaseHalf (0004): the rows of the armatures and the frictions of this joint's free, uncoupled degrees of freedom.
+diff -ru a/src/dynamics/rigid_body.rs b/src/dynamics/rigid_body.rs
+--- a/src/dynamics/rigid_body.rs	2026-12-07 13:43:03
++++ b/src/dynamics/rigid_body.rs	2026-12-07 16:07:44
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0005-gyroscopic-armature.diff: a body's armature is
+ // set from its owner and left out of its gyroscopic forces.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a body's gyroscopic term is taken at the middle of the turn rates before and after
++// the increment it is in.
+ use crate::alloc_prelude::*;
+ #[cfg(all(not(feature = "std"), feature = "dim3"))]
+ use simba::scalar::ComplexField;
+@@ -2026,40 +2028,76 @@
+     }
+ }
+ 
+-/// BaseHalf (0005): the gyroscopic correction of a body whose inertia holds an armature about `armature_axis`, a line of
+-/// the world of length 1: its own angular momentum, its inertia's less its armature's, is turned by the explicit term and
+-/// kept to its length, as `gyroscopic_corrected_angvel` keeps the whole body's, and the change is the body's whole
+-/// inertia's to take. With no armature it is that function's correction. An armature in a body's gyroscopic forces turned
+-/// a light body's spin about its joint, a thousand times its own inertia, into the axes across it in one substep, and a
+-/// chain of two servos so driven left physics (D209).
++/// BaseHalf (0009): the change of a body's turn rate that its gyroscopic term gives it in `dt`, in its principal frame, where
++/// the body turns at `w_mid` in the middle of that time: `-dt I^-1 (w_mid x I_own w_mid)`. `I_own` is the body's inertia
++/// less its armature's about `u`, a line of the frame of length 1 (0005): an armature in a body's gyroscopic forces turned a
++/// light body's spin about its joint, a thousand times its own inertia, into the axes across it in one substep, and a chain
++/// of two servos so driven left physics (D209). The change is the body's whole inertia's to take. Taken at the middle of
++/// the turn rates before and after, the term does no work: `w_mid . I (after - before)` is the change of the energy of the
++/// turn, and `w_mid . (w_mid x ...)` is nothing.
+ #[cfg(feature = "dim3")]
+ #[inline]
+-pub(crate) fn gyroscopic_corrected_angvel_without_armature(
+-    angvel: AngVector,
+-    principal_axes: Rotation,
++pub(crate) fn gyroscopic_change_at(
++    w_mid: AngVector,
+     principal_inertia: AngVector,
+     inv_principal_inertia: AngVector,
+-    armature_axis: Vector,
++    u: AngVector,
+     armature: Real,
+     dt: Real,
+ ) -> AngVector {
+-    let w = principal_axes.inverse() * angvel;
+-    let u = principal_axes.inverse() * armature_axis;
+-    let own = principal_inertia * w - u * (armature * u.dot(w));
+-    let turned = own - w.cross(own) * dt;
+-    let turned_sqnorm = turned.length_squared();
+-    let kept = if turned_sqnorm != 0.0 {
+-        turned * (own.length_squared() / turned_sqnorm).sqrt()
+-    } else {
+-        own
+-    };
+-    principal_axes * (w + inv_principal_inertia * (kept - own))
++    let own = principal_inertia * w_mid - u * (armature * u.dot(w_mid));
++    -(inv_principal_inertia * w_mid.cross(own)) * dt
+ }
+ 
+-/// One explicit, angular-momentum-preserving gyroscopic correction of a world-space angular velocity,
+-/// computed in the world principal-inertia frame (`principal_axes`) so `w × I·w` is exact for tilted
+-/// axes. Shared by [`RigidBody::angvel_with_gyroscopic_forces`] and the solver's per-substep pass.
++/// BaseHalf (0009): `gyroscopic_change_at` for a body that nothing holds: it turns at `before`, its forces give it
++/// `increment` in `dt`, and the middle is that of `before` and of what the forces and the term make of it together, so
++/// the change is the solution of `change = gyroscopic_change_at(before + (increment + change) / 2)`, by Newton's method
++/// on its three equations. The rule's error is of the second order, the same forward and backward, and it keeps the
++/// energy of the turn. Rapier turned the momentum by the term at the step's start and brought it back to its length: of
++/// the first order, and a disc that spins while its axle is carried round lost its spin to the axes across it, in
++/// proportion to the substep (D224).
+ #[cfg(feature = "dim3")]
++pub(crate) fn gyroscopic_change(
++    before: AngVector,
++    increment: AngVector,
++    principal_inertia: AngVector,
++    inv_principal_inertia: AngVector,
++    u: AngVector,
++    armature: Real,
++    dt: Real,
++) -> AngVector {
++    let half = dt * 0.5;
++    let centre = before + increment * 0.5;
++    let own_of = |w: AngVector| principal_inertia * w - u * (armature * u.dot(w));
++    let mut change = AngVector::ZERO;
++    for _ in 0..8 {
++        let w_mid = centre + change * 0.5;
++        let own_mid = own_of(w_mid);
++        let off = change + inv_principal_inertia * w_mid.cross(own_mid) * dt;
++        // The equations' change with `change`, a column for each axis.
++        let column = |axis: AngVector| {
++            axis + inv_principal_inertia * (axis.cross(own_mid) + w_mid.cross(own_of(axis))) * half
++        };
++        let c0 = column(AngVector::X);
++        let c1 = column(AngVector::Y);
++        let c2 = column(AngVector::Z);
++        let det = c0.dot(c1.cross(c2));
++        if !(det.abs() > 0.0) || !det.is_finite() {
++            break;
++        }
++        let step = AngVector::new(off.dot(c1.cross(c2)), off.dot(c2.cross(c0)), off.dot(c0.cross(c1))) / det;
++        change -= step;
++        if !(step.length_squared() > 1.0e-30 * change.length_squared()) {
++            break;
++        }
++    }
++    if change.is_finite() { change } else { AngVector::ZERO }
++}
++
++/// A world-space angular velocity after `dt` of the body's gyroscopic term alone, computed in the world
++/// principal-inertia frame (`principal_axes`) so `w × I·w` is exact for tilted axes. Used by
++/// [`RigidBody::angvel_with_gyroscopic_forces`].
++#[cfg(feature = "dim3")]
+ #[inline]
+ pub(crate) fn gyroscopic_corrected_angvel(
+     angvel: AngVector,
+@@ -2068,20 +2106,16 @@
+     inv_principal_inertia: AngVector,
+     dt: Real,
+ ) -> AngVector {
+-    // NOTE: integrating the gyroscopic forces implicitly are both slower and
+-    //       very dissipative. Instead, we only keep the explicit term and
+-    //       ensure angular momentum is preserved (similar to Jolt).
++    // BaseHalf (0009): by the midpoint rule (`gyroscopic_change`).
+     let w = principal_axes.inverse() * angvel;
+-    let curr_momentum = principal_inertia * w;
+-    let explicit_gyro_momentum = -w.cross(curr_momentum) * dt;
+-    let total_momentum = curr_momentum + explicit_gyro_momentum;
+-    let total_momentum_sqnorm = total_momentum.length_squared();
+-
+-    if total_momentum_sqnorm != 0.0 {
+-        let capped_momentum =
+-            total_momentum * (curr_momentum.length_squared() / total_momentum_sqnorm).sqrt();
+-        principal_axes * (inv_principal_inertia * capped_momentum)
+-    } else {
+-        angvel
+-    }
++    let change = gyroscopic_change(
++        w,
++        AngVector::ZERO,
++        principal_inertia,
++        inv_principal_inertia,
++        AngVector::ZERO,
++        0.0,
++        dt,
++    );
++    principal_axes * (w + change)
+ }
+diff -ru a/src/dynamics/solver/contact_constraint/contact_constraint_element.rs b/src/dynamics/solver/contact_constraint/contact_constraint_element.rs
+--- a/src/dynamics/solver/contact_constraint/contact_constraint_element.rs	2026-12-07 13:37:42
++++ b/src/dynamics/solver/contact_constraint/contact_constraint_element.rs	2026-12-07 16:07:44
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a contact's rows keep what they give the bodies before each of a
++// substep's two passes.
+ use crate::dynamics::solver::SolverVel;
+ use crate::math::{DIM, TangentImpulse};
+ #[cfg(feature = "dim3")]
+@@ -436,6 +438,9 @@
+     pub rhs_wo_bias: N,
+     pub impulse: N,
+     pub impulse_accumulator: N,
++    /// BaseHalf (0009): the half of the substep before's impulse that the row gives the bodies before each of the
++    /// substep's two passes (`give_second_half`).
++    pub kept: N,
+     pub r: N,
+     /// Per-point softness. Separated (speculative) points are solved RIGIDLY
+     /// (`massScale = 1`, `impulseScale = 0`): perfectly inelastic touchdowns damp stack
+@@ -612,6 +617,9 @@
+     pub rhs_wo_bias: [N; 2],
+     pub impulse: na::Vector2<N>,
+     pub impulse_accumulator: na::Vector2<N>,
++    /// BaseHalf (0009): the half of the substep before's impulse that the row gives the bodies before each of the
++    /// substep's two passes (`give_second_half`).
++    pub kept: na::Vector2<N>,
+     pub r: [N; 3],
+ }
+ 
+@@ -708,6 +716,9 @@
+     pub rhs: N,
+     pub impulse: N,
+     pub impulse_accumulator: N,
++    /// BaseHalf (0009): the half of the substep before's impulse that the row gives the bodies before each of the
++    /// substep's two passes (`give_second_half`).
++    pub kept: N,
+     pub r: N,
+ }
+ 
+diff -ru a/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs b/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs
+--- a/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs	2026-12-07 13:16:16
++++ b/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs	2026-12-07 16:07:44
+@@ -5,6 +5,8 @@
+ // impulse of the step is written back with its normal impulses.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: past a step's first
+ // substep each row takes its bodies' inertia in the world as they stand.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a contact's rows give half of what they kept before each of a
++// substep's two passes, take their bodies' inertia again after the move, and their friction has no pull to a place.
+ use super::{
+     ContactConstraintNormalPartSlim, ContactConstraintTangentPartSlim,
+     ContactConstraintTwistPartSlim,
+@@ -318,6 +320,7 @@
+                 out_constraint.normal_part[k].impulse =
+                     warmstart_impulse.select(active, SimdReal::zero());
+                 out_constraint.normal_part[k].impulse_accumulator = SimdReal::zero();
++                out_constraint.normal_part[k].kept = SimdReal::zero();
+                 out_constraint.normal_part[k].r = projected_mass.select(active, SimdReal::zero());
+             }
+ 
+@@ -335,12 +338,14 @@
+          */
+         out_constraint.tangent_part.impulse = tangent_warmstart;
+         out_constraint.tangent_part.impulse_accumulator = na::zero();
++        out_constraint.tangent_part.kept = na::zero();
+         // The twist part only acts on lanes with more than one point (a single point offers no
+         // lever arm): zero the warm-start of single-point lanes so a lane whose count just
+         // dropped to one can't kick with its stale stored twist impulse.
+         out_constraint.twist_part.impulse =
+             twist_warmstart.select(counts_simd.simd_gt(SimdReal::splat(1.0)), SimdReal::zero());
+         out_constraint.twist_part.impulse_accumulator = SimdReal::zero();
++        out_constraint.twist_part.kept = SimdReal::zero();
+ 
+         out_builder.local_friction_center1 = poses1.inverse_transform_point(friction_center);
+         out_builder.local_friction_center2 = poses2.inverse_transform_point(friction_center2);
+@@ -481,7 +486,9 @@
+         let erp_inv_dt =
+             SimdReal::splat(dyn_erp) + is_static * SimdReal::splat(static_erp - dyn_erp);
+         let max_corrective_velocity = SimdReal::splat(params.max_corrective_velocity());
+-        let warmstart_coeff = SimdReal::splat(params.warmstart_coefficient);
++        // BaseHalf (0009): a contact's kept impulse is of a whole substep, its two halves; the pass with bias answers the
++        // first half of the substep's increment, and starts from half of it.
++        let warmstart_coeff = SimdReal::splat(params.warmstart_coefficient * 0.5);
+ 
+         // Only the transform part of the poses is needed here: this gather does
+         // half the transposition work of a full pose gather.
+@@ -553,55 +560,7 @@
+         // arms and directions the row has: a joint takes the same inertia (see `VelocitySolver::solver_inertia`), so one
+         // body answers every row of a substep as one body.
+         if turned {
+-            let n = constraint.dir1;
+-            let imsum = constraint.im1 + constraint.im2;
+-            let (ii1, ii2) = (constraint.ii1, constraint.ii2);
+-            let zero = SimdReal::zero();
+-            let linear = n.gdot(imsum.component_mul(&n));
+-            for np in constraint.normal_part[..all_infos.len()].iter_mut() {
+-                let ii_torque_dir1 = ii1.transform_vector(np.torque_dir1);
+-                let ii_torque_dir2 = ii2.transform_vector(np.torque_dir2);
+-                let r = utils::simd_inv(
+-                    linear + ii_torque_dir1.gdot(np.torque_dir1) + ii_torque_dir2.gdot(np.torque_dir2),
+-                );
+-                np.ii_torque_dir1 = ii_torque_dir1;
+-                np.ii_torque_dir2 = ii_torque_dir2;
+-                // An inactive slot keeps its zero effective mass.
+-                np.r = r.select(np.r.simd_gt(zero), zero);
+-            }
+-            #[cfg(feature = "block-solver")]
+-            for k in 0..all_infos.len() / 2 {
+-                let (k0, k1) = (k * 2, k * 2 + 1);
+-                let (np0, np1) = (constraint.normal_part[k0], constraint.normal_part[k1]);
+-                let k12 = linear
+-                    + ii1.transform_vector(np0.torque_dir1).gdot(np1.torque_dir1)
+-                    + ii2.transform_vector(np0.torque_dir2).gdot(np1.torque_dir2);
+-                let (k11, k22) = (utils::simd_inv(np0.r), utils::simd_inv(np1.r));
+-                let is_invertible = (k11 * k22 - k12 * k12)
+-                    .simd_gt(SimdReal::splat(BLOCK_SOLVER_MIN_CONDITION) * k11 * k22);
+-                let block = is_invertible & np1.r.simd_gt(zero);
+-                constraint.normal_part[k0].r_mat_elts =
+-                    [k12, SimdReal::splat(1.0).select(block, zero)];
+-            }
+-            // A lane of one point has no twist row.
+-            if all_infos.len() > 1 {
+-                let twist = &mut constraint.twist_part;
+-                let r = utils::simd_inv(
+-                    ii1.transform_vector(n).gdot(n) + ii2.transform_vector(-n).gdot(-n),
+-                );
+-                twist.r = r.select(twist.r.simd_gt(zero), zero);
+-            }
+-            let tp = &mut constraint.tangent_part;
+-            for j in 0..2 {
+-                tp.ii_torque_dir1[j] = ii1.transform_vector(tp.torque_dir1[j]);
+-                tp.ii_torque_dir2[j] = ii2.transform_vector(tp.torque_dir2[j]);
+-                tp.r[j] = tangents1[j].gdot(imsum.component_mul(&tangents1[j]))
+-                    + tp.ii_torque_dir1[j].gdot(tp.torque_dir1[j])
+-                    + tp.ii_torque_dir2[j].gdot(tp.torque_dir2[j]);
+-            }
+-            tp.r[2] = SimdReal::splat(2.0)
+-                * (tp.ii_torque_dir1[0].gdot(tp.torque_dir1[1])
+-                    + tp.ii_torque_dir2[0].gdot(tp.torque_dir2[1]));
++            constraint.inertia_shares(&tangents1);
+         }
+         let normal_parts = &mut constraint.normal_part[..constraint.num_contacts as usize];
+         let tangent_part = &mut constraint.tangent_part;
+@@ -632,22 +591,25 @@
+                     cfm_factor.select(dist.simd_le(SimdReal::zero()), SimdReal::splat(1.0));
+                 normal_part.impulse_accumulator += normal_part.impulse;
+                 normal_part.impulse *= warmstart_coeff;
++                normal_part.kept = normal_part.impulse;
+             }
+         }
+ 
+         // tangent parts.
+         {
+-            let p1 = poses1.transform_point(self.local_friction_center1) + tangent_delta;
+-            let p2 = poses2.transform_point(self.local_friction_center2);
+-
++            // BaseHalf (0009): friction holds the speed of slip at the surfaces' own, in the pass before the move as in
++            // the one after it. Rapier's row of the pass with bias also drew the two bodies back to where its points
++            // stood at the pair's last full update, which is no force of friction: a body that slid stays where it slid
++            // to, and a body beside a surface whose body moves while its shape stands was drawn along with it.
+             for j in 0..DIM - 1 {
+-                let bias = (p1 - p2).gdot(tangents1[j]) * inv_dt;
+-                tangent_part.rhs[j] = tangent_part.rhs_wo_bias[j] + bias;
++                tangent_part.rhs[j] = tangent_part.rhs_wo_bias[j];
+             }
+             tangent_part.impulse_accumulator += tangent_part.impulse;
+             tangent_part.impulse *= warmstart_coeff;
++            tangent_part.kept = tangent_part.impulse;
+             twist_part.impulse_accumulator += twist_part.impulse;
+             twist_part.impulse *= warmstart_coeff;
++            twist_part.kept = twist_part.impulse;
+         }
+ 
+         constraint.cfm_factor = cfm_factor;
+@@ -896,6 +858,94 @@
+ }
+ 
+ impl ContactWithTwistFriction<SimdReal> {
++    /// BaseHalf (0008): each row's share of its bodies' inertia, by the inertia in `ii1` and `ii2` and by the lever arms and
++    /// directions the row has.
++    pub fn inertia_shares(&mut self, tangents1: &[<SimdReal as ScalarType>::Vector; 2]) {
++        let count = self.num_contacts as usize;
++        let n = self.dir1;
++        let imsum = self.im1 + self.im2;
++        let (ii1, ii2) = (self.ii1, self.ii2);
++        let zero = SimdReal::zero();
++        let linear = n.gdot(imsum.component_mul(&n));
++        for np in self.normal_part[..count].iter_mut() {
++            let ii_torque_dir1 = ii1.transform_vector(np.torque_dir1);
++            let ii_torque_dir2 = ii2.transform_vector(np.torque_dir2);
++            let r = utils::simd_inv(
++                linear + ii_torque_dir1.gdot(np.torque_dir1) + ii_torque_dir2.gdot(np.torque_dir2),
++            );
++            np.ii_torque_dir1 = ii_torque_dir1;
++            np.ii_torque_dir2 = ii_torque_dir2;
++            // An inactive slot keeps its zero effective mass.
++            np.r = r.select(np.r.simd_gt(zero), zero);
++        }
++        #[cfg(feature = "block-solver")]
++        for k in 0..count / 2 {
++            let (k0, k1) = (k * 2, k * 2 + 1);
++            let (np0, np1) = (self.normal_part[k0], self.normal_part[k1]);
++            let k12 = linear
++                + ii1.transform_vector(np0.torque_dir1).gdot(np1.torque_dir1)
++                + ii2.transform_vector(np0.torque_dir2).gdot(np1.torque_dir2);
++            let (k11, k22) = (utils::simd_inv(np0.r), utils::simd_inv(np1.r));
++            let is_invertible = (k11 * k22 - k12 * k12)
++                .simd_gt(SimdReal::splat(BLOCK_SOLVER_MIN_CONDITION) * k11 * k22);
++            let block = is_invertible & np1.r.simd_gt(zero);
++            self.normal_part[k0].r_mat_elts =
++                [k12, SimdReal::splat(1.0).select(block, zero)];
++        }
++        // A lane of one point has no twist row.
++        if count > 1 {
++            let twist = &mut self.twist_part;
++            let r = utils::simd_inv(
++                ii1.transform_vector(n).gdot(n) + ii2.transform_vector(-n).gdot(-n),
++            );
++            twist.r = r.select(twist.r.simd_gt(zero), zero);
++        }
++        let tp = &mut self.tangent_part;
++        for j in 0..2 {
++            tp.ii_torque_dir1[j] = ii1.transform_vector(tp.torque_dir1[j]);
++            tp.ii_torque_dir2[j] = ii2.transform_vector(tp.torque_dir2[j]);
++            tp.r[j] = tangents1[j].gdot(imsum.component_mul(&tangents1[j]))
++                + tp.ii_torque_dir1[j].gdot(tp.torque_dir1[j])
++                + tp.ii_torque_dir2[j].gdot(tp.torque_dir2[j]);
++        }
++        tp.r[2] = SimdReal::splat(2.0)
++            * (tp.ii_torque_dir1[0].gdot(tp.torque_dir1[1])
++                + tp.ii_torque_dir2[0].gdot(tp.torque_dir2[1]));
++    }
++
++    /// BaseHalf (0009): the rows take their bodies' inertia as the bodies stand after the substep's move, as the joints'
++    /// rows built again there do: one body answers every row of the pass after the move as one body (D223).
++    pub fn follow_inertia(&mut self, bodies: &SolverBodies) {
++        self.ii1 = bodies.gather_poses(self.solver_vel1).ii;
++        self.ii2 = bodies.gather_poses(self.solver_vel2).ii;
++        let tangents1 = [self.tangent1, self.dir1.gcross(self.tangent1)];
++        self.inertia_shares(&tangents1);
++    }
++
++    /// BaseHalf (0009): before the pass after the move, each row gives the bodies the other half of what it kept, as
++    /// `warmstart` gave them the first before the pass with bias, and counts it in its impulse: the bodies were given the
++    /// second half of the substep's forces after the move, and the pass starts from what holds against them.
++    pub fn give_second_half(&mut self, bodies: &mut SolverBodies) {
++        let count = self.num_contacts as usize;
++        let mut normal = [SimdReal::zero(); MAX_MANIFOLD_POINTS];
++        for (now, part) in normal.iter_mut().zip(self.normal_part[..count].iter_mut()) {
++            *now = part.impulse;
++            part.impulse = part.kept;
++        }
++        let tangent = self.tangent_part.impulse;
++        self.tangent_part.impulse = self.tangent_part.kept;
++        let twist = self.twist_part.impulse;
++        self.twist_part.impulse = self.twist_part.kept;
++
++        self.warmstart(bodies);
++
++        for (now, part) in normal.iter().zip(self.normal_part[..count].iter_mut()) {
++            part.impulse = *now + part.kept;
++        }
++        self.tangent_part.impulse = tangent + self.tangent_part.kept;
++        self.twist_part.impulse = twist + self.twist_part.kept;
++    }
++
+     pub fn warmstart(&mut self, bodies: &mut SolverBodies) {
+         let mut solver_vel1 = bodies.gather_vels(self.solver_vel1);
+         let mut solver_vel2 = bodies.gather_vels(self.solver_vel2);
+diff -ru a/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs b/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs
+--- a/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs	2026-12-07 12:58:53
++++ b/src/dynamics/solver/joint_constraint/joint_constraint_builder.rs	2026-12-07 16:07:44
+@@ -2,6 +2,8 @@
+ // armatures and frictions are counted and warm-started, and each armature's speed is carried from substep to substep.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: a joint takes its bodies'
+ // inertia as they stand at each substep.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a joint's rows are built again after a substep's move, each for half
++// of the substep, and a motor's place moves at the motor's speed through the step.
+ use crate::dynamics::solver::joint_constraint::joint_velocity_constraint::{
+     JointConstraint, WritebackId,
+ };
+@@ -87,6 +89,8 @@
+         &self,
+         params: &IntegrationParameters,
+         substep_id: usize,
++        // BaseHalf (0009): whether the rows are built again after the substep's move, for the pass without bias.
++        moved: bool,
+         // `Some(warmstart_coefficient)` when joint warm-starting is enabled.
+         warmstart: Option<Real>,
+         bodies: &SolverBodies,
+@@ -124,7 +128,8 @@
+         let mut prev_impulses = [0.0; MAX_ROWS];
+         // BaseHalf (0004): the rows of its armatures and frictions too.
+         let count = (joint_data_num_constraints(&self.joint) + self.joint.free_axis_rows()).min(MAX_ROWS);
+-        if warmstart.is_some() && substep_id > 0 {
++        let first = substep_id == 0 && !moved;
++        if warmstart.is_some() && !first {
+             for (prev, row) in prev_impulses[..count].iter_mut().zip(out_rows.iter()) {
+                 *prev = row.impulse;
+             }
+@@ -132,7 +137,7 @@
+         // BaseHalf (0004): each armature's speed as this substep starts: as the substep before left it, or, at a step's
+         // first substep, as the step before left it.
+         let mut flywheels = self.joint.armature_velocities;
+-        if substep_id > 0 {
++        if !first {
+             for row in &out_rows[..count] {
+                 if let WritebackId::Armature(i) = row.writeback_id {
+                     flywheels[i] = row.armature_speed();
+@@ -144,11 +149,23 @@
+         // Given to the light bodies a joint joins, it sped them up by many times what the armature let them keep within a
+         // substep, and the joints that share a body took it back in the order they were solved in (D209).
+         for i in 0..SPATIAL_DIM {
++            // BaseHalf (0009): half of the substep's each time the rows are built, before the move and after it.
+             if self.joint.armatures[i] > 0.0 && self.joint.armature_torques[i] != 0.0 {
+-                flywheels[i] += self.joint.armature_torques[i] * params.dt / self.joint.armatures[i];
++                flywheels[i] += self.joint.armature_torques[i] * params.dt * 0.5 / self.joint.armatures[i];
+             }
+         }
+ 
++        // BaseHalf (0009): a motor's place moves at the motor's speed through the step: the place it is given is its place as
++        // the step starts, and each time the rows are built it is where its speed has taken it by then. Rapier held the one
++        // place through every substep while the joint went on at the motor's speed, so the motor's spring drew the joint back
++        // toward a place it was told to have left, and what gave the motor its place had to give one ahead of the step's
++        // start by a share that depended on the substeps.
++        let elapsed = (substep_id as Real + if moved { 1.0 } else { 0.0 }) * params.dt;
++        let mut joint = self.joint;
++        for motor in joint.motors.iter_mut() {
++            motor.target_pos += motor.target_vel * elapsed;
++        }
++
+         let len = JointConstraint::<Real, 1>::update(
+             params,
+             self.joint_id,
+@@ -156,14 +173,14 @@
+             &joint_body2,
+             &frame1,
+             &frame2,
+-            &self.joint,
++            &joint,
+             &self.ang_limits,
+             &flywheels,
+             out_rows,
+         );
+ 
+         if let Some(coeff) = warmstart {
+-            if substep_id == 0 {
++            if first {
+                 // Seed from the impulses written back at the end of the previous step.
+                 for row in &mut out_rows[..len] {
+                     let seed = match row.writeback_id {
+@@ -183,6 +200,10 @@
+                         row.impulse = *prev * coeff;
+                     }
+                 }
++            }
++            // BaseHalf (0009): within the row's bounds as they are now: a limit that the joint has left holds nothing.
++            for row in &mut out_rows[..len] {
++                row.impulse = row.impulse.max(row.impulse_bounds[0]).min(row.impulse_bounds[1]);
+             }
+         }
+     }
+diff -ru a/src/dynamics/solver/joint_constraint/joint_constraint_helper.rs b/src/dynamics/solver/joint_constraint/joint_constraint_helper.rs
+--- a/src/dynamics/solver/joint_constraint/joint_constraint_helper.rs	2026-12-07 13:07:10
++++ b/src/dynamics/solver/joint_constraint/joint_constraint_helper.rs	2026-12-07 16:07:44
+@@ -1,5 +1,6 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: an armature's row
+ // takes no part in making a joint's other rows orthogonal.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a limit's row is the joint's nearer end, foreseen.
+ //! Per-row construction helpers shared by the joint constraint builders:
+ //! jacobian bases, lock/limit/motor row assembly, and the Gram-Schmidt
+ //! orthogonalization of a joint's rows.
+@@ -190,8 +191,15 @@
+         );
+ 
+         let dist = self.lin_err.gdot(constraint.lin_jac);
+-        let min_enabled = dist.simd_le(limits[0]);
+-        let max_enabled = limits[1].simd_le(dist);
++        // BaseHalf (0009): the row is the joint's nearer end, foreseen: it lets the joint come no nearer its end in a substep
++        // than it is from it, as a contact foresees two shapes that are apart, and as Rapier's own limit of coupled axes
++        // does. Rapier's row of one axis was there only once the joint had passed its end, and was gone again as soon as
++        // the push back had brought it within: a joint driven against its end was held in one pass and not in the next.
++        let upper = (limits[1] - dist).simd_le(dist - limits[0]);
++        let inv_dt = N::splat(params.inv_dt());
++        let most = N::splat(Real::MAX);
++        constraint.rhs_wo_bias = ((dist - limits[1]).simd_min(zero).simd_max(-most) * inv_dt)
++            .select(upper, (dist - limits[0]).simd_max(zero).simd_min(most) * inv_dt);
+ 
+         // Like the contact solver, cap the bias so a deep limit violation recovers over a
+         // few steps instead of catapulting the bodies (the erp gain is ~1/dt).
+@@ -202,8 +210,8 @@
+         constraint.rhs = constraint.rhs_wo_bias + rhs_bias;
+         constraint.cfm_coeff = cfm_coeff;
+         constraint.impulse_bounds = [
+-            N::splat(-Real::INFINITY).select(min_enabled, zero),
+-            N::splat(Real::INFINITY).select(max_enabled, zero),
++            zero.select(upper, N::splat(-Real::INFINITY)),
++            N::splat(Real::INFINITY).select(upper, zero),
+         ];
+ 
+         constraint
+@@ -269,6 +277,7 @@
+             im1: body1.im,
+             im2: body2.im,
+             impulse: N::zero(),
++            place_impulse: N::zero(),
+             impulse_bounds,
+             lin_jac,
+             ang_jac1,
+@@ -395,6 +404,7 @@
+             im1: body1.im,
+             im2: body2.im,
+             impulse: N::zero(),
++            place_impulse: N::zero(),
+             impulse_bounds: [-motor_params.max_impulse, motor_params.max_impulse],
+             lin_jac,
+             ang_jac1,
+@@ -444,6 +454,7 @@
+             im1: body1.im,
+             im2: body2.im,
+             impulse: N::zero(),
++            place_impulse: N::zero(),
+             impulse_bounds: [-N::splat(Real::MAX), N::splat(Real::MAX)],
+             lin_jac,
+             ang_jac1,
+@@ -517,12 +528,11 @@
+         let zero = N::zero();
+         let ang = self.recentered_angle(_limited_axis, &limit);
+         let ang_limits = [-limit.half_range, limit.half_range];
+-        let min_enabled = ang.simd_le(ang_limits[0]);
+-        let max_enabled = ang_limits[1].simd_le(ang);
+-
++        // BaseHalf (0009): the joint's nearer end, foreseen (see `limit_linear`); the angle is counted from the range's middle.
++        let upper = ang.simd_ge(zero);
+         let impulse_bounds = [
+-            N::splat(-Real::INFINITY).select(min_enabled, zero),
+-            N::splat(Real::INFINITY).select(max_enabled, zero),
++            zero.select(upper, N::splat(-Real::INFINITY)),
++            N::splat(Real::INFINITY).select(upper, zero),
+         ];
+ 
+         // The angle measure's gradient is the plain joint axis (like the angular motor row).
+@@ -530,7 +540,9 @@
+         let ang_jac = N::AngVector::one();
+         #[cfg(feature = "dim3")]
+         let ang_jac = self.basis.column(_limited_axis).into();
+-        let rhs_wo_bias = N::zero();
++        let rhs_wo_bias = ((ang - ang_limits[1]).simd_min(zero))
++            .select(upper, (ang - ang_limits[0]).simd_max(zero))
++            * N::splat(_params.inv_dt());
+         // Like the contact solver, cap the bias so a deep limit violation recovers over a
+         // few steps instead of catapulting the bodies (the erp gain is ~1/dt and the wrapped
+         // angular error can approach π).
+@@ -550,6 +562,7 @@
+             im1: body1.im,
+             im2: body2.im,
+             impulse: N::zero(),
++            place_impulse: N::zero(),
+             impulse_bounds,
+             lin_jac: Default::default(),
+             ang_jac1: ang_jac,
+@@ -612,6 +625,7 @@
+             im1: body1.im,
+             im2: body2.im,
+             impulse: N::zero(),
++            place_impulse: N::zero(),
+             impulse_bounds: [-motor_params.max_impulse, motor_params.max_impulse],
+             lin_jac: Default::default(),
+             ang_jac1: ang_jac,
+@@ -659,6 +673,7 @@
+             im1: body1.im,
+             im2: body2.im,
+             impulse: N::zero(),
++            place_impulse: N::zero(),
+             impulse_bounds: [-N::splat(Real::MAX), N::splat(Real::MAX)],
+             lin_jac: Default::default(),
+             ang_jac1: ang_jac,
+@@ -780,6 +795,7 @@
+             im1: body1.im,
+             im2: body2.im,
+             impulse: 0.0,
++            place_impulse: 0.0,
+             impulse_bounds,
+             lin_jac: Default::default(),
+             ang_jac1: ang_jac,
+diff -ru a/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs b/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs
+--- a/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs	2026-12-07 12:58:53
++++ b/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs	2026-12-07 16:07:44
+@@ -1,6 +1,8 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a joint's rows are
+ // one group, its locked axes first and then each free degree of freedom's armature, motor, friction, and limit, each
+ // orthogonalized against the locked axes, and an armature is solved with the rows of its degree of freedom.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a row keeps its push to its place apart from its force, and gives
++// what the solve of a group's joints together asks of it.
+ use crate::dynamics::solver::SolverVel;
+ use crate::dynamics::solver::joint_constraint::{AngularLimitParams, JointConstraintHelper};
+ use crate::dynamics::{
+@@ -79,6 +81,9 @@
+     pub joint_id: [JointIndex; LANES],
+ 
+     pub impulse: N,
++    /// BaseHalf (0009): what the row gave in this substep to bring the joint back to its place, apart from its force
++    /// (`joints_together`).
++    pub place_impulse: N,
+     pub impulse_bounds: [N; 2],
+     pub lin_jac: N::Vector,
+     pub ang_jac1: N::AngVector,
+@@ -266,7 +271,7 @@
+                     None
+                 };
+                 out[len] = along(
+-                    &joint.motors[i].motor_params(params.dt),
++                    &joint.motors[i].motor_params(params.dt * 0.5),
+                     limits,
+                     WritebackId::Motor(i),
+                 );
+@@ -275,13 +280,15 @@
+             if joint.frictions[i] > 0.0 {
+                 // Coulomb's friction of the degree of freedom, after its motor: it holds it still, or slows it, with as much as
+                 // is needed, up to its friction, so that a motor weaker than the friction does not move it.
++                // BaseHalf (0009): its most is of half a substep, as a motor's: each of a substep's two passes answers the half
++                // of the substep's forces that the bodies were given before it.
+                 let friction = MotorParameters {
+                     erp_inv_dt: 0.0,
+                     cfm_coeff: 0.0,
+                     cfm_gain: 0.0,
+                     target_pos: 0.0,
+                     target_vel: 0.0,
+-                    max_impulse: joint.frictions[i] * params.dt,
++                    max_impulse: joint.frictions[i] * params.dt * 0.5,
+                 };
+                 out[len] = along(&friction, None, WritebackId::Friction(i));
+                 len += 1;
+@@ -336,7 +343,7 @@
+                 body1,
+                 body2,
+                 coupled_axes,
+-                &joint.motors[first_coupled_lin_axis_id].motor_params(params.dt),
++                &joint.motors[first_coupled_lin_axis_id].motor_params(params.dt * 0.5),
+                 limits,
+                 WritebackId::Motor(first_coupled_lin_axis_id),
+             );
+@@ -381,66 +388,69 @@
+         }
+         JointConstraintHelper::finalize_constraints(&mut out[start..len]);
+ 
+-        // BaseHalf (0004): a degree of freedom with an armature: its friction, its motor, and its limit move the bodies and the
+-        // flywheel together.
+-        for row in &mut out[start..len] {
+-            let axis = match row.writeback_id {
+-                WritebackId::Friction(i) | WritebackId::Motor(i) | WritebackId::Limit(i) => i,
+-                _ => continue,
+-            };
+-            if coupled_axes & (1 << axis) == 0 && joint.armatures[axis] > 0.0 {
+-                row.take_armature(joint.armatures[axis]);
+-            }
+-        }
+-
+         len
+     }
+ 
+-    /// BaseHalf (0004): a row of a degree of freedom whose armature turns with it acts on the bodies and the armature
+-    /// together, as one inertia: the bodies' along the row and the armature's. It is solved with that inertia, and gives
+-    /// the bodies their share of its impulse, the bodies' inertia over the two together; the armature takes the rest, which
+-    /// keeps it at the degree of freedom's speed, as `settle_armature` finds it after the joint's rows.
+-    fn take_armature(&mut self, armature: Real) {
+-        let imsum = self.im1 + self.im2;
+-        let along = self.lin_jac.gdot(imsum.component_mul(&self.lin_jac))
+-            + self.ii_ang_jac1.gdot(self.ang_jac1)
+-            + self.ii_ang_jac2.gdot(self.ang_jac2);
+-        if !(along > 0.0) {
+-            return;
+-        }
+-        // `finalize_constraints` made the gain of the row's softness its coefficient times the bodies' inverse inertia along it.
+-        let own_gain = self.cfm_gain - along * self.cfm_coeff;
+-        let share = 1.0 / (1.0 + armature * along);
+-        let together = along * share;
+-        self.cfm_gain = together * self.cfm_coeff + own_gain;
+-        self.inv_lhs = crate::utils::inv(together + self.cfm_gain);
+-        self.im1 *= share;
+-        self.im2 *= share;
+-        self.ii_ang_jac1 *= share;
+-        self.ii_ang_jac2 *= share;
+-    }
+-
+     /// BaseHalf (0004): the speed of an armature's flywheel: its speed as the substep started, and what its row's impulse
+     /// gave it over its inertia.
+     pub fn armature_speed(&self) -> Real {
+         -self.rhs_wo_bias + self.impulse * self.cfm_gain
+     }
+ 
+-    /// BaseHalf (0004): after a joint's rows are solved, its armature turns at its degree of freedom's speed: the rows of
+-    /// that degree of freedom moved the flywheel with the bodies. Its row's impulse is set to what turned the flywheel so
+-    /// far in the substep, so that the next pass holds the degree of freedom to the flywheel as it turns now.
+-    pub fn settle_armature(&mut self, solver_vels: &SolverBodies) {
+-        if !matches!(self.writeback_id, WritebackId::Armature(_)) || !(self.cfm_gain > 0.0) {
+-            return;
++    /// BaseHalf (0009): whether the row holds a place: a locked axis or a limit, which has an error of place to take away.
++    pub fn holds_place(&self) -> bool {
++        matches!(self.writeback_id, WritebackId::Dof(_) | WritebackId::Limit(_))
++    }
++
++    /// BaseHalf (0009): whether the row has no bound: a locked axis, or an armature.
++    pub fn has_no_bound(&self) -> bool {
++        matches!(self.writeback_id, WritebackId::Dof(_) | WritebackId::Armature(_))
++    }
++
++    /// BaseHalf (0009): the speed of the row's two bodies along it, in a list of the solver bodies' speeds.
++    pub fn speed_along(&self, vels: &[SolverVel<Real>]) -> Real {
++        let vel1 = vels.get(self.solver_vel1[0] as usize).copied().unwrap_or_default();
++        let vel2 = vels.get(self.solver_vel2[0] as usize).copied().unwrap_or_default();
++        self.lin_jac.gdot(vel2.linear - vel1.linear) + self.ang_jac2.gdot(vel2.angular)
++            - self.ang_jac1.gdot(vel1.angular)
++    }
++
++    /// BaseHalf (0009): gives the row's two bodies an impulse along it, in a list of the solver bodies' speeds.
++    pub fn give(&self, vels: &mut [SolverVel<Real>], impulse: Real) {
++        let lin_impulse = self.lin_jac * impulse;
++        if let Some(vel1) = vels.get_mut(self.solver_vel1[0] as usize) {
++            vel1.linear += lin_impulse.component_mul(&self.im1);
++            vel1.angular += self.ii_ang_jac1 * impulse;
+         }
+-        let solver_vel1 = solver_vels.get_vel(self.solver_vel1[0]);
+-        let solver_vel2 = solver_vels.get_vel(self.solver_vel2[0]);
+-        let speed = self.lin_jac.gdot(solver_vel2.linear - solver_vel1.linear)
+-            + self.ang_jac2.gdot(solver_vel2.angular)
+-            - self.ang_jac1.gdot(solver_vel1.angular);
+-        self.impulse = (speed + self.rhs_wo_bias) / self.cfm_gain;
++        if let Some(vel2) = vels.get_mut(self.solver_vel2[0] as usize) {
++            vel2.linear -= lin_impulse.component_mul(&self.im2);
++            vel2.angular -= self.ii_ang_jac2 * impulse;
++        }
+     }
+ 
++    /// BaseHalf (0009): sets the row's two bodies' speeds to none, in a list of the solver bodies' speeds.
++    pub fn clear(&self, vels: &mut [SolverVel<Real>]) {
++        if let Some(vel1) = vels.get_mut(self.solver_vel1[0] as usize) {
++            *vel1 = SolverVel::default();
++        }
++        if let Some(vel2) = vels.get_mut(self.solver_vel2[0] as usize) {
++            *vel2 = SolverVel::default();
++        }
++    }
++
++    /// BaseHalf (0009): what the row holds with, and what its equation is off by at the bodies' speeds: of its force, or,
++    /// for `place`, of its force and its push to its place together.
++    pub fn kept_and_residual(&self, vels: &[SolverVel<Real>], place: bool) -> (Real, Real) {
++        let (target, kept) = if place {
++            (self.rhs, self.impulse + self.place_impulse)
++        } else {
++            (self.rhs_wo_bias, self.impulse)
++        };
++        (kept, self.speed_along(vels) + target - self.cfm_gain * kept)
++    }
++
++    // BaseHalf (0009): not called in this build, whose joints are solved together (`joints_together`).
++    #[allow(dead_code)]
+     pub fn solve(&mut self, solver_vels: &mut SolverBodies) {
+         let mut solver_vel1 = solver_vels.get_vel(self.solver_vel1[0]);
+         let mut solver_vel2 = solver_vels.get_vel(self.solver_vel2[0]);
+@@ -451,6 +461,8 @@
+         solver_vels.set_vel(self.solver_vel2[0], solver_vel2);
+     }
+ 
++    // BaseHalf (0009): not called in this build, whose joints are solved together (`joints_together`).
++    #[allow(dead_code)]
+     pub fn warmstart(&mut self, solver_vels: &mut SolverBodies) {
+         let mut solver_vel1 = solver_vels.get_vel(self.solver_vel1[0]);
+         let mut solver_vel2 = solver_vels.get_vel(self.solver_vel2[0]);
+diff -ru a/src/dynamics/solver/staged_island_solver/init.rs b/src/dynamics/solver/staged_island_solver/init.rs
+--- a/src/dynamics/solver/staged_island_solver/init.rs	2026-12-07 14:27:07
++++ b/src/dynamics/solver/staged_island_solver/init.rs	2026-12-07 16:07:44
+@@ -2,6 +2,8 @@
+ // is given the colliders, whose shapes the contact constraints place at each substep.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: each step
+ // takes the joints in the order the step before did not.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: the flags of the rounds in which a half increment's gyroscopic term
++// is settled.
+ //! Per-step assembly and launch: substep solve-groups, the SIMD chunk layout
+ //! over the persistent contact buckets, and the worker spawn/inline run.
+ 
+@@ -452,6 +454,18 @@
+ 
+         #[cfg(feature = "dim3")]
+         self.any_gyroscopic.store(false, Ordering::Relaxed);
++        // BaseHalf (0009): a flag for each round of each half increment of each substep of each group.
++        #[cfg(feature = "dim3")]
++        {
++            let rounds: usize = self
++                .groups
++                .iter()
++                .map(|group| group.num_substeps * 2 * (super::GYRO_ROUNDS_MOST + 1))
++                .sum();
++            self.gyro_rounds.clear();
++            self.gyro_rounds
++                .resize_with(rounds, || core::sync::atomic::AtomicBool::new(false));
++        }
+         self.any_ccd_active.store(false, Ordering::Relaxed);
+         // Seed the restitution-pass gate with the generic constraints' contribution (built
+         // serially above); the workers OR in the SIMD chunks' contribution during the
+@@ -501,6 +515,8 @@
+             colliders: colliders as *const _,
+             #[cfg(feature = "dim3")]
+             any_gyroscopic: &self.any_gyroscopic as *const _,
++            #[cfg(feature = "dim3")]
++            gyro_rounds: &self.gyro_rounds,
+             any_ccd_active: &self.any_ccd_active as *const _,
+             any_bouncy: &self.any_bouncy as *const _,
+             joints_backward: self.joints_backward,
+diff -ru a/src/dynamics/solver/staged_island_solver/mod.rs b/src/dynamics/solver/staged_island_solver/mod.rs
+--- a/src/dynamics/solver/staged_island_solver/mod.rs	2026-12-07 14:27:07
++++ b/src/dynamics/solver/staged_island_solver/mod.rs	2026-12-07 16:07:44
+@@ -2,6 +2,7 @@
+ // shared context holds the colliders.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: the joints are
+ // taken forward in one step and backward in the next.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: the rounds in which a half increment's gyroscopic term is settled.
+ //! Intra-island parallel solver: contacts are colored so same-color
+ //! constraints touch pairwise-disjoint bodies (SIMD-packed per color); persistent workers claim
+ //! batches between spin-barrier stages; joints/multibody solve in worker-0-exclusive stages.
+@@ -28,6 +29,11 @@
+     RigidBodySet,
+ };
+ use crate::math::Real;
++
++/// BaseHalf (0009): the rounds in which a half increment's gyroscopic term may be taken again at the middle of the turn
++/// rates its joints and contacts leave, before it is left as it is (`settle_gyroscopic`).
++#[cfg(feature = "dim3")]
++const GYRO_ROUNDS_MOST: usize = 8;
+ use parry::math::SIMD_WIDTH;
+ 
+ use crate::dynamics::solver::contact_constraint::{
+@@ -209,6 +215,11 @@
+     /// the first substep barrier, read after it.
+     #[cfg(feature = "dim3")]
+     any_gyroscopic: *const AtomicBool,
++    /// BaseHalf (0009): whether each round of each half increment of each substep of each group found the gyroscopic term
++    /// unsettled and solved again (`settle_gyroscopic`): written by one worker in a stage of its own and read by all
++    /// after it, so that every worker passes the same stages.
++    #[cfg(feature = "dim3")]
++    gyro_rounds: &'a [AtomicBool],
+     /// Set by the body-writeback stage when any (non-multibody) dynamic body's
+     /// post-solve motion qualifies it for CCD; replaces the pipeline's serial
+     /// post-solve `update_ccd_active_flags` walk over the active bodies.
+@@ -289,6 +300,9 @@
+     /// enabled (3D); gates the per-substep gyroscopic pass.
+     #[cfg(feature = "dim3")]
+     any_gyroscopic: AtomicBool,
++    /// BaseHalf (0009): see `SharedCtx::gyro_rounds`.
++    #[cfg(feature = "dim3")]
++    gyro_rounds: Vec<AtomicBool>,
+     /// Set by the body-writeback stage (see `SharedCtx::any_ccd_active`).
+     any_ccd_active: AtomicBool,
+     /// Set by the constraint-generation stage (see `SharedCtx::any_bouncy`).
+@@ -330,6 +344,8 @@
+             staged_group_joint_layout: Vec::new(),
+             #[cfg(feature = "dim3")]
+             any_gyroscopic: AtomicBool::new(false),
++            #[cfg(feature = "dim3")]
++            gyro_rounds: Vec::new(),
+             any_ccd_active: AtomicBool::new(false),
+             any_bouncy: AtomicBool::new(false),
+             post_solve_ccd_active: None,
+diff -ru a/src/dynamics/solver/staged_island_solver/solve.rs b/src/dynamics/solver/staged_island_solver/solve.rs
+--- a/src/dynamics/solver/staged_island_solver/solve.rs	2026-12-07 12:58:53
++++ b/src/dynamics/solver/staged_island_solver/solve.rs	2026-12-07 16:07:44
+@@ -2,6 +2,8 @@
+ // pass places the shapes at each substep.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: after a joint's
+ // rows are solved, its armatures turn at their degrees of freedom's speeds; the joints are taken in the step's order.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a group's joints are solved together; a contact gives the other half
++// of what it kept before the pass after the move; a half increment's gyroscopic term is settled at the middle of the turn rates.
+ //! One solve pass of a substep: joint colors, worker-0 joint overflow, contact
+ //! colors, then the worker-0 contact overflow (all completion-gated stages).
+ 
+@@ -19,40 +21,20 @@
+     worker_id: usize,
+     mut stage: usize,
+     wo_bias: bool,
+-    warmstart_joints: bool,
++    // BaseHalf (0009): whether this is the first pass since the rows were built: the rows give what they kept.
++    first_pass: bool,
+     params: &IntegrationParameters,
+     solved_dt: Real,
+ ) -> usize {
+     let sync = ctx.sync;
++    let warmstart_joints = first_pass && params.warmstart_joints;
+     // Optionally, friction can be solved only in the unbiased pass
+     // ("no friction when applying bias"), unless there is no unbiased pass.
+     let solve_friction = wo_bias
+         || ctx.base_params.friction_in_bias_pass
+         || ctx.base_params.num_internal_stabilization_iterations == 0;
+ 
+-    // Helpers solving one scalar joint (all its rows), one SIMD joint chunk, or
+-    // one contact chunk.
+-    let solve_joint = |joint_id: usize| {
+-        // SAFETY: constraints of a same color (or claimed by worker 0's exclusive
+-        // overflow stage) touch bodies no other concurrent constraint touches.
+-        let vs = unsafe { &mut *ctx.velocity_solver };
+-        let joints = unsafe { &mut *ctx.joint_constraints };
+-        for row in ctx.joint_rows[joint_id].clone() {
+-            let c = &mut joints.velocity_constraints[row];
+-            if wo_bias {
+-                c.remove_bias_from_rhs();
+-            }
+-            if warmstart_joints {
+-                c.warmstart(&mut vs.solver_bodies);
+-            }
+-            c.solve(&mut vs.solver_bodies);
+-        }
+-        // BaseHalf (0004): each armature turns at its degree of freedom's speed, which the rows of that degree of freedom
+-        // moved it to with the bodies.
+-        for row in ctx.joint_rows[joint_id].clone() {
+-            joints.velocity_constraints[row].settle_armature(&vs.solver_bodies);
+-        }
+-    };
++    // Helpers solving one SIMD joint chunk, or one contact chunk.
+     let solve_joint_chunk = |chunk_id: usize| {
+         // SAFETY: same argument as `solve_joint`; the lanes of a chunk share a color, so are
+         // pairwise body-disjoint (padding lanes replicate lane 0 and recompute its exact
+@@ -104,6 +86,23 @@
+     // constraint solved on a body wins its velocity residual and contacts must win, else a joint
+     // re-imposed after a heavier body's contacts lets it push through (heavy cube on a spring-hung
+     // ball). Generic constraints exist only single-group; vec lengths are fixed once laid out.
++    // BaseHalf (0009): before the pass after the move, every contact takes its bodies' inertia as they stand now and
++    // gives the bodies the second half of what it kept (`give_second_half`), on one worker and before any row is solved:
++    // given row by row as each is solved, it changes nothing.
++    #[cfg(feature = "dim3")]
++    if wo_bias && first_pass && ctx.use_twist && params.warmstart_coefficient != 0.0 {
++        if worker_id == 0 {
++            let solver_bodies = unsafe { &mut (*ctx.velocity_solver).solver_bodies };
++            for chunk_id in group.chunks.clone() {
++                let c = unsafe { &mut *ctx.twist_constraints.add(chunk_id) };
++                c.follow_inertia(solver_bodies);
++                c.give_second_half(solver_bodies);
++            }
++            sync.complete(stage, 1, 1);
++        }
++        stage = sync.sync(stage, 1);
++    }
++
+     let has_generic_joints = ctx.groups.len() == 1
+         && !unsafe { &*ctx.joint_constraints }
+             .generic_velocity_constraints
+@@ -154,16 +153,18 @@
+     // wait at the barrier). Skipped entirely when empty (the jointless case).
+     if !group.joint_overflow.is_empty() || has_generic_joints {
+         if worker_id == 0 {
+-            // BaseHalf (0004): in the step's order, as the colors are.
+-            let overflow = group.joint_overflow.clone();
+-            if backward {
+-                for joint_id in overflow.rev() {
+-                    solve_joint(joint_id);
++            // BaseHalf (0009): the group's joints are solved together (`joints_together`): their forces, each row from
++            // the force it kept, and then, in the pass with bias, their pushes back to their places.
++            if !group.joint_overflow.is_empty() {
++                unsafe {
++                    if warmstart_joints {
++                        give_kept_forces(ctx, group);
++                    }
++                    joints_together(ctx, group, false);
++                    if !wo_bias {
++                        joints_together(ctx, group, true);
++                    }
+                 }
+-            } else {
+-                for joint_id in overflow {
+-                    solve_joint(joint_id);
+-                }
+             }
+ 
+             if has_generic_joints {
+@@ -239,4 +240,256 @@
+         sync.complete(stage, 1, 1);
+     }
+     sync.sync(stage, 1)
++}
++
++/// BaseHalf (0009): how exactly a group's joints are solved: what their equations are still off by, as an energy, over
++/// what the joints hold and were off by at the start, is this squared.
++const JOINTS_SOLVED_TO: Real = 1.0e-9;
++/// BaseHalf (0009): the rounds in which rows may come to their bounds or leave them, before those at a bound are held there.
++const JOINTS_ROUNDS_MOST: usize = 8;
++
++/// BaseHalf (0009): the rows of the group's scalar joints, in their order.
++fn joint_rows_of<'a>(ctx: &'a SharedCtx, group: &GroupLayout) -> impl Iterator<Item = usize> + 'a {
++    group
++        .joint_overflow
++        .clone()
++        .flat_map(move |joint_id| ctx.joint_rows[joint_id].clone())
++}
++
++/// BaseHalf (0009): every row of the group's joints gives the bodies the force it kept, as the rows are built again.
++unsafe fn give_kept_forces(ctx: &SharedCtx, group: &GroupLayout) {
++    let vs = unsafe { &mut *ctx.velocity_solver };
++    let joints = unsafe { &mut *ctx.joint_constraints };
++    for row in joint_rows_of(ctx, group) {
++        let c = &joints.velocity_constraints[row];
++        c.give(&mut vs.solver_bodies.vels, c.impulse);
++    }
++}
++
++/// BaseHalf (0009): once the bodies have moved, a limit takes back from them what it gave to push its joint back to its
++/// end. A locked axis's push stays in its bodies' speeds: the pass after the move makes them fit the joint as it stands
++/// then, and takes out only what does not fit. A limit holds from one side, and would leave the joint the speed of its
++/// push, away from its end.
++pub(super) unsafe fn take_back_limit_pushes(ctx: &SharedCtx, group: &GroupLayout) {
++    let vs = unsafe { &mut *ctx.velocity_solver };
++    let joints = unsafe { &mut *ctx.joint_constraints };
++    for row in joint_rows_of(ctx, group) {
++        let c = &mut joints.velocity_constraints[row];
++        if matches!(c.writeback_id, crate::dynamics::solver::joint_constraint::WritebackId::Limit(_))
++            && c.place_impulse != 0.0
++        {
++            c.give(&mut vs.solver_bodies.vels, -c.place_impulse);
++            c.place_impulse = 0.0;
++        }
++    }
++}
++
++/// BaseHalf (0009): the rows of a group's joints, solved together.
++///
++/// Rapier swept the joints one after another, each row solved once a pass for the bodies' speeds as the rows before it
++/// left them. What a joint holds reaches the joint it hangs from only through the body between them, a sweep later: an
++/// arm of two links held out level was held at its shoulder by what one sweep reaches from its elbow, and the error of
++/// a sweep fell by a twelfth with each further one. The arm gave under its own weight (D218), less by the square of
++/// the substeps, and a chain of joints took up to 128 substeps to bound it (D221).
++///
++/// Here the rows are one set of equations, each row's impulse an unknown: the bodies' speeds along every row, after all
++/// the rows' impulses, are what each row asks. Its matrix is J M^-1 J^T and each row's softness: symmetric, and positive.
++/// It is solved by conjugate gradients, which needs the matrix only as "what an impulse along each row gives the
++/// bodies, and what speeds that is along each row", each row's own inverse inertia its preconditioner, until what the
++/// equations are off by is `JOINTS_SOLVED_TO` of what they hold. A motor's, a friction's, and a limit's row has bounds:
++/// a row inside its bounds is solved with the others; one at a bound stays there while the solution would take it
++/// further out, and is solved again once it would come back in. After `JOINTS_ROUNDS_MOST` rounds of that, the rows at
++/// a bound stay there and the others are solved for them.
++///
++/// For `place`, the rows that hold a place (locked axes, limits) are solved for the push that takes their error of
++/// place away, over their forces, kept apart from the forces.
++unsafe fn joints_together(ctx: &SharedCtx, group: &GroupLayout, place: bool) {
++    let vs = unsafe { &mut *ctx.velocity_solver };
++    let joints = unsafe { &mut *ctx.joint_constraints };
++    let rows = &mut joints.velocity_constraints;
++    let vels = &mut vs.solver_bodies.vels;
++    let work = &mut vs.joints_together;
++    work.resize(rows.len(), vels.len());
++
++    let mut stop = 0.0;
++    for round in 0..=JOINTS_ROUNDS_MOST {
++        // What each row is off by, and the rows solved in this round.
++        let mut off = 0.0;
++        let mut held = 0.0;
++        let mut free_rows = 0;
++        for row in joint_rows_of(ctx, group) {
++            let c = &rows[row];
++            work.free[row] = false;
++            if place && !c.holds_place() {
++                continue;
++            }
++            let (kept, residual) = c.kept_and_residual(vels, place);
++            if c.inv_lhs > 0.0 {
++                held += kept * kept / c.inv_lhs;
++            }
++            let [least, most] = c.impulse_bounds;
++            let free = c.has_no_bound()
++                || (round < JOINTS_ROUNDS_MOST
++                    && least < most
++                    && ((kept > least && kept < most)
++                        || (kept <= least && residual > 0.0)
++                        || (kept >= most && residual < 0.0)));
++            if free {
++                work.free[row] = true;
++                work.residual[row] = residual;
++                work.direction[row] = c.inv_lhs * residual;
++                work.answer[row] = 0.0;
++                off += residual * residual * c.inv_lhs;
++                free_rows += 1;
++            }
++        }
++        if round == 0 {
++            stop = JOINTS_SOLVED_TO * JOINTS_SOLVED_TO * (off + held);
++        }
++        if !(off > stop) {
++            break;
++        }
++
++        // Conjugate gradients over the free rows.
++        for _ in 0..2 * free_rows + 8 {
++            for row in joint_rows_of(ctx, group) {
++                if work.free[row] {
++                    rows[row].clear(&mut work.speeds);
++                }
++            }
++            for row in joint_rows_of(ctx, group) {
++                if work.free[row] {
++                    rows[row].give(&mut work.speeds, work.direction[row]);
++                }
++            }
++            let mut curve = 0.0;
++            for row in joint_rows_of(ctx, group) {
++                if work.free[row] {
++                    let c = &rows[row];
++                    let direction = work.direction[row];
++                    let through = c.cfm_gain * direction - c.speed_along(&work.speeds);
++                    work.through[row] = through;
++                    curve += direction * through;
++                }
++            }
++            if !(curve > 0.0) {
++                break;
++            }
++            let step = off / curve;
++            let mut next = 0.0;
++            for row in joint_rows_of(ctx, group) {
++                if work.free[row] {
++                    work.answer[row] += step * work.direction[row];
++                    work.residual[row] -= step * work.through[row];
++                    next += work.residual[row] * work.residual[row] * rows[row].inv_lhs;
++                }
++            }
++            let turn = next / off;
++            off = next;
++            if !(off > stop) {
++                break;
++            }
++            for row in joint_rows_of(ctx, group) {
++                if work.free[row] {
++                    work.direction[row] =
++                        rows[row].inv_lhs * work.residual[row] + turn * work.direction[row];
++                }
++            }
++        }
++
++        // Each free row takes its answer, as far as its bounds let it, and gives it to the bodies.
++        for row in joint_rows_of(ctx, group) {
++            if work.free[row] {
++                let c = &mut rows[row];
++                let kept = if place {
++                    c.impulse + c.place_impulse
++                } else {
++                    c.impulse
++                };
++                let [least, most] = c.impulse_bounds;
++                let delta = (kept + work.answer[row]).max(least).min(most) - kept;
++                if place {
++                    c.place_impulse += delta;
++                } else {
++                    c.impulse += delta;
++                }
++                c.give(vels, delta);
++            }
++        }
++    }
++}
++
++/// BaseHalf (0009): how exactly a half increment's gyroscopic term is settled: the work it does, which is nothing where it
++/// is taken at the middle of the body's turn rates before the half and after it, is within this of the body's energy of
++/// turning.
++#[cfg(feature = "dim3")]
++const GYRO_SOLVED_TO: Real = 1.0e-9;
++/// BaseHalf (0009): joints or contacts had a part in a half increment where they changed a body's turn rate by more than
++/// this share of it: the next half then takes its middle from this one's change.
++#[cfg(feature = "dim3")]
++const GYRO_HELD: Real = 1.0e-12;
++
++/// BaseHalf (0009): the gyroscopic term of the half increment just solved, for the group's bodies. A body's term is taken at
++/// the middle of its turn rates before the half and after it, and then does no work (`gyroscopic_change_at`). The rate
++/// after it is the one the joints and contacts leave, which the term could only foresee: taken where a free body's rate
++/// would be, the term turned a spinning disc's rate as if nothing held the disc, the joints took most of that turn back,
++/// and what the two left was short by its share of the turn squared, every half substep. A disc at 600 rad/s on a gimbal
++/// lost its wobble in two seconds and sank 12 degrees in four, in proportion to the substep (D224). So the term is taken
++/// again at the middle the solve left, each body given the difference, and the caller solves again, until for every body
++/// the work the term did is within `GYRO_SOLVED_TO` of its energy of turning, or `may_go_on` is false. Returns whether
++/// the bodies were given a difference, to be solved again.
++#[cfg(feature = "dim3")]
++pub(super) unsafe fn settle_gyroscopic(
++    ctx: &SharedCtx,
++    group: &GroupLayout,
++    dt: Real,
++    may_go_on: bool,
++) -> bool {
++    use crate::dynamics::rigid_body::gyroscopic_change_at;
++    let vs = unsafe { &mut *ctx.velocity_solver };
++    let mut again = false;
++    for i in group.bodies.clone() {
++        let gyro = &mut vs.solver_gyro[i];
++        if !gyro.enabled {
++            continue;
++        }
++        let rotation = vs.solver_bodies.poses[i].rotation;
++        let principal_axes = rotation * gyro.principal_frame;
++        let back = principal_axes.inverse();
++        let w_mid = back * ((gyro.before + vs.solver_bodies.vels[i].angular) * 0.5);
++        let want = gyroscopic_change_at(
++            w_mid,
++            gyro.principal_inertia,
++            gyro.inv_principal_inertia,
++            back * (rotation * gyro.armature_axis),
++            gyro.armature,
++            dt,
++        );
++        gyro.off = principal_axes * want - gyro.given;
++        // The work the term did: its change as given, through the body's inertia, along the middle rate. The change it is
++        // to have does none.
++        let momentum = gyro.principal_inertia * w_mid;
++        let work = momentum.dot(back * gyro.off).abs();
++        if work > GYRO_SOLVED_TO * 0.5 * momentum.dot(w_mid) {
++            again = true;
++        }
++    }
++    let again = again && may_go_on;
++    for i in group.bodies.clone() {
++        let gyro = &mut vs.solver_gyro[i];
++        if !gyro.enabled {
++            continue;
++        }
++        let now = vs.solver_bodies.vels[i].angular;
++        if again {
++            vs.solver_bodies.vels[i].angular = now + gyro.off;
++            gyro.given += gyro.off;
++        } else {
++            let alone = gyro.before + gyro.forced + gyro.given;
++            gyro.last = now - gyro.before;
++            gyro.held = (now - alone).length_squared()
++                > GYRO_HELD * GYRO_HELD * now.length_squared();
++        }
++    }
++    again
+ }
+diff -ru a/src/dynamics/solver/staged_island_solver/worker.rs b/src/dynamics/solver/staged_island_solver/worker.rs
+--- a/src/dynamics/solver/staged_island_solver/worker.rs	2026-12-07 12:58:53
++++ b/src/dynamics/solver/staged_island_solver/worker.rs	2026-12-07 16:07:44
+@@ -4,6 +4,8 @@
+ // correction leaves its armature out.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: a body's inertia in the
+ // world is worked out again at each substep, where the body stands then.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a substep is half its increment, its solve, its move, the other
++// half, and its solve again, the same taken from either end.
+ //! The stage machine executed by every worker: solver-body init, constraint
+ //! generation, the per-group substep loop, and the impulse/rigid-body
+ //! writeback stages.
+@@ -11,9 +13,7 @@
+ use core::sync::atomic::Ordering;
+ 
+ #[cfg(feature = "dim3")]
+-use crate::dynamics::rigid_body::{
+-    gyroscopic_corrected_angvel, gyroscopic_corrected_angvel_without_armature,
+-};
++use crate::dynamics::rigid_body::{gyroscopic_change, gyroscopic_change_at};
+ use crate::dynamics::solver::JointConstraintsSet;
+ use crate::dynamics::solver::contact_constraint::ContactWithCoulombFrictionBuilder;
+ #[cfg(feature = "dim3")]
+@@ -235,6 +235,9 @@
+     // constraint-generation barrier so every worker agrees. Bounce-free steps (the common
+     // case) skip the end-of-step restitution stages entirely.
+     let has_bouncy = unsafe { &*ctx.any_bouncy }.load(Ordering::Relaxed);
++    // BaseHalf (0009): where this group's flags start in `gyro_rounds`.
++    #[cfg(feature = "dim3")]
++    let mut gyro_sites = 0;
+     for group in ctx.groups {
+         // This group's substep parameters: identical to `base_params` except
+         // for the substep dt. Everything dt-derived downstream (soft erp/cfm,
+@@ -269,7 +272,14 @@
+              * Stage: apply velocity increments (parallel over claimed body slots).
+              * Worker 0 also applies the generic (multibody) increments.
+              */
+-            {
++            // BaseHalf (0009): half of a substep's increment before its solve and half after its move: the bodies move in the
++            // middle of what the forces give them in the substep, where Rapier gave it all before the move, so that a body
++            // falling free was half a substep's fall ahead, and a swinging one was told its speed half a substep early.
++            // Each half gives a body its forces and its gyroscopic term together, the term taken at the middle of the
++            // body's turn rates before the half and after it (`gyroscopic_change`): the substep reads the same from either
++            // end. Where joints or contacts had a part in the half before, the middle is first taken as that half's change
++            // puts it, and `settle_gyroscopic` then takes it as this half's solve leaves it.
++            let half_increment = |stage: usize| -> usize {
+                 // +1: worker 0's generic increments.
+                 let stage_work = num_group_bodies + 1;
+                 let mut done = 0;
+@@ -290,45 +300,49 @@
+                         };
+                         #[cfg(feature = "dim2")]
+                         let incr_angular = incr.angular;
+-                        {
+-                            let vels = &mut vs.solver_bodies.vels[i];
+-                            vels.linear += incr.linear;
+-                            vels.angular += incr_angular;
+-                        }
++                        vs.solver_bodies.vels[i].linear += incr.linear * 0.5;
++                        #[allow(unused_mut)]
++                        let mut angular = incr_angular * 0.5;
+ 
+-                        // Per-substep gyroscopic correction (applied every substep
+-                        // to keep long, skinny bodies stable), using the
+-                        // orientation integrated by the previous substep.
++                        // Per-substep gyroscopic term, using the orientation integrated by the previous substep.
+                         #[cfg(feature = "dim3")]
+                         if has_gyroscopic {
+-                            let gyro = vs.solver_gyro[i];
++                            let gyro = &mut vs.solver_gyro[i];
+                             if gyro.enabled {
+                                 // World-space principal axes = body rotation ∘ principal frame.
+-                                let principal_axes =
+-                                    vs.solver_bodies.poses[i].rotation * gyro.principal_frame;
+-                                let angular = vs.solver_bodies.vels[i].angular;
+-                                vs.solver_bodies.vels[i].angular = if gyro.armature > 0.0 {
+-                                    // BaseHalf (0005): its armature left out.
+-                                    gyroscopic_corrected_angvel_without_armature(
+-                                        angular,
+-                                        principal_axes,
++                                let rotation = vs.solver_bodies.poses[i].rotation;
++                                let principal_axes = rotation * gyro.principal_frame;
++                                let back = principal_axes.inverse();
++                                let before = vs.solver_bodies.vels[i].angular;
++                                // BaseHalf (0005): its armature left out.
++                                let u = back * (rotation * gyro.armature_axis);
++                                let change = if gyro.held {
++                                    gyroscopic_change_at(
++                                        back * (before + gyro.last * 0.5),
+                                         gyro.principal_inertia,
+                                         gyro.inv_principal_inertia,
+-                                        vs.solver_bodies.poses[i].rotation * gyro.armature_axis,
++                                        u,
+                                         gyro.armature,
+-                                        params.dt,
++                                        params.dt * 0.5,
+                                     )
+                                 } else {
+-                                    gyroscopic_corrected_angvel(
+-                                        angular,
+-                                        principal_axes,
++                                    gyroscopic_change(
++                                        back * before,
++                                        back * angular,
+                                         gyro.principal_inertia,
+                                         gyro.inv_principal_inertia,
+-                                        params.dt,
++                                        u,
++                                        gyro.armature,
++                                        params.dt * 0.5,
+                                     )
+                                 };
++                                gyro.before = before;
++                                gyro.forced = angular;
++                                gyro.given = principal_axes * change;
++                                angular += gyro.given;
+                             }
+                         }
++                        vs.solver_bodies.vels[i].angular += angular;
+                     }
+                     done += claimed_len;
+                 }
+@@ -338,12 +352,47 @@
+                 if worker_id == 0 {
+                     let vs = unsafe { &mut *ctx.velocity_solver };
+                     let incr = core::mem::take(&mut vs.generic_solver_vels_increment);
+-                    vs.generic_solver_vels += &incr;
++                    vs.generic_solver_vels.axpy(0.5, &incr, 1.0);
+                     vs.generic_solver_vels_increment = incr;
+                     sync.complete(stage, 1, stage_work);
+                 }
+-                stage = sync.sync(stage, stage_work);
+-            }
++                sync.sync(stage, stage_work)
++            };
++            // BaseHalf (0009): the gyroscopic term of the half increment just solved, taken again at the middle of the turn
++            // rates the solve left, and the solve again, until the term is settled (`settle_gyroscopic`). One worker
++            // settles and writes whether another round follows; all read it after the stage.
++            #[cfg(feature = "dim3")]
++            let settle_gyroscopic = |mut stage: usize, site: usize, wo_bias: bool, solved_dt: Real| -> usize {
++                if !has_gyroscopic {
++                    return stage;
++                }
++                for round in 0..=super::GYRO_ROUNDS_MOST {
++                    let more = &ctx.gyro_rounds[site * (super::GYRO_ROUNDS_MOST + 1) + round];
++                    if worker_id == 0 {
++                        let again = unsafe {
++                            super::solve::settle_gyroscopic(
++                                ctx,
++                                group,
++                                params.dt * 0.5,
++                                round < super::GYRO_ROUNDS_MOST,
++                            )
++                        };
++                        more.store(again, Ordering::Release);
++                        sync.complete(stage, 1, 1);
++                    }
++                    stage = sync.sync(stage, 1);
++                    if !more.load(Ordering::Acquire) {
++                        break;
++                    }
++                    stage = unsafe {
++                        solve_pass(ctx, group, worker_id, stage, wo_bias, false, params, solved_dt)
++                    };
++                }
++                stage
++            };
++            #[cfg(feature = "dim3")]
++            let gyro_site = gyro_sites + substep_id * 2;
++            stage = half_increment(stage);
+ 
+             /*
+              * Stage: update constraints from builders (parallel; contact chunks first, then
+@@ -389,6 +438,7 @@
+                             builder.update(
+                                 params,
+                                 substep_id,
++                                false,
+                                 warmstart_joints,
+                                 solver_bodies,
+                                 &mut joints.velocity_constraints,
+@@ -614,7 +664,7 @@
+                 // Joint warm-starting is fused into the first biased pass: each claimed
+                 // joint applies its carried impulse right before being solved (sound
+                 // within a color; Gauss-Seidel-ordered across colors).
+-                let warmstart_joints = params.warmstart_joints && pgs_iter == 0;
++                let warmstart_joints = pgs_iter == 0;
+                 stage = unsafe {
+                     solve_pass(
+                         ctx,
+@@ -628,6 +678,10 @@
+                     )
+                 };
+             }
++            #[cfg(feature = "dim3")]
++            if params.num_internal_pgs_iterations != 0 {
++                stage = settle_gyroscopic(stage, gyro_site, false, solved_dt);
++            }
+ 
+             /*
+              * Stage: integrate positions (parallel over claimed body slots).
+@@ -707,10 +761,82 @@
+                 stage = sync.sync(stage, num_group_bodies + 1);
+             }
+ 
++            // BaseHalf (0009): the limits take back their pushes (`take_back_limit_pushes`), on one worker.
++            if !group.joint_overflow.is_empty() {
++                if worker_id == 0 {
++                    unsafe { super::solve::take_back_limit_pushes(ctx, group) };
++                    sync.complete(stage, 1, 1);
++                }
++                stage = sync.sync(stage, 1);
++            }
++
++            // BaseHalf (0009): the second half of the substep's increment, where the bodies stand after the move.
++            stage = half_increment(stage);
++
++            // BaseHalf (0009): the joints' rows are built again where the bodies stand after the move, each row keeping its
++            // force: the pass without bias makes the bodies' speeds fit the joints as they are now (see `solve_pass`).
++            if params.num_internal_stabilization_iterations != 0 {
++                let joint_updates = group_chunks_len..all_updates.end;
++                let stage_work = joint_updates.len() + 1;
++                let mut done = 0;
++                while let Some(claimed) = sync.claim(
++                    stage,
++                    &joint_updates,
++                    stage_batch(joint_updates.end - joint_updates.start, sync.num_workers),
++                    worker_id,
++                ) {
++                    let solver_bodies = unsafe { &(*ctx.velocity_solver).solver_bodies };
++                    let claimed_len = claimed.len();
++                    let warmstart_joints = params
++                        .warmstart_joints
++                        .then_some(params.warmstart_coefficient);
++                    for idx in claimed {
++                        // SAFETY: as in the update stage, each builder is claimed by one worker and writes its own rows.
++                        let joints = unsafe { &mut *ctx.joint_constraints };
++                        if idx >= group_chunks_len + num_joint_chunks {
++                            let builder = unsafe {
++                                &mut *joints.velocity_constraints_builder.as_mut_ptr().add(
++                                    joint_builders.start
++                                        + (idx - group_chunks_len - num_joint_chunks),
++                                )
++                            };
++                            builder.update(
++                                params,
++                                substep_id,
++                                true,
++                                warmstart_joints,
++                                solver_bodies,
++                                &mut joints.velocity_constraints,
++                            );
++                        } else {
++                            let builder = unsafe {
++                                &mut *joints
++                                    .simd_velocity_constraints_builder
++                                    .as_mut_ptr()
++                                    .add(group.joint_chunks.start + (idx - group_chunks_len))
++                            };
++                            builder.update(
++                                params,
++                                substep_id + 1,
++                                warmstart_joints,
++                                solver_bodies,
++                                &mut joints.simd_velocity_constraints,
++                            );
++                        }
++                    }
++                    done += claimed_len;
++                }
++                sync.complete(stage, done, stage_work);
++                if worker_id == 0 {
++                    sync.complete(stage, 1, stage_work);
++                }
++                stage = sync.sync(stage, stage_work);
++            }
++
+             /*
+              * Stages: solve without bias.
+              */
+-            for _ in 0..params.num_internal_stabilization_iterations {
++            for relax_iter in 0..params.num_internal_stabilization_iterations {
+                 stage = unsafe {
+                     solve_pass(
+                         ctx,
+@@ -718,12 +844,20 @@
+                         worker_id,
+                         stage,
+                         true,
+-                        false,
++                        relax_iter == 0,
+                         params,
+                         solved_dt + params.dt,
+                     )
+                 };
+             }
++            #[cfg(feature = "dim3")]
++            if params.num_internal_stabilization_iterations != 0 {
++                stage = settle_gyroscopic(stage, gyro_site + 1, true, solved_dt + params.dt);
++            }
++        }
++        #[cfg(feature = "dim3")]
++        {
++            gyro_sites += num_substeps * 2;
+         }
+ 
+         /*
+diff -ru a/src/dynamics/solver/velocity_solver.rs b/src/dynamics/solver/velocity_solver.rs
+--- a/src/dynamics/solver/velocity_solver.rs	2026-12-07 13:28:28
++++ b/src/dynamics/solver/velocity_solver.rs	2026-12-07 16:07:44
+@@ -2,6 +2,8 @@
+ // knows a body's armature.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0008-inertia-at-each-substep.diff: what a body's inertia in the
+ // world is worked out from again at each substep.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: what the settling of the gyroscopic term and the solve of a group's joints together work
++// on.
+ use crate::alloc_prelude::*;
+ use crate::dynamics::solver::solver_body::SolverBodies;
+ use crate::dynamics::{MultibodyLinkId, solver::SolverVel};
+@@ -27,6 +29,16 @@
+     /// BaseHalf (0005): the body's armature and its line in the body's own coordinates, which the pass leaves out.
+     pub armature: Real,
+     pub armature_axis: crate::math::Vector,
++    /// BaseHalf (0009): of the half increment now being solved (`settle_gyroscopic`): the body's turn rate before it, what
++    /// its forces gave it, what its gyroscopic term has given it, and what the term's change is still off by.
++    pub before: AngVector,
++    pub forced: AngVector,
++    pub given: AngVector,
++    pub off: AngVector,
++    /// BaseHalf (0009): what the half increment before this one changed the body's turn rate by in all, and whether joints
++    /// or contacts had a part in it.
++    pub last: AngVector,
++    pub held: bool,
+ }
+ 
+ #[cfg(feature = "dim3")]
+@@ -39,6 +51,12 @@
+             enabled: false,
+             armature: 0.0,
+             armature_axis: crate::math::Vector::ZERO,
++            before: AngVector::ZERO,
++            forced: AngVector::ZERO,
++            given: AngVector::ZERO,
++            off: AngVector::ZERO,
++            last: AngVector::ZERO,
++            held: false,
+         }
+     }
+ }
+@@ -85,6 +103,39 @@
+     }
+ }
+ 
++/// BaseHalf (0009): what the solve of a group's joints together works on (`joints_together`), each list indexed like the
++/// scalar joint rows but `speeds`, which is indexed like the solver bodies.
++#[derive(Default)]
++pub(crate) struct JointsTogether {
++    /// Whether the row is solved in this round: not held at one of its bounds.
++    pub free: Vec<bool>,
++    /// What the row's equation is off by.
++    pub residual: Vec<Real>,
++    /// The direction the impulses are moved along.
++    pub direction: Vec<Real>,
++    /// What the direction changes of each row's equation.
++    pub through: Vec<Real>,
++    /// What the round adds to each row's impulse.
++    pub answer: Vec<Real>,
++    /// What the direction gives the bodies.
++    pub speeds: Vec<SolverVel<Real>>,
++}
++
++impl JointsTogether {
++    pub fn resize(&mut self, rows: usize, bodies: usize) {
++        if self.free.len() < rows {
++            self.free.resize(rows, false);
++            self.residual.resize(rows, 0.0);
++            self.direction.resize(rows, 0.0);
++            self.through.resize(rows, 0.0);
++            self.answer.resize(rows, 0.0);
++        }
++        if self.speeds.len() < bodies {
++            self.speeds.resize(bodies, SolverVel::default());
++        }
++    }
++}
++
+ /// The solver-body buffers shared by the staged island solver. The actual solve (constraint
+ /// init, PGS sweeps, integration, writeback) is driven by the staged solver's worker stages;
+ /// this type only owns the reusable buffers they operate on.
+@@ -102,6 +153,8 @@
+     /// BaseHalf (0008): per-solver-body, indexed like `solver_bodies`: what its inertia in the world follows its turn by.
+     #[cfg(feature = "dim3")]
+     pub solver_inertia: Vec<InertiaParams>,
++    /// BaseHalf (0009): see `JointsTogether`.
++    pub joints_together: JointsTogether,
+ }
+ 
+ impl VelocitySolver {
+@@ -116,6 +169,7 @@
+             solver_gyro: Vec::new(),
+             #[cfg(feature = "dim3")]
+             solver_inertia: Vec::new(),
++            joints_together: JointsTogether::default(),
+         }
+     }
+ }

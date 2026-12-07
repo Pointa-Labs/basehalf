@@ -20,8 +20,8 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2317094,
-		"sha256": "229c5f84cdfb912919a4a5f5c7d55ebcf92e1f0b1b6de8481446273332990810"
+		"bytes": 2317565,
+		"sha256": "aa5b8365cf748e3cb85b1ef66ad3c11824cf755ed37da9423f603f0c9f015bb3"
 	},
 	"javascript": {
 		"file": "rapier.js",
@@ -37,6 +37,7 @@
 		"0006-ccd-jointed-pairs.diff": "fcdd6c6d76f3b71c3b8422d30834b3334ab1bcf616ef5519a61b3a1ebc325431",
 		"0007-contact-points-of-curved-shapes.diff": "5740da62b5a68c6c8a89528a94b9deef92568feea7980a32ceab5dce589e5d1f",
 		"0008-inertia-at-each-substep.diff": "806652a22c85d7f93e8b55a741dffc1dbeec39b007df52de7dcce7b14297e6e2",
+		"0009-time-symmetric-step.diff": "fa72ba3045838bea253681732aaeacc6ace22b391215331edb0dd902aaae9766",
 		"doubles/0001-bindings-in-doubles.diff": "fe01cd7e61ede9bdb7cb3e2d8e233f6b511b319822dfcd9d06527c53f7f3ad31"
 	},
 	"sources": {

@@ -8,7 +8,7 @@ import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorld
 import { baseHalfWorldGearPieces, baseHalfWorldGearPassing } from './basehalfWorldGears.js';
 import { BASEHALF_WORLD_HAND_GIVE_HINGE, BASEHALF_WORLD_HAND_GIVE_SLIDE } from './basehalfWorldHand.js';
 import { baseHalfWorldMaterial } from './basehalfWorldMaterials.js';
-import { IBaseHalfWorldMassProperties, baseHalfWorldMassOfShape, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
+import { IBaseHalfWorldMassProperties, IBaseHalfWorldWeighedSolid, baseHalfWorldMassOfShape, baseHalfWorldMassOfTriangles, baseHalfWorldMassScaled, baseHalfWorldMassesTogether, baseHalfWorldPrincipalInertia } from './basehalfWorldMassProperties.js';
 import { BaseHalfPhysicsQuat, BaseHalfPhysicsShape, BaseHalfPhysicsVec3, IBaseHalfPhysicsContact, IBaseHalfPhysicsMotor, IBaseHalfPhysicsWorld, IBaseHalfPhysicsWorldOptions, IBaseHalfWorldPhysicsEngine } from './basehalfWorldPhysicsEngine.js';
 import { baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from './basehalfWorldTrails.js';
 
@@ -74,20 +74,6 @@ const HAND_MOST = 1e6;
 /** A joint stands at an end within this share of its range. */
 const AT_END = 1e-6;
 /**
- * A chain of hinges takes as many substeps as turn its fastest swing by no
- * more than this in one, in radians (D197, D221). Its joints take energy in
- * each substep, less the more substeps there are: a double pendulum of rods
- * of 200 mm, whose lower rod swings at 8.6 radians a second, lost 6.7% of
- * 2 m g L in 10 s at the world's four substeps, 1.9% at 29, 1.0% at 58,
- * and 0.29% at 116. At this figure it takes 108 and keeps its energy within
- * 0.5%. In single precision a turning body gained some 1e-7 of its speed in
- * each substep, which made up for the loss at 0.0003 of a radian, the
- * figure until D221; in double precision nothing makes up for it.
- */
-const CHAIN_SWING_A_SUBSTEP = 8e-5;
-/** The most substeps a chain takes. */
-const CHAIN_SUBSTEPS_MOST = 128;
-/**
  * The substeps an island in which teeth meet takes for each tooth that
  * passes (D198): so many for each tooth at the island's fastest tooth rate,
  * from the world's four to `TEETH_SUBSTEPS_MOST`. Measured on a pair of 20
@@ -113,15 +99,6 @@ export function baseHalfWorldSolverOptions(gravity: BaseHalfWorldVec3, lengthUni
 	return { gravity: scaled(gravity, MM), step: BASEHALF_WORLD_PHYSICS_STEP, substeps: SUBSTEPS, contacts: CONTACT_HERTZ, prediction: PREDICTION, lengthUnit };
 }
 
-/**
- * The substeps a chain of hinges takes for its fastest swing, in radians a
- * second (docs/specs/world-physics.md, "Chains", D197): as many as turn it by
- * no more than `CHAIN_SWING_A_SUBSTEP` in one, from the world's four to 128.
- */
-export function baseHalfWorldChainSubsteps(swing: number): number {
-	return Math.min(CHAIN_SUBSTEPS_MOST, Math.max(SUBSTEPS, Math.ceil(swing * BASEHALF_WORLD_PHYSICS_STEP / CHAIN_SWING_A_SUBSTEP)));
-}
-
 export interface IBaseHalfWorldPhysicsMesh {
 	/** The corners of the triangles, in the world's millimetres, where the object stands at the start. */
 	readonly positions: Float32Array;
@@ -129,11 +106,11 @@ export interface IBaseHalfWorldPhysicsMesh {
 	/** Its density in grams a cubic centimetre as its build has it, its part file's where the world gives none. */
 	readonly density?: number;
 	/**
-	 * The solid itself, as the kernel measures it (docs/specs/world-physics.md, "Mass", D220): its volume in cubic
-	 * millimetres and its centre in the world's millimetres, where the object stands at the start. A body weighs by it;
-	 * without it, by the triangles, whose flats cut a curved solid short.
+	 * The solid itself (docs/specs/world-physics.md, "Mass", D220, D224): its volume and its centre as the kernel
+	 * measures them, and its inertia about that centre. A body weighs by it; without it, by the triangles, whose flats
+	 * cut a curved solid short.
 	 */
-	readonly solid?: { readonly volume: number; readonly centre: BaseHalfWorldVec3 };
+	readonly solid?: IBaseHalfWorldWeighedSolid;
 }
 
 /** An actuator, as the physics knows it: its drives, each a joint and its travel for a turn of the shaft, in the order of the file, and its rotor's inertia at its shaft in kg·m^2. */
@@ -647,12 +624,8 @@ export class BaseHalfWorldPhysics {
 	private readonly poses = new Map<number, { readonly at: BaseHalfPhysicsVec3; readonly turn: BaseHalfPhysicsQuat }>();
 	/** Each placed body's start-to-now move, by its solver's number, for a view between steps. */
 	private readonly placedMoves = new Map<number, BaseHalfWorldPhysicsMatrix>();
-	/** The pins of the world as the solver joins them: the body each hangs from (nothing for the ground) and the body it joins (D197). */
-	private readonly pins: { readonly from: number | undefined; readonly body: number }[] = [];
 	/** The springs of the world as the solver holds them, each by its place in the file (D197). */
 	private readonly springIds: { readonly name: string; readonly id: number }[] = [];
-	/** The substeps of each body of a chain of hinges, by its solver's number, where they are more than the world's (D197). */
-	private readonly chainSteps = new Map<number, number>();
 	/** Each gear of a moving body (D198): its body, the body it hangs from, its axis (a rack's line) at the start, and how its teeth pass. */
 	private readonly gears: { readonly object: string; readonly body: number; readonly from: number | undefined; readonly axis: BaseHalfWorldVec3; readonly passing: ReturnType<typeof baseHalfWorldGearPassing> }[] = [];
 	/** The gear of each shape of a gear, by its place in `gears`. */
@@ -974,9 +947,10 @@ export class BaseHalfWorldPhysics {
 				// In kilograms and metres already.
 				return baseHalfWorldMassScaled(own, grams / 1000);
 			}
-			// In kilograms and metres: the centre from millimetres, the inertia of grams times mm^2 to kg m^2. The kernel's
-			// measure gives no inertia yet: it is the triangles' about their own centre, in proportion to the mass.
-			const scaledMass = baseHalfWorldMassScaled({ volume: Math.abs(drawn.volume), centre: mesh.solid?.centre ?? drawn.centre, inertia: drawn.inertia }, grams / 1000);
+			// In kilograms and metres: the centre from millimetres, the inertia of grams times mm^2 to kg m^2. The solid's own
+			// inertia about its centre (D224); for a mesh with no solid, the triangles' about their own centre.
+			const solid = mesh.solid?.inertia ? { volume: mesh.solid.volume, centre: mesh.solid.centre, inertia: mesh.solid.inertia } : undefined;
+			const scaledMass = baseHalfWorldMassScaled(solid ?? { volume: Math.abs(drawn.volume), centre: mesh.solid?.centre ?? drawn.centre, inertia: drawn.inertia }, grams / 1000);
 			return { volume: scaledMass.volume, centre: scaled(scaledMass.centre, MM), inertia: scaledMass.inertia.map(value => value * 1e-6) as unknown as IBaseHalfWorldMassProperties['inertia'] };
 		};
 		const makeBody = (role: BaseHalfWorldPhysicsRole, kind: 'fixed' | 'dynamic' | 'kinematic', members: readonly IObjectInfo[], extra?: { readonly armature?: { readonly axis: BaseHalfWorldVec3; readonly kind: 'hinge' | 'slide'; readonly inertia: number } }): IBody => {
@@ -1321,7 +1295,6 @@ export class BaseHalfWorldPhysics {
 			}
 		}
 		this.makeSprings(world);
-		this.chainSubsteps();
 		// The gears of moving bodies, whose islands take the substeps of their teeth where they meet (D198).
 		for (const body of this.bodies) {
 			if (body.role !== 'jointed' && body.role !== 'free') {
@@ -1438,7 +1411,6 @@ export class BaseHalfWorldPhysics {
 			const [from, body] = both[1].role === 'fixed' ? [both[1], both[0]] : both;
 			const fromId = from.role === 'fixed' ? undefined : from.id;
 			this.solver.joint({ kind: 'hinge', from: fromId, body: body.id, at: scaled(pin.at, MM), axis: pin.axis });
-			this.pins.push({ from: fromId, body: body.id });
 		}
 	}
 
@@ -1470,140 +1442,12 @@ export class BaseHalfWorldPhysics {
 	}
 
 	/**
-	 * The substeps of each chain of hinges (docs/specs/world-physics.md,
-	 * "Chains", D197). The solver keeps a joint by pushing its bodies back
-	 * together after each substep, where a body that swings moved along the
-	 * line of its speed, off its circle: the push takes energy, a share of the
-	 * square of how far the body turned in the substep. A single hinge loses
-	 * little of it; a chain, whose links throw their energy back and forth,
-	 * lost 12% of it in 10 s at the world's four substeps. So the bodies that
-	 * joints and pins join, where two or more hinges are among them, take as
-	 * many substeps as turn their fastest swing by no more than
-	 * `CHAIN_SWING_A_SUBSTEP`: of each hinge, the swing under gravity of all
-	 * that hangs from it, as a pendulum, √(M g d / I). A hinge whose line the
-	 * weight is along holds what hangs from it and lets nothing swing, and
-	 * the solver's joint gives under what it holds, by the square of the
-	 * substep: the next hinge's line then leans, and its link turns downhill
-	 * with nothing to turn it (D218). So the swing of a hinge is also how
-	 * fast that weight would tip what hangs from it over, across the hinge,
-	 * if nothing held it. Only their island takes them.
-	 */
-	private chainSubsteps(): void {
-		const moving = new Map(this.bodies.filter(body => body.role === 'jointed' || body.role === 'free').map(body => [body.id, body]));
-		const parent = new Map<number, number>();
-		const root = (id: number): number => {
-			let at = id;
-			while (parent.has(at) && parent.get(at) !== at) {
-				at = parent.get(at)!;
-			}
-			return at;
-		};
-		const join = (a: number, b: number) => {
-			const ra = root(a), rb = root(b);
-			if (ra !== rb) {
-				parent.set(Math.max(ra, rb), Math.min(ra, rb));
-			}
-		};
-		const children = new Map<number, number[]>();
-		for (const dof of this.dofs.values()) {
-			if (dof.kind !== 'rotor' && dof.from !== undefined && moving.has(dof.from)) {
-				join(dof.body, dof.from);
-				children.set(dof.from, [...children.get(dof.from) ?? [], dof.body]);
-			}
-		}
-		for (const pin of this.pins) {
-			if (pin.from !== undefined && moving.has(pin.from)) {
-				join(pin.body, pin.from);
-			}
-		}
-		// How fast each hinge swings under gravity, with all that hangs from it, as a pendulum.
-		const g = scaled(this.gravity, MM);
-		const swingOf = (dof: IDof): number => {
-			const below: IBody[] = [];
-			const visit = (id: number) => {
-				const body = moving.get(id);
-				if (body && !below.includes(body)) {
-					below.push(body);
-					(children.get(id) ?? []).forEach(visit);
-				}
-			};
-			visit(dof.body);
-			const mass = below.reduce((sum, body) => sum + body.mass, 0);
-			if (!(mass > 0)) {
-				return 0;
-			}
-			const centre = scaled(below.reduce<[number, number, number]>((sum, body) => [sum[0] + body.centre[0] * body.mass, sum[1] + body.centre[1] * body.mass, sum[2] + body.centre[2] * body.mass], [0, 0, 0]), 1 / mass);
-			const from = minus(centre, dof.point);
-			const reach = Math.hypot(...cross(from, dof.axis)) * MM;
-			// What swings about the hinge: what hangs from it, and its armature, its actuator's rotor (D209).
-			const inertia = below.reduce((sum, body) => sum + this.momentAbout(body, dof.point, dof.axis), dof.armature);
-			const across = minus(g, scaled(dof.axis, dot(g, dof.axis)));
-			const swing = inertia > 0 ? Math.sqrt(mass * Math.hypot(...across) * reach / inertia) : 0;
-			// What the hinge holds, and does not let swing: the weight along its line tips what hangs from it over, about the line
-			// across both through the place of the hinge's line nearest the centre. As fast as it would tip if nothing held it (D218).
-			const along = dot(from, dof.axis);
-			const lever = minus(from, scaled(dof.axis, along));
-			if (!(reach > 0)) {
-				return swing;
-			}
-			const nearest: [number, number, number] = [dof.point[0] + dof.axis[0] * along, dof.point[1] + dof.axis[1] * along, dof.point[2] + dof.axis[2] * along];
-			const over = unit(cross(lever, dof.axis));
-			const tipped = below.reduce((sum, body) => sum + this.momentAbout(body, nearest, over), 0);
-			const tip = tipped > 0 ? Math.sqrt(mass * Math.abs(dot(g, dof.axis)) * reach / tipped) : 0;
-			return Math.max(swing, tip);
-		};
-		const groups = new Map<number, { hinges: number; swing: number }>();
-		for (const dof of this.dofs.values()) {
-			if (dof.kind !== 'hinge' || !moving.has(dof.body)) {
-				continue;
-			}
-			const group = groups.get(root(dof.body)) ?? { hinges: 0, swing: 0 };
-			group.hinges++;
-			group.swing = Math.max(group.swing, swingOf(dof));
-			groups.set(root(dof.body), group);
-		}
-		for (const pin of this.pins) {
-			const group = groups.get(root(pin.body));
-			if (group) {
-				group.hinges++;
-			}
-		}
-		for (const [top, group] of groups) {
-			if (group.hinges < 2) {
-				continue;
-			}
-			const substeps = baseHalfWorldChainSubsteps(group.swing);
-			if (substeps > SUBSTEPS) {
-				for (const id of moving.keys()) {
-					if (root(id) === top) {
-						this.solver.substeps(id, substeps);
-						this.chainSteps.set(id, substeps);
-					}
-				}
-			}
-		}
-	}
-
-	/** A body's moment of inertia about a line, through a point along a direction, in kg·m^2: its own about its centre and its mass's at its reach. */
-	private momentAbout(body: IBody, point: BaseHalfWorldVec3, axis: BaseHalfWorldVec3): number {
-		const reach = Math.hypot(...cross(minus(body.centre, point), axis)) * MM;
-		const frame = matrixOfPose([0, 0, 0], body.axes);
-		let own = 0;
-		for (let index = 0; index < 3; index++) {
-			const along = frame[index] * axis[0] + frame[4 + index] * axis[1] + frame[8 + index] * axis[2];
-			own += body.moments[index] * along * along;
-		}
-		return own + body.mass * reach * reach;
-	}
-
-	/**
 	 * The substeps of each island in which teeth meet (docs/specs/world-physics.md,
 	 * "Gears", D198): the teeth of two gears that touched in the last step
 	 * take `BASEHALF_WORLD_TOOTH_SUBSTEPS` for each tooth that passes in the
 	 * step at the faster of the two's tooth rate, their turn against the body
 	 * each hangs from times its teeth over a turn, or a rack's slide over its
-	 * pitch. A body whose teeth meet none goes back to its chain's or the
-	 * world's.
+	 * pitch. A body whose teeth meet none goes back to the world's.
 	 */
 	private teethSubsteps(): void {
 		const rateOf = (index: number): number => {
@@ -1629,12 +1473,12 @@ export class BaseHalfWorldPhysics {
 			}
 		}
 		for (const body of new Set([...wanted.keys(), ...this.teethSteps.keys()])) {
-			const substeps = Math.max(wanted.get(body) ?? SUBSTEPS, this.chainSteps.get(body) ?? SUBSTEPS);
-			if (substeps === (this.teethSteps.get(body) ?? this.chainSteps.get(body) ?? SUBSTEPS)) {
+			const substeps = wanted.get(body) ?? SUBSTEPS;
+			if (substeps === (this.teethSteps.get(body) ?? SUBSTEPS)) {
 				continue;
 			}
 			this.solver.substeps(body, substeps);
-			if (substeps > (this.chainSteps.get(body) ?? SUBSTEPS)) {
+			if (substeps > SUBSTEPS) {
 				this.teethSteps.set(body, substeps);
 			} else {
 				this.teethSteps.delete(body);
@@ -1642,10 +1486,10 @@ export class BaseHalfWorldPhysics {
 		}
 	}
 
-	/** The substeps of the solver an object's body takes: the world's, its chain's (D197), or its teeth's (D198). */
+	/** The substeps of the solver an object's body takes: the world's, or its teeth's (D198). */
 	substepsOf(object: string): number {
 		const body = this.bodyOfObject.get(object);
-		return (body && (this.teethSteps.get(body.id) ?? this.chainSteps.get(body.id))) ?? SUBSTEPS;
+		return (body && this.teethSteps.get(body.id)) ?? SUBSTEPS;
 	}
 
 	/** Each spring of the world now, by its place in the file: its length in millimetres and the force it pulls its two ends together with, in newtons. */
@@ -1772,15 +1616,15 @@ export class BaseHalfWorldPhysics {
 
 	/**
 	 * A person's grip of a joint that no actuator drives (D210; docs/specs/
-	 * world-running.md, "A person's hand"): toward `value`, in the joint's own
-	 * unit, at `speed` in its unit a second, through the next step, with at
-	 * most `most` newtons of a slide or newton-metres of a hinge, as stiff as
-	 * gives its most a tenth of a millimetre or of a degree off its path, and
-	 * damped critically for what the joint moves; nothing lets go. The solver
-	 * holds the place through the step's substeps, so the place a run gives
-	 * is where its path is at the mean of the substeps' starts, as a
-	 * stepper's spring is given (docs/specs/world-physics.md, "A stepper"). A
-	 * joint that moves no body is set to `value` at once. Answers what the
+	 * world-running.md, "A person's hand"): from `value`, its path's place as
+	 * the next step starts, in the joint's own unit, at `speed` in its unit a
+	 * second through that step, with at most `most` newtons of a slide or
+	 * newton-metres of a hinge, as stiff as gives its most a tenth of a
+	 * millimetre or of a degree off its path, and damped critically for what
+	 * the joint moves; nothing lets go. The solver's motor holds the place
+	 * that moves at that speed through the step, as a stepper's spring does
+	 * (docs/specs/world-physics.md, "A stepper", D224). A joint that moves no
+	 * body is set to where the path is at the step's end at once. Answers what the
 	 * hand has of the joint: a grip of a joint of the solver, a joint it
 	 * sets, or nothing for one a hand cannot take, as one an actuator drives.
 	 */
@@ -1805,51 +1649,9 @@ export class BaseHalfWorldPhysics {
 			return undefined;
 		}
 		if (path) {
-			this.values.set(joint, path.value);
+			this.values.set(joint, path.value + path.speed * BASEHALF_WORLD_PHYSICS_STEP);
 		}
 		return 'set';
-	}
-
-	/**
-	 * How far before the end of a step a grip's place is taken on its path,
-	 * as a share of the step (D210): the share at which a grip of `most`, as
-	 * stiff and as damped as a grip is, on its joint's inertia, moving
-	 * steadily along its path, is on its path at the end of each step as the
-	 * solver's motor takes it through the step's substeps. The solver holds
-	 * one place through a step: a stiff grip comes to it in the first substep
-	 * and stays, so its place is the path a substep before the step's end; a
-	 * soft one moves through the step toward it, and its place is earlier.
-	 * Worked out from the motor's law in each substep, its speed and its
-	 * place a periodic solution of the step on a path of steady speed.
-	 */
-	gripLead(joint: string, most: number): number {
-		const dof = this.dofs.get(joint);
-		const n = BASEHALF_WORLD_PHYSICS_SUBSTEPS, h = BASEHALF_WORLD_PHYSICS_STEP / n;
-		const between = (n + 1) / (2 * n);
-		if (!dof || !(most > 0)) {
-			return between;
-		}
-		const stiffness = most / (dof.kind === 'slide' ? BASEHALF_WORLD_HAND_GIVE_SLIDE : BASEHALF_WORLD_HAND_GIVE_HINGE);
-		const inertia = this.inertiaAt(dof);
-		const damping = 2 * Math.sqrt(stiffness * inertia);
-		// The solver's motor in each substep, by Rapier's force-based model: the speed toward the path's speed less how far the joint is past
-		// its place times e, a share a of the way, its softness g.
-		const e = stiffness / (h * stiffness + damping), g = 1 / (h * h * stiffness + h * damping), a = 1 / (1 + g * inertia);
-		// Along a path of speed 1 from the step's start: how far the joint is off it, and how much faster it goes, with its speed at the start
-		// u0 and its place `lead` of the step before the step's end. Both ends are affine in (u0, lead).
-		const step = (u0: number, lead: number): readonly [number, number] => {
-			let off = 0, faster = u0;
-			for (let i = 0; i < n; i++) {
-				faster = (1 - a) * faster - a * e * (h * (i - n * (1 - lead)) + off);
-				off += h * faster;
-			}
-			return [off, faster - u0];
-		};
-		const f0 = step(0, 0), fu = step(1, 0), fl = step(0, 1);
-		const j11 = fu[0] - f0[0], j21 = fu[1] - f0[1], j12 = fl[0] - f0[0], j22 = fl[1] - f0[1];
-		const det = j11 * j22 - j12 * j21;
-		const lead = (j21 * f0[0] - j11 * f0[1]) / det;
-		return Number.isFinite(lead) && lead > 0 && lead < 1 ? lead : between;
 	}
 
 	/**
@@ -2452,11 +2254,14 @@ export class BaseHalfWorldPhysics {
 			potential -= body.mass * body.gravity * dot(g, scaled(apply(matrixOfPose(pose.at, pose.turn), body.centre), MM));
 		}
 		for (const dof of this.dofs.values()) {
-			kinetic += 0.5 * dof.armature * dof.speed * dof.speed;
+			if (dof.armature > 0) {
+				const speed = this.speedOf(dof);
+				kinetic += 0.5 * dof.armature * speed * speed;
+			}
 		}
 		for (const shaft of this.shafts) {
 			if (shaft.dof.kind === 'rotor') {
-				const turning = shaft.dof.speed / shaft.ratio;
+				const turning = this.speedOf(shaft.dof) / shaft.ratio;
 				kinetic += 0.5 * shaft.actuator.rotor * turning * turning;
 			}
 		}
@@ -2527,6 +2332,32 @@ export class BaseHalfWorldPhysics {
 	}
 
 	/** A joint's coordinate in the solver now, from where its bodies stand. */
+	/**
+	 * A joint's speed in the solver's coordinate as its bodies move now (D224):
+	 * a rotor's slide's speed, a slide's body against its parent along the axis
+	 * as the parent stands, a hinge's turn rate against its parent's about it.
+	 * The world's energy is taken by it: how far a joint went in the last step
+	 * over the step's time, which the boards and the report take as its speed,
+	 * is its speed half a step ago.
+	 */
+	private speedOf(dof: IDof): number {
+		const body = this.solver.pose(dof.body);
+		const parent = dof.from === undefined ? undefined : this.solver.pose(dof.from);
+		if (dof.kind === 'rotor') {
+			const linear = this.solver.velocity(dof.body).linear;
+			return dof.axis[0] === 1 ? linear[0] : dot(linear, dof.axis);
+		}
+		const axis = parent ? turnBy(matrixOfPose([0, 0, 0], parent.turn), dof.axis) : dof.axis;
+		if (dof.kind === 'slide') {
+			// The joint's point as the body carries it, and how fast the body and its parent each move there.
+			const at = scaled(apply(matrixOfPose(body.at, body.turn), dof.point), MM);
+			const own = this.solver.velocityAt(dof.body, at);
+			return dot(dof.from === undefined ? own : minus(own, this.solver.velocityAt(dof.from, at)), axis);
+		}
+		const own = this.solver.velocity(dof.body).angular;
+		return dot(dof.from === undefined ? own : minus(own, this.solver.velocity(dof.from).angular), axis);
+	}
+
 	private coordinateOf(dof: IDof): number {
 		const body = this.solver.pose(dof.body);
 		const parent = dof.from === undefined ? undefined : this.solver.pose(dof.from);

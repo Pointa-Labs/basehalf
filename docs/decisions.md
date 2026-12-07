@@ -14173,3 +14173,96 @@ was 0.15% slower. A double pendulum, which turns about one line, is as before. T
 **Not done here:** a contact takes its points, its lever arms, and its normal as the step started (but for the convex
 pairs of D203); a body with a rotation locked, and a multibody's link, keep Rapier's inertia; the contact model the
 engine does not use (a friction row for each point) is as Rapier has it.
+
+## D224 — A substep is the same taken from either end, the joints of a group are solved together, and a law's error is held against the step (NEW, 2026-12-07)
+
+**Decision.** Four things, of the engine and not of a scene ([world
+physics](specs/world-physics.md#units-and-the-step)).
+- **A substep is the same taken from either end** (`0009-time-symmetric-step.diff` of BaseHalf's Rapier): half of what
+  gravity and the forces add to the speeds, the solve of the joints and the contacts, the move, the other half, and the
+  solve again where the bodies then stand. The joints' rows are built again after the move; each keeps its force apart
+  from its push to its place and starts each pass from the force it held; all the rows of a group of bodies that joints
+  join are solved as one set of equations, by conjugate gradients to a billionth, with the rows at a bound found in at
+  most eight rounds; a limit is its nearer end, foreseen. A contact gives half of what it kept before each pass, and its
+  friction is solved in both passes and holds a speed, never a place. The gyroscopic term is taken at the middle of the
+  turn rates before and after each half. A motor's place moves at the motor's speed through the step, and a spring's
+  force is taken half a step on.
+- **A chain takes the world's four substeps.** The rule that gave a chain the substeps of its swing, up to 128 (D197,
+  D218, D221), is removed: what it bounded, a joint pushed back by itself after the move, is gone.
+- **A solid's inertia is its triangles' and what lies between them and its faces**
+  ([mass](specs/world-physics.md#mass)): for each triangle, from the directions the kernel gives at its corners, what
+  stands between the flat and the face, counted with its sign, checked by the volume the same sum gives against the
+  kernel's. A build gives it with the volume and the centre where a run asks.
+- **A law is held three ways** ([the step's
+  order](specs/world-physics.md#the-steps-order-and-what-holds-in-every-scene)): against its closed form in one scene,
+  as before; by the power with which its error falls as the step is halved, so that an error is known for the step's or
+  for something else's; and by what must hold in every scene, with or without a closed form: no energy without a source,
+  momentum, rest that stays. What the form of the step can give is built into the step rather than tested for: a step
+  that is the same from either end is off by the square of its size, and a constant force is taken exactly.
+
+**Why.** The owner, on 2026-12-07: "我们继续完善这个物理引擎，把没解决的问题解决了", and while it was under way:
+"我在想，我们构建这个引擎的时候是不是应该从物理学出发呢？从物理学出发，然后把所有基础的物理定律都验证了，我们这个引擎是不是自然就没什么问题？"
+- To the question: a law proved against its closed form shows one scene right at one step. Each fault of D218 to D223
+  was a law that held in its tested scene and broke in another: a pendulum kept its energy at the substeps its rule gave
+  it and lost 6.7% at four; a disc precessed rightly and gained spin; a box rested and a cylinder rolled away. So the
+  laws are the contract, and they are held by the step's order and by what holds in every scene as well, and a scene
+  that breaks one is added to the scenes.
+- What D220 to D223 left had one cause in three places. Rapier's substep takes the whole change of speed first, solves
+  once with each row's push back to its place, moves, and solves once more without it: off by the first power of the
+  step, with each joint pushed back by itself. So a joint gave under what it held, a chain needed up to 128 substeps to
+  keep its energy, a motor's place stood still through a step while its path moved, and a contact's friction, solved
+  only where the push was not, let go of what it had pressed.
+- Rapier's friction rows of the pass with the push also drew the two bodies back to where the contact's points stood
+  when the pair was last worked out, which is no force of friction. With that pull taken out, friction in that pass
+  presses a parcel on its stop with μ m g, 0.4905 N, where D209's try of friction in that pass had pressed with 0.62 N.
+- A solid's moments were its triangles' because the kernel's measure does not give them and the tool that builds the
+  kernel is not on the developer's machine. The triangles carry the directions of the faces at their corners, and what
+  lies between a flat and its face follows from those, with nothing to install.
+
+**Measured**, on 2026-12-07, with a step of 1 ms and the world's four substeps unless said.
+- A joint's give: D218's two links of 60 mm sank 0.092 mm at their end; now 3.8e-8 mm, and the end goes 3.6e-6 mm in 2
+  s.
+- A double pendulum of rods of 200 mm lost 6.7% of 2 m g L in 10 s at four substeps, and 0.35% at the 108 its rule gave
+  it; now 0.013% at four, its rods' ends within 0.005 mm of each other, and its test takes 0.26 s where it took 4.75.
+  The tests with joints run 12 to 24 times as fast.
+- A disc at 600 rad/s on a pivot keeps its spin within 1.2e-9 over 4 s, precesses within 0.4% of m g r / (I ω), and nods
+  by 2 m g r I⊥ / (I ω)² within 2% in its last second as in its first.
+- The order, at steps of 2, 1, and 0.5 ms: a pendulum's period is off by 4.9e-6, 1.27e-6, and 3.2e-7, its energy by
+  1.4e-5, 3.1e-6, and 7.2e-7; a free top's turn by 4.44e-6, 1.11e-6, and 2.78e-7; a spring's period by 1.667e-4,
+  4.17e-5, and 1.04e-5: the square. A body falls its way within 2e-13 at each. A ball that rolls down 10 degrees is
+  3.84e-5 short at each: it rests 1.36 µm deep in the floor and rolls on a radius less by half that, which is 3.88e-5 by
+  hand, and not the step's.
+- A mass a motor holds to a moving place is on it within 1e-12 m; as the place stops it passes it by 13.53 µm, as a
+  critically damped mass does, and by 3.14, 0.83, and 0.21 µm more at 4, 16, and 64 substeps. A stepper's rotor passes
+  the last step at a stop by v / (e √(k / J)), 0.0239 mm at 125 mm/s.
+- A parcel of 100 g that a belt pressed on a stop with 0.394 N kept 0.20 N once the belt stood (D209). Against a stop of
+  no friction it now presses with 0.4905 N and keeps 0.4905 N through 4 s where the board's motor stops the belt from
+  133 mm/s, and 0.452 N where the belt runs to its own end at 1.34 m/s. The conveyor's end switch stays closed.
+- Inertia, of solids cut at the usual 0.05 mm: the triangles alone are off by 0.2 to 2.9%; with what lies between,
+  cylinders by 2e-9 to 2e-7, tubes by 4e-8 to 6e-7, a plate with a hole by 7e-9, balls by 2.8e-5 to 1.6e-4 (radii of 50
+  to 3 mm), half a ball by 1.1e-5. It takes 0.1 ms for some hundred triangles and 13 ms for 14,080.
+- In nine scenes that nothing drives, what moves never holds more energy than at its start by more than 6e-8 of the most
+  kinetic energy it reaches (1e-4 for a spring without damping). Six bodies that meet with no gravity keep their
+  momentum to 6e-17 N·s of 0.081, and change their angular momentum by 0.50%.
+- 36 boxes that fall into a bin take 5.6 s for 5 s of the world, where they took 5.47. The module is 2,317,565 bytes
+  against 2,317,094.
+
+**Tests.** New: `basehalfWorldInvariants.test.ts` (criteria 67 to 70: the order; energy and momentum in every scene; the
+parcel pressed on a stop; a motor's moving place), and a tube, a drilled plate, half a ball, and a tube hung by its rim
+in `basehalfWorldSolidMass.test.ts` (criterion 65). Changed to what is now kept: `basehalfWorldLaws.test.ts` (the double
+pendulum at four substeps within 0.02%, where it was 0.5% at 108; the disc's precession within 0.4%, its nod, and its
+spin within a ten-millionth), `basehalfWorldChainHolds.test.ts` (four substeps, the end's sag below a millionth of a
+millimetre), the window's build (`basehalfWorldWorkerBuilds.test.ts`). Changed because the old figure was the old
+step's: a trail's path is within 0.025 mm, the rotor's own overshoot by its law, where 0.02 mm had passed by the rotor's
+lag; and the zigzag of the window's trail test has a leg each 3 ms, since a rotor that swings at 306 Hz on its magnets'
+spring does not follow a leg each millisecond.
+
+**Not done here:** a round body on a body that itself lies free still rolls at 0.0004 to 0.0005 mm/s (one sweep's order
+over a plate's contacts, and the plate's own lean of 7.5e-7 rad under a body off its middle); each pass of the contacts
+repeated until it settles took it to 5e-12 mm/s and is not applied (36 boxes took 25 s, towers rocked:
+`build/basehalf/rapier/README.md`). A contact's lever arms are still the step's start's, each body's to a point of its
+own, so angular momentum changes by 0.5% where bodies strike off their middles. Rolling resistance is proposed in the
+specification's "Unresolved" and not built: it changes what a file says of a material. One test still fails, and is not
+changed here: the conveyor's in `basehalfWorldRunning.test.ts` asks the motor's most current to the milliampere, 0.789
+A, and reads 0.790 A; everything else it asks, the end switch that stays closed among it, now holds. Rapier's contact
+rows without a twist row and its wide joint rows are not adapted; this build uses neither.

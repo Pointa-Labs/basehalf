@@ -33,9 +33,13 @@ class StandInBuilder implements BaseHalfWorldWorkerBuilder {
 	}
 	mesh(): undefined { return undefined; }
 	interferences(): [] { return []; }
-	measure(): { readonly volume: number; readonly area: number; readonly centre: [number, number, number] } {
+	weighed(): { readonly volume: number; readonly centre: [number, number, number]; readonly inertia: [number, number, number, number, number, number] } | undefined {
+		if (!this.closed) {
+			return undefined;
+		}
 		this.measured++;
-		return { volume: 512, area: 384, centre: [4, 4, 4] };
+		// A cube of 8: 512 (8² + 8²) / 12 about each of its axes.
+		return { volume: 512, centre: [4, 4, 4], inertia: [16384 / 3, 0, 0, 16384 / 3, 0, 16384 / 3] };
 	}
 	sharedMesh(): undefined { return undefined; }
 	dispose(): void { this.disposed++; }
@@ -105,7 +109,7 @@ function boardWidth(builder: StandInBuilder, build = builder.built.length - 1): 
 suite('BaseHalf worlds: what the worker does with a build and a forgotten key (D161)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('a build gives each closed solid\'s volume and centre where they are asked for, as a run asks, and measures nothing where they are not (D220)', async () => {
+	test('a build gives each closed solid\'s volume, centre, and inertia where they are asked for, as a run asks, and measures nothing where they are not (D220, D224)', async () => {
 		const worker = createBuilds();
 		const plain = await worker.builds.build(request('view:a', 1, PLAIN));
 		worker.builders[0].closed = true;
@@ -113,7 +117,7 @@ suite('BaseHalf worlds: what the worker does with a build and a forgotten key (D
 		const asked = await worker.builds.build({ ...request('view:a', 3, PLAIN), solids: true });
 		const solidOf = (reply: typeof plain.reply) => reply.type === 'basehalf.world.built' ? reply.objects.map(object => object.solid) : 'not built';
 		assert.deepStrictEqual({ plain: solidOf(plain.reply), unasked: solidOf(unasked.reply), asked: solidOf(asked.reply), measured: worker.builders[0].measured },
-			{ plain: [undefined], unasked: [undefined], asked: [{ volume: 512, centre: [4, 4, 4] }], measured: 1 });
+			{ plain: [undefined], unasked: [undefined], asked: [{ volume: 512, centre: [4, 4, 4], inertia: [16384 / 3, 0, 0, 16384 / 3, 0, 16384 / 3] }], measured: 1 });
 		// A body that is no closed solid has no volume to weigh by.
 		worker.builders[0].closed = false;
 		const open = await worker.builds.build({ ...request('view:a', 4, PLAIN), solids: true });

@@ -1062,17 +1062,13 @@ pushes stops there, pushing with its most.
 - **The grip.** The hand holds its joint by the solver's motor of the
   joint: as stiff as gives its `most` a tenth of a millimetre off its path
   on a slide, or a tenth of a degree on a hinge, damped critically for what
-  the joint moves, and never more than its `most`. The solver holds a place
-  through the step's substeps, and a stiff grip comes to it in the first of
-  them while a soft one moves toward it through the step: the place it is
-  given is where the path is a share of the step before the step's end, the
-  share at which a grip of its stiffness and damping on its joint's inertia,
-  moving steadily, is on its path at each step's end as the solver's motor
-  takes it through the substeps (worked out from the motor's law, Rapier's
-  force-based model), with the path's speed over the step: the joint
-  follows the path neither ahead of it nor behind, a knob of 360° in 1 s
-  within some hundredths of a degree at a person's strength or a tenth of
-  it. So the joint follows the path within that give while the
+  the joint moves, and never more than its `most`. The solver's motor is
+  given the place the path is at as the step starts and the path's speed
+  over the step, and holds the place that moves on at that speed through
+  the step's substeps (D224, world-physics.md, "Units and the step"): the
+  joint follows the path neither ahead of it nor behind, a knob of 360° in
+  1 s within some hundredths of a degree at a person's strength or a tenth
+  of it. So the joint follows the path within that give while the
   mechanism asks less than the hand's most, and stands where it asks more.
   The force or torque the grip gives is its law at the end of a step: its
   stiffness times how far the joint is from where its path is then, with its
