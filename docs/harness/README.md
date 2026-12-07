@@ -82,7 +82,7 @@ document.
 - [The schematic](../specs/schematic.md): a board's schematic beside the board view, and as a PNG or an SVG
 - [Running a board](../specs/board-running.md): circuits, chips run from their firmware, logic of one's own, buses, currents, heat
 - [Running a world](../specs/world-running.md): joints, the actuators and sensors of boards, controls, trails, the run in the world view
-- [The physics of a running world](../specs/world-physics.md): bodies, gravity, contacts, friction, belts, actuators under load, what the report says of them
+- [The physics of a running world](../specs/world-physics.md): bodies, gravity, contacts, friction, rolling resistance, belts, actuators under load, what the report says of them
 
 ## Agents
 

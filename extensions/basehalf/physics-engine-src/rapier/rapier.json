@@ -20,13 +20,13 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2317565,
-		"sha256": "aa5b8365cf748e3cb85b1ef66ad3c11824cf755ed37da9423f603f0c9f015bb3"
+		"bytes": 2342797,
+		"sha256": "8d9f9fa3aa685b845366bd72eb096c84a3430986cd747e4dd45acc8102c73630"
 	},
 	"javascript": {
 		"file": "rapier.js",
-		"bytes": 539900,
-		"sha256": "3affe395e570020586c32f4d5bbcb68d16c4045f845deec01a2cd4c4d0d1973f"
+		"bytes": 541071,
+		"sha256": "4369d3a56b8135695df1c20bfb1609e1ca243df24c0901e392bcb09824c7268b"
 	},
 	"patches": {
 		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052",
@@ -38,6 +38,8 @@
 		"0007-contact-points-of-curved-shapes.diff": "5740da62b5a68c6c8a89528a94b9deef92568feea7980a32ceab5dce589e5d1f",
 		"0008-inertia-at-each-substep.diff": "806652a22c85d7f93e8b55a741dffc1dbeec39b007df52de7dcce7b14297e6e2",
 		"0009-time-symmetric-step.diff": "fa72ba3045838bea253681732aaeacc6ace22b391215331edb0dd902aaae9766",
+		"0010-rolling-resistance.diff": "64666a2e9a0e2e952313985cf83d250b3d1a8dce7b58bf58b4e3f7a35347ecd1",
+		"0011-normal-of-shapes-that-just-touch.diff": "7bedadbba692977bdf83222c360ca752ea7d8a7659bd6e7ea442282c7b3f52bd",
 		"doubles/0001-bindings-in-doubles.diff": "fe01cd7e61ede9bdb7cb3e2d8e233f6b511b319822dfcd9d06527c53f7f3ad31"
 	},
 	"sources": {

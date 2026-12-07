@@ -144,6 +144,17 @@ suite('BaseHalf worlds: the drives, senses, controls, and lights of a world that
 		// Two coefficients (D197): the dynamic one no more than the static one, and both given.
 		assert.deepStrictEqual(wrong([box({ friction: { static: 0.4, dynamic: 0.5 } })]), ['objects[1].friction.dynamic: "dynamic" is the coefficient of friction while the surface slides: 0 or more, and not above "static" (0.4), since a surface slides with no more friction than holds it.']);
 		assert.deepStrictEqual(wrong([box({ friction: { static: 0.4 } })]), ['objects[1].friction.dynamic: "dynamic" is missing.']);
+		// How a material gives under a load (D225): its three figures, each within what a material can have.
+		const given = readBaseHalfWorld(physics([box({ elastic: { modulus: 0.05, poisson: 0.49, loss: 0.1 } })]));
+		assert.deepStrictEqual([given.errors, given.world!.objects[1].elastic], [undefined, { modulus: 0.05, poisson: 0.49, loss: 0.1 }]);
+		assert.deepStrictEqual(wrong([box({ elastic: 0.05 })]), ['objects[1].elastic: "elastic" is how the object\'s material gives under a load, by which a ball or a cylinder of it resists rolling: { "modulus": 200, "poisson": 0.303, "loss": 0.003 }, its Young\'s modulus in gigapascals, its Poisson\'s ratio, and its loss tangent.']);
+		assert.deepStrictEqual(wrong([box({ elastic: { modulus: 0.05, poisson: 0.49 } })]), ['objects[1].elastic.loss: "loss" is missing.']);
+		assert.deepStrictEqual(wrong([box({ elastic: { modulus: 0, poisson: 0.6, loss: -0.1 } })]), [
+			'objects[1].elastic.modulus: "modulus" is the material\'s Young\'s modulus, in gigapascals: above 0, as 200 for steel or 70 for glass.',
+			'objects[1].elastic.poisson: "poisson" is the material\'s Poisson\'s ratio, how much it widens across a push for what it shortens along it: above -1 and at most 0.5, as 0.303 for steel.',
+			'objects[1].elastic.loss: "loss" is the material\'s loss tangent, the share of a cycle\'s elastic energy that turns to heat over 2 pi: from 0 to 1, as 0.003 for steel; the law of rolling resistance holds for a loss small against 1.'
+		]);
+		assert.deepStrictEqual(wrong([box({ elastic: { modulus: 1, poisson: 0.3, loss: 1.5 } })]).length, 1);
 		assert.deepStrictEqual(wrong([box({ bounce: 2 })]), ['objects[1].bounce: "bounce" is the share of its speed a body keeps along the line of an impact, from 0 to 1: 0 unless given.']);
 		assert.deepStrictEqual(wrong([box({ collides: 'no' })]), ['objects[1].collides: "collides" is false for an object that touches nothing in a run and has no mass there, as a mark or a point a trail follows.']);
 		assert.deepStrictEqual(wrong([box({ surface: { joint: 'width', along: [1, 0, 0] } })]), ['objects[1].surface.joint: "joint" names the parameter of this file that is the travel of the belt\'s surface, in millimetres, which a drive moves: "belt", "roller".']);

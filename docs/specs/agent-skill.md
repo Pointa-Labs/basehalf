@@ -100,7 +100,10 @@ that keep time (D213), and pictures of a run, inch fasteners, and what the
 first benchmark's agents found the text silent on (D214); version 25,
 2026-12-03, D215: what is recorded while several objects of a world are
 selected; version 26, 2026-12-07, D222: a cylinder rolls by its law, and the
-text no longer says that it rolls a little fast on a gentle slope)
+text no longer says that it rolls a little fast on a gentle slope; version
+27, 2026-12-07, D225: an object's `elastic`, by which a ball or a cylinder
+resists rolling, the two materials that have its figures, and what rolls on
+with nothing against it)
 
 ## Problem
 

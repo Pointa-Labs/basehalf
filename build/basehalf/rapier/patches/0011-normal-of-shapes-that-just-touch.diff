@@ -1,0 +1,124 @@
+diff -ru a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs
+--- a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs	2026-12-07 17:26:28
++++ b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs	2026-12-07 17:26:28
+@@ -1,4 +1,6 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0007-contact-points-of-curved-shapes.diff.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0011-normal-of-shapes-that-just-touch.diff: the normal of
++// two shapes that just touch, where neither has a face that gives it, is found with the two drawn a little apart.
+ use crate::math::{Pose, Real, Vector};
+ use crate::query::contact_manifolds::{NormalConstraints, NormalConstraintsPair};
+ use crate::query::{
+@@ -57,6 +59,70 @@
+     (least2 - most1).dot(normal1)
+ }
+ 
++/// BaseHalf (0011): the normal of two shapes that just touch, out of the first shape and in its frame, found with the second
++/// drawn a little away from the first; none where no direction parts them.
++///
++/// Where two shapes touch with nothing between them, their two nearest points are one point, and the direction from one
++/// to the other, which is the normal, is lost: GJK gives the direction it last searched along, which may be any. Two
++/// cylinders laid along each other so were pushed apart along a line a quarter turn off their normal in their first
++/// step. Drawn apart by a thousandth of their size along a direction that parts them, the two have nearest points again,
++/// and the direction between those is nearer the normal than the one they were drawn along: for two round surfaces by
++/// the share that the gap is of their radii. Drawn apart along that direction in turn, it is the normal within the
++/// rounding after a few turns.
++fn normal_where_they_touch<S1, S2>(pos12: &Pose, pfm1: &S1, pfm2: &S2, dir: Vector) -> Option<Vector>
++where
++    S1: ?Sized + PolygonalFeatureMap,
++    S2: ?Sized + PolygonalFeatureMap,
++{
++    let size = pfm1
++        .local_support_point(dir)
++        .length()
++        .max(
++            pfm2.local_support_point(pos12.rotation.inverse() * -dir)
++                .length(),
++        )
++        .max(pos12.translation.length());
++    let gap = 1.0e-3 * size;
++    if !(gap > 0.0) {
++        return None;
++    }
++    // The direction between the two shapes' nearest points with the second drawn `gap` along `along`, and how far apart
++    // they then are; none where they are not apart then.
++    let apart = |along: Vector| -> Option<(Vector, Real)> {
++        let mut drawn = *pos12;
++        drawn.translation += along * gap;
++        match query::details::contact_support_map_support_map_with_params(
++            &drawn,
++            pfm1,
++            pfm2,
++            2.0 * gap,
++            &mut VoronoiSimplex::new(),
++            Some(along),
++        ) {
++            GJKResult::ClosestPoints(p1, p2_1, found) => {
++                let far = (p2_1 - p1).dot(found);
++                (far > 0.1 * gap).then_some((found, far))
++            }
++            _ => None,
++        }
++    };
++    // The direction that parts them most, of the one found, its opposite, and the axes.
++    let mut best: Option<(Vector, Real)> = None;
++    for along in [dir, -dir, Vector::X, -Vector::X, Vector::Y, -Vector::Y, Vector::Z, -Vector::Z] {
++        if let Some((found, far)) = apart(along) {
++            if best.is_none_or(|(_, most)| far > most) {
++                best = Some((found, far));
++            }
++        }
++    }
++    let (mut normal, _) = best?;
++    for _ in 0..4 {
++        let (found, _) = apart(normal)?;
++        normal = found;
++    }
++    Some(normal)
++}
++
+ /// The normal of `face1`, a face of the first shape, out of that shape, where the part of the second shape that lies
+ /// deepest behind it (as that shape's feature toward it gives the part) is over the face. `toward` is a direction out of
+ /// the first shape, by which the normal's sign is told; `tolerance` is the rounding of the lengths at hand.
+@@ -126,13 +192,15 @@
+ }
+ 
+ /// The contact's normal, out of the first shape and in its frame: `dir`, which GJK or EPA found, or a direction that is
+-/// known to be better (above). `before` is the normal of the step before, where there was one.
++/// known to be better (above). `before` is the normal of the step before, where there was one. `touching` says that the
++/// two nearest points found are one point within the rounding, by which `dir` may be any direction (BaseHalf, 0011).
+ fn contact_normal<S1, S2>(
+     pos12: &Pose,
+     pfm1: &S1,
+     pfm2: &S2,
+     dir: Vector,
+     before: Option<Vector>,
++    touching: bool,
+ ) -> Vector
+ where
+     S1: ?Sized + PolygonalFeatureMap,
+@@ -183,6 +251,15 @@
+             }
+         }
+     }
++    // BaseHalf (0011): two shapes that just touch, with no face that gives their normal: the normal found with the two
++    // drawn apart, where the shapes are less in each other along it than along the best so far.
++    if touching && !best_is_face {
++        if let Some(normal) = normal_where_they_touch(pos12, pfm1, pfm2, best) {
++            if separation_along(pos12, pfm1, pfm2, normal) > best_separation + tolerance {
++                best = normal;
++            }
++        }
++    }
+     best
+ }
+ 
+@@ -271,7 +348,8 @@
+     match contact {
+         GJKResult::ClosestPoints(p1, p2_1, found_dir) => {
+             // BaseHalf: the normal found, or a better one that is known (`contact_normal`).
+-            let dir = contact_normal(pos12, pfm1, pfm2, found_dir, init_dir);
++            let touching = (p2_1 - p1).length() <= rounding(pos12, pfm1, pfm2, found_dir);
++            let dir = contact_normal(pos12, pfm1, pfm2, found_dir, init_dir, touching);
+             let mut local_n1 = dir;
+             let mut local_n2 = pos12.rotation.inverse() * -dir;
+             let dist = if dir == found_dir {

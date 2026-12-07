@@ -263,8 +263,10 @@ export interface IBaseHalfWorldObject {
 	readonly on?: string;
 	/** A belt: its surface moves along `along`, in its own coordinates, as the joint moves (docs/specs/world-physics.md, "A belt"). */
 	readonly surface?: { readonly joint: string; readonly along: BaseHalfWorldVec3 };
-	/** The material it is of, by its name (docs/specs/world-physics.md, "Materials", D196): its density and its surface's friction. */
+	/** The material it is of, by its name (docs/specs/world-physics.md, "Materials", D196): its density, its surface's friction, and how it gives under a load. */
 	readonly material?: string;
+	/** How it gives under a load, in place of its material's (docs/specs/world-physics.md, "Rolling resistance", D225). */
+	readonly elastic?: IBaseHalfWorldElastic;
 	/** The part of a board whose body this object is, off the board, as a motor's: it weighs that part's mass in a run (D196). */
 	readonly part?: IBaseHalfWorldBoardPart;
 }
@@ -331,6 +333,20 @@ export interface IBaseHalfWorld {
 	readonly pins?: readonly IBaseHalfWorldPin[];
 	/** The springs between two objects (docs/specs/world-physics.md, "Springs", D197). Nothing while the file has none. */
 	readonly springs?: readonly IBaseHalfWorldSpring[];
+}
+
+/**
+ * How a material gives under a load (docs/specs/world-physics.md, "Rolling
+ * resistance", D225): by these two round bodies touch over the width that
+ * Hertz's contact gives, and resist rolling on each other.
+ */
+export interface IBaseHalfWorldElastic {
+	/** Young's modulus, in gigapascals: above 0. */
+	readonly modulus: number;
+	/** Poisson's ratio: above -1 and at most 0.5. */
+	readonly poisson: number;
+	/** The loss tangent, the share of a cycle's elastic energy that turns to heat over 2 pi: from 0 to 1. */
+	readonly loss: number;
 }
 
 /** Two objects whose surfaces touch with a friction of their own (docs/specs/world-physics.md, "Surfaces", D195). */

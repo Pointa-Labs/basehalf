@@ -49,6 +49,14 @@ export interface IBaseHalfPhysicsShapeDesc {
 	readonly sliding?: number;
 	/** Its restitution; two surfaces take the mean of theirs. */
 	readonly bounce: number;
+	/**
+	 * How its material gives under a load (D225): its Young's modulus in
+	 * pascals, its Poisson's ratio, and its loss tangent. Two shapes that both
+	 * have them resist rolling on each other where a ball lies on a flat or on a
+	 * ball, or a cylinder's side on a flat or along a cylinder's side
+	 * (docs/specs/world-physics.md, "Rolling resistance").
+	 */
+	readonly elastic?: { readonly modulus: number; readonly poisson: number; readonly loss: number };
 }
 
 /** The mass of a body: in kilograms, its centre in the body's coordinates, its principal moments of inertia (kg·m^2), and the turn of their axes. */

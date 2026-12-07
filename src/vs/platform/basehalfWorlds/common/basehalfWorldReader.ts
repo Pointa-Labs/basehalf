@@ -446,7 +446,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 
 	private readObject(node: Node, path: string, names: Set<string>): IBaseHalfWorldObject | undefined {
 		const before = this.errors.length;
-		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener', 'gear', 'rack', 'moves', 'mass', 'friction', 'bounce', 'collides', 'on', 'surface', 'material', 'part']);
+		const fields = this.fields(node, path, ['name', 'color', 'density', 'at', 'rotate', 'turn', 'steps', 'file', 'object', 'board', 'fastener', 'gear', 'rack', 'moves', 'mass', 'friction', 'bounce', 'collides', 'on', 'surface', 'material', 'elastic', 'part']);
 		if (!fields) {
 			return undefined;
 		}
@@ -600,8 +600,8 @@ class WorldReader extends BaseHalfWorldFileReader {
 	 * touches, what it hangs from, and a belt's surface. What names another
 	 * object is held to the file's objects once they are all read.
 	 */
-	private readObjectPhysics(fields: Fields, path: string, owner: Node): Pick<IBaseHalfWorldObject, 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'part'> {
-		const read: { -readonly [K in 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'part']?: IBaseHalfWorldObject[K] } = {};
+	private readObjectPhysics(fields: Fields, path: string, owner: Node): Pick<IBaseHalfWorldObject, 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'elastic' | 'part'> {
+		const read: { -readonly [K in 'moves' | 'mass' | 'friction' | 'sliding' | 'bounce' | 'collides' | 'on' | 'surface' | 'material' | 'elastic' | 'part']?: IBaseHalfWorldObject[K] } = {};
 		// Its material, of those whose figures were read from published sources (D196).
 		const materialNode = fields.get('material');
 		if (materialNode && (materialNode.type !== 'string' || !baseHalfWorldMaterial(materialNode.value))) {
@@ -636,6 +636,36 @@ class WorldReader extends BaseHalfWorldFileReader {
 				read.friction = friction.friction;
 				if (friction.sliding !== undefined) {
 					read.sliding = friction.sliding;
+				}
+			}
+		}
+		// How it gives under a load, by which round bodies resist rolling (D225): three figures, all of them.
+		const elasticNode = fields.get('elastic');
+		if (elasticNode) {
+			const example = '{ "modulus": 200, "poisson": 0.303, "loss": 0.003 }';
+			const elasticFields = elasticNode.type === 'object' ? this.fields(elasticNode, `${path}.elastic`, ['modulus', 'poisson', 'loss']) : this.fail(`${path}.elastic`, elasticNode, `"elastic" is how the object's material gives under a load, by which a ball or a cylinder of it resists rolling: ${example}, its Young's modulus in gigapascals, its Poisson's ratio, and its loss tangent.`);
+			if (elasticFields) {
+				const modulusNode = this.required(elasticFields, 'modulus', `${path}.elastic`, elasticNode);
+				const poissonNode = this.required(elasticFields, 'poisson', `${path}.elastic`, elasticNode);
+				const lossNode = this.required(elasticFields, 'loss', `${path}.elastic`, elasticNode);
+				const modulus = modulusNode ? this.number(modulusNode, `${path}.elastic.modulus`) : undefined;
+				const poisson = poissonNode ? this.number(poissonNode, `${path}.elastic.poisson`) : undefined;
+				const loss = lossNode ? this.number(lossNode, `${path}.elastic.loss`) : undefined;
+				let held = modulus !== undefined && poisson !== undefined && loss !== undefined;
+				if (modulusNode && modulus !== undefined && !(modulus > 0)) {
+					this.fail(`${path}.elastic.modulus`, modulusNode, '"modulus" is the material\'s Young\'s modulus, in gigapascals: above 0, as 200 for steel or 70 for glass.');
+					held = false;
+				}
+				if (poissonNode && poisson !== undefined && !(poisson > -1 && poisson <= 0.5)) {
+					this.fail(`${path}.elastic.poisson`, poissonNode, '"poisson" is the material\'s Poisson\'s ratio, how much it widens across a push for what it shortens along it: above -1 and at most 0.5, as 0.303 for steel.');
+					held = false;
+				}
+				if (lossNode && loss !== undefined && !(loss >= 0 && loss <= 1)) {
+					this.fail(`${path}.elastic.loss`, lossNode, '"loss" is the material\'s loss tangent, the share of a cycle\'s elastic energy that turns to heat over 2 pi: from 0 to 1, as 0.003 for steel; the law of rolling resistance holds for a loss small against 1.');
+					held = false;
+				}
+				if (held) {
+					read.elastic = { modulus: modulus!, poisson: poisson!, loss: loss! };
 				}
 			}
 		}

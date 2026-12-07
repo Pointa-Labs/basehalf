@@ -1893,6 +1893,18 @@ var RawContactSurfaces = class {
     return this;
   }
   /**
+   * BaseHalf (0010): the collider's material under a load: its Young's modulus, in the world's units of force over
+   * area, its Poisson's ratio, and its loss tangent, the share of a cycle's elastic energy that turns to heat over 2 pi.
+   * Two colliders that both have them resist rolling on each other (see `rolling`).
+   * @param {number} handle
+   * @param {number} modulus
+   * @param {number} poisson
+   * @param {number} loss
+   */
+  setElastic(handle, modulus, poisson, loss) {
+    wasm.rawcontactsurfaces_setElastic(this.__wbg_ptr, handle, modulus, poisson, loss);
+  }
+  /**
    * The collider's coefficients of friction at rest and while it slides, the second not above the first.
    * @param {number} handle
    * @param {number} staticFriction
@@ -14481,6 +14493,15 @@ var ContactSurfaces = class {
    */
   setFriction(collider, staticFriction, dynamicFriction) {
     this.raw.setFriction(collider, staticFriction, dynamicFriction);
+  }
+  /**
+   * The collider's material under a load: its Young's modulus, in the world's units of force over area, its Poisson's
+   * ratio, and its loss tangent. Two colliders that both have them resist rolling on each other where a ball lies on a
+   * flat or on a ball, or a cylinder's side on a flat or along a cylinder's side: by the half-width of Hertz's contact
+   * under the load and the share of the work of pressing it that the two materials do not give back.
+   */
+  setElastic(collider, modulus, poisson, loss) {
+    this.raw.setElastic(collider, modulus, poisson, loss);
   }
   /**
    * The speed of the collider's face that moves, against its body, in the collider's own coordinates; the outward

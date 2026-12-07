@@ -31,11 +31,12 @@ export const BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME = 'running.md';
  * that runs (D182). Version 22 puts the hardware in files beside `SKILL.md`
  * (D186). Version 25 says what is recorded while several objects of a world
  * are selected (D215). Version 26 no longer says that a cylinder rolls a
- * little fast on a gentle slope: it rolls by its law (D222).
+ * little fast on a gentle slope: it rolls by its law (D222). Version 27 says
+ * an object's `elastic`, by which a ball or a cylinder resists rolling (D225).
  * The repository publishes this text too, and the plugin's version there is
  * this number (agent skill, "The published copy"): after a change, run
  * `npm run basehalf:publish-agent-skill`. */
-export const BASEHALF_AGENT_SKILL_VERSION = '26';
+export const BASEHALF_AGENT_SKILL_VERSION = '27';
 
 /**
  * The version of the Claude Code plugin that the repository publishes the

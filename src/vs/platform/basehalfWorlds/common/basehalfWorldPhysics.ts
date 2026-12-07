@@ -475,6 +475,16 @@ function surfaceFrictionOf(object: IBaseHalfWorldObject | undefined): ISurfaceFr
 }
 
 /**
+ * How an object's material gives under a load (docs/specs/world-physics.md,
+ * "Rolling resistance", D225): its own figures, or its material's where a
+ * source gives all three; its modulus in pascals. None where neither does.
+ */
+function surfaceElasticOf(object: IBaseHalfWorldObject | undefined): { readonly modulus: number; readonly poisson: number; readonly loss: number } | undefined {
+	const elastic = object?.elastic ?? baseHalfWorldMaterial(object?.material)?.elastic;
+	return elastic ? { modulus: elastic.modulus * 1e9, poisson: elastic.poisson, loss: elastic.loss } : undefined;
+}
+
+/**
  * The shape of an object that is one ball, box, or cylinder, where it stands
  * at the start, in metres: the solid of a single step that adds, with no
  * copies; nothing for any other object, which touches by its triangles.
@@ -880,6 +890,8 @@ export class BaseHalfWorldPhysics {
 			// Its surface's friction is its own, or its material's, or a typical surface's, said in a note (D196): at rest and sliding
 			// (D197), both held by the solver (D205); a belt's as any surface's, its top moving.
 			const { friction, sliding } = surfaceFrictionOf(info.object), bounce = info.object.bounce ?? BASEHALF_WORLD_BOUNCE;
+			// How its material gives under a load, by which round shapes resist rolling (D225).
+			const elastic = surfaceElasticOf(info.object);
 			const gear = info.object.gear;
 			if (gear && moving) {
 				// A gear touches by each tooth, a convex piece of its own, and by its hub or its back (D198): its pieces from z = 0 to its
@@ -892,7 +904,7 @@ export class BaseHalfWorldPhysics {
 						points.set(scaled(apply(info.start, [u, v, gear.width]), MM), index * 6 + 3);
 					});
 					const shape: BaseHalfPhysicsShape = { kind: 'hull', points };
-					return { shape, friction, sliding, bounce, object: info.object.name };
+					return { shape, friction, sliding, bounce, elastic, object: info.object.name };
 				});
 			}
 			let shape: BaseHalfPhysicsShape;
@@ -908,7 +920,7 @@ export class BaseHalfWorldPhysics {
 				shape = hull > 0 && volume < CONVEX_SHARE * hull && mesh.triangles.length / 3 <= PIECES_MOST ? { kind: 'pieces', vertices, triangles: mesh.triangles } : { kind: 'hull', points: vertices };
 				this.shapeKinds.set(info.object.name, shape.kind === 'pieces' ? 'convex pieces' : 'hull');
 			}
-			return [{ shape, friction, sliding, bounce, object: info.object.name }];
+			return [{ shape, friction, sliding, bounce, elastic, object: info.object.name }];
 		};
 		const massOf = (info: IObjectInfo): IBaseHalfWorldMassProperties | undefined => {
 			const mesh = info.mesh;
@@ -989,7 +1001,7 @@ export class BaseHalfWorldPhysics {
 			const principal = baseHalfWorldPrincipalInertia(together.inertia);
 			const made = this.solver.body({
 				kind,
-				shapes: shapes.map(({ shape, friction, sliding, bounce }) => ({ shape, friction, sliding, bounce })),
+				shapes: shapes.map(({ shape, friction, sliding, bounce, elastic }) => ({ shape, friction, sliding, bounce, elastic })),
 				...kind === 'dynamic' ? { mass: { mass: together.volume, centre: together.centre, inertia: principal.moments, axes: principal.axes }, gravity: gravityShare, ccd: role === 'free' } : {},
 				...armature?.kind === 'hinge' ? { armature: { axis: armature.axis, inertia: armature.inertia } } : {}
 			});
@@ -1041,7 +1053,7 @@ export class BaseHalfWorldPhysics {
 			const along = unit(turnBy(info.start, info.object.surface!.along));
 			const ratio = drive.per * MM / (2 * Math.PI);
 			const shapes = shapesOf(info, false);
-			const made = this.solver.body({ kind: 'dynamic', shapes: shapes.map(({ shape, friction, sliding, bounce }) => ({ shape, friction, sliding, bounce })), mass: { mass: Math.max(actuator.rotor, 1e-9) / (ratio * ratio), centre: [0, 0, 0], inertia: [1e-6, 1e-6, 1e-6], axes: [0, 0, 0, 1] }, gravity: 0, stands: true });
+			const made = this.solver.body({ kind: 'dynamic', shapes: shapes.map(({ shape, friction, sliding, bounce, elastic }) => ({ shape, friction, sliding, bounce, elastic })), mass: { mass: Math.max(actuator.rotor, 1e-9) / (ratio * ratio), centre: [0, 0, 0], inertia: [1e-6, 1e-6, 1e-6], axes: [0, 0, 0, 1] }, gravity: 0, stands: true });
 			made.shapes.forEach(shape => this.objectOfShape[shape] = info.object.name);
 			this.belts.push({ object: info.object.name, joint: drive.joint, along, up: unit(turnBy(info.start, [0, 0, 1])), shapes: new Set(made.shapes), top: made.body });
 			tops.set(index, { body: made.body, along, ratio, joint: drive.joint });

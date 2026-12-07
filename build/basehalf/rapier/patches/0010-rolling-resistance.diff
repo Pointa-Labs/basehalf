@@ -1,0 +1,622 @@
+diff -ru a/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs b/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs
+--- a/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs	2026-12-07 16:59:04
++++ b/src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs	2026-12-07 17:13:26
+@@ -7,6 +7,9 @@
+ // substep each row takes its bodies' inertia in the world as they stand.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a contact's rows give half of what they kept before each of a
+ // substep's two passes, take their bodies' inertia again after the move, and their friction has no pull to a place.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0010-rolling-resistance.diff: a manifold's rolling
++// resistance is two rows more, solved with its friction: a moment against the two bodies' turning against each other,
++// bounded by the manifold's normal force.
+ use super::{
+     ContactConstraintNormalPartSlim, ContactConstraintTangentPartSlim,
+     ContactConstraintTwistPartSlim,
+@@ -14,6 +17,7 @@
+ #[cfg(feature = "block-solver")]
+ use crate::dynamics::solver::contact_constraint::BLOCK_SOLVER_MIN_CONDITION;
+ use crate::dynamics::solver::manifold_store::ManifoldStore;
++use crate::dynamics::solver::SolverVel;
+ use crate::dynamics::solver::solver_body::SolverBodies;
+ use crate::dynamics::solver::solver_contact_graph::ContactRef;
+ use crate::dynamics::{IntegrationParameters, MultibodyJointSet, RigidBodySet};
+@@ -21,7 +25,7 @@
+ use crate::math::{DIM, MAX_MANIFOLD_POINTS, Real, SIMD_WIDTH, SimdReal, TangentImpulse};
+ use crate::utils::{self, AngularInertiaOps, CrossProduct, DotProduct, ScalarType, SimdLength};
+ use num::Zero;
+-use simba::simd::{SimdBool, SimdPartialOrd, SimdValue};
++use simba::simd::{SimdBool, SimdComplexField, SimdPartialOrd, SimdValue};
+ 
+ /// BaseHalf (0002): half the turn, in radians, of two bodies against each other since the step's start, from which a
+ /// contact of their convex shapes is worked out again at a substep (see `shapes_as_they_stand`): a turn of 0.01°.
+@@ -347,6 +351,41 @@
+         out_constraint.twist_part.impulse_accumulator = SimdReal::zero();
+         out_constraint.twist_part.kept = SimdReal::zero();
+ 
++        // BaseHalf (0010): the rows of rolling resistance. Where the two touch along a line, one row about that line;
++        // where they touch at a point, two rows about the friction's two directions, bounded together. They start from
++        // the angular impulse the manifold kept of the step before, as the friction does.
++        {
++            let zero = SimdReal::zero();
++            let factor = SimdReal::from(array![|ii| manifolds[ii].data.rolling_factor]);
++            let on = factor.simd_gt(zero);
++            let axis = <SimdReal as ScalarType>::Vector::from(gather![|ii| manifolds[ii]
++                .data
++                .rolling_axis
++                .into()]);
++            let line = SimdReal::from(array![|ii| (manifolds[ii].data.rolling_axis
++                != crate::math::Vector::ZERO) as u32 as Real]);
++            let before = <SimdReal as ScalarType>::Vector::from(gather![|ii| manifolds[ii]
++                .data
++                .rolling_impulse
++                .into()]);
++            let rolling = &mut out_constraint.rolling;
++            rolling.on = on.any();
++            rolling.factor = factor.select(on, zero);
++            rolling.line = line;
++            rolling.time = 0.0;
++            rolling.dirs = [tangents1[0] + (axis - tangents1[0]) * line, tangents1[1]];
++            let rows = [SimdReal::splat(1.0), SimdReal::splat(1.0) - line];
++            for j in 0..2 {
++                let dir = rolling.dirs[j];
++                let r = utils::simd_inv(
++                    poses1.ii.transform_vector(dir).gdot(dir) + poses2.ii.transform_vector(dir).gdot(dir),
++                ) * rows[j];
++                rolling.r[j] = r.select(on, zero);
++                rolling.impulse[j] = (before.gdot(dir) * rows[j]).select(on, zero);
++                rolling.kept[j] = zero;
++            }
++        }
++
+         out_builder.local_friction_center1 = poses1.inverse_transform_point(friction_center);
+         out_builder.local_friction_center2 = poses2.inverse_transform_point(friction_center2);
+ 
+@@ -612,6 +651,17 @@
+             twist_part.kept = twist_part.impulse;
+         }
+ 
++        // BaseHalf (0010): rolling resistance gives half of what it kept before each pass, as the friction does; in the
++        // pass before the move the normal impulses stand for half the substep.
++        {
++            let rolling = &mut constraint.rolling;
++            for j in 0..2 {
++                rolling.impulse[j] *= warmstart_coeff;
++                rolling.kept[j] = rolling.impulse[j];
++            }
++            rolling.time = params.dt * 0.5;
++        }
++
+         constraint.cfm_factor = cfm_factor;
+     }
+ 
+@@ -825,7 +875,109 @@
+     }
+ }
+ 
++/// BaseHalf (0010): the rows of a manifold's rolling resistance (see `ContactManifoldData::rolling_factor`): a moment on
++/// the first body and as much the other way on the second, against the turning of the two against each other about lines
++/// of the contact's plane. Each row brings that turning to rest where the moment it takes stays within the bound, as a
++/// row of friction brings a slip to rest; past the bound the moment is the bound, against the turning.
+ #[derive(Copy, Clone, Debug)]
++pub(crate) struct ContactRollingPart<N: ScalarType> {
++    /// The two lines the rows turn about, in the world: where the two touch along a line, that line and a row that does
++    /// nothing; where they touch at a point, the friction's two directions.
++    pub dirs: [N::Vector; 2],
++    /// Each row's share of the two bodies' inertia, 0 for a row that does nothing.
++    pub r: [N; 2],
++    /// The rows' angular impulses on the first body in the pass now solved.
++    pub impulse: [N; 2],
++    /// The half of the substep before's impulses that the rows give the bodies before each of the substep's two passes.
++    pub kept: [N; 2],
++    /// The manifold's `rolling_factor`, 0 where it has no rolling resistance.
++    pub factor: N,
++    /// 1 where the two touch along a line, 0 where at a point.
++    pub line: N,
++    /// Whether any of the manifolds has rolling resistance: the rows of a chunk with none are passed over.
++    pub on: bool,
++    /// The time that the normal impulses of the pass now solved stand for: half the substep before the move, the whole
++    /// after it.
++    pub time: Real,
++}
++
++impl ContactRollingPart<SimdReal> {
++    /// The most angular impulse of the pass now solved: the most moment times the pass's time. With `N` the normal force,
++    /// the normal impulse over the time, the most moment is `factor * N * N^(1/3)` at a point and `factor * N * N^(1/2)`
++    /// along a line.
++    fn bound(&self, normal_impulse: SimdReal) -> SimdReal {
++        let zero = SimdReal::zero();
++        if !(self.time > 0.0) {
++            return zero;
++        }
++        let impulse = normal_impulse.simd_max(zero);
++        let force = impulse / SimdReal::splat(self.time);
++        let grown = force.simd_sqrt() * self.line + force.simd_cbrt() * (SimdReal::splat(1.0) - self.line);
++        self.factor * impulse * grown
++    }
++
++    /// Gives the two bodies the rows' angular impulses `by`.
++    #[inline]
++    fn give(
++        &self,
++        by: [SimdReal; 2],
++        ii1: &<SimdReal as ScalarType>::AngInertia,
++        ii2: &<SimdReal as ScalarType>::AngInertia,
++        solver_vel1: &mut SolverVel<SimdReal>,
++        solver_vel2: &mut SolverVel<SimdReal>,
++    ) {
++        let turn = self.dirs[0] * by[0] + self.dirs[1] * by[1];
++        solver_vel1.angular += ii1.transform_vector(turn);
++        solver_vel2.angular -= ii2.transform_vector(turn);
++    }
++
++    #[inline]
++    pub fn warmstart(
++        &self,
++        ii1: &<SimdReal as ScalarType>::AngInertia,
++        ii2: &<SimdReal as ScalarType>::AngInertia,
++        solver_vel1: &mut SolverVel<SimdReal>,
++        solver_vel2: &mut SolverVel<SimdReal>,
++    ) {
++        if self.on {
++            self.give(self.impulse, ii1, ii2, solver_vel1, solver_vel2);
++        }
++    }
++
++    /// Brings the two bodies' turning against each other about each row's line to rest, one row after the other, then
++    /// takes back what the two rows' impulses together hold past the bound.
++    pub fn solve(
++        &mut self,
++        normal_impulse: SimdReal,
++        ii1: &<SimdReal as ScalarType>::AngInertia,
++        ii2: &<SimdReal as ScalarType>::AngInertia,
++        solver_vel1: &mut SolverVel<SimdReal>,
++        solver_vel2: &mut SolverVel<SimdReal>,
++    ) {
++        if !self.on {
++            return;
++        }
++        let zero = SimdReal::zero();
++        let bound = self.bound(normal_impulse);
++        let mut tried = self.impulse;
++        for j in 0..2 {
++            let turning = self.dirs[j].gdot(solver_vel1.angular - solver_vel2.angular);
++            let by = -(self.r[j] * turning);
++            let mut one = [zero; 2];
++            one[j] = by;
++            self.give(one, ii1, ii2, solver_vel1, solver_vel2);
++            tried[j] += by;
++        }
++        let length = (tried[0] * tried[0] + tried[1] * tried[1]).simd_sqrt();
++        // Where the length is past the bound it is above 0.
++        let within = SimdReal::splat(1.0).select(length.simd_le(bound), bound / length);
++        let held = [tried[0] * within, tried[1] * within];
++        self.give([held[0] - tried[0], held[1] - tried[1]], ii1, ii2, solver_vel1, solver_vel2);
++        self.impulse = held;
++    }
++}
++
++#[derive(Copy, Clone, Debug)]
+ #[repr(C)]
+ pub(crate) struct ContactWithTwistFriction<N: ScalarType> {
+     pub dir1: N::Vector, // Non-penetration force direction for the first body.
+@@ -849,6 +1001,8 @@
+     pub twist_part: ContactConstraintTwistPartSlim<N>,
+     // Distances between the friction center and the contact point.
+     pub twist_dists: [N; MAX_MANIFOLD_POINTS],
++    /// BaseHalf (0010): the rows of rolling resistance.
++    pub rolling: ContactRollingPart<N>,
+ 
+     pub solver_vel1: [u32; SIMD_WIDTH],
+     pub solver_vel2: [u32; SIMD_WIDTH],
+@@ -900,6 +1054,15 @@
+             );
+             twist.r = r.select(twist.r.simd_gt(zero), zero);
+         }
++        // BaseHalf (0010): a row of rolling resistance that does nothing keeps its 0.
++        let rolling = &mut self.rolling;
++        for j in 0..2 {
++            let dir = rolling.dirs[j];
++            let r = utils::simd_inv(
++                ii1.transform_vector(dir).gdot(dir) + ii2.transform_vector(dir).gdot(dir),
++            );
++            rolling.r[j] = r.select(rolling.r[j].simd_gt(zero), zero);
++        }
+         let tp = &mut self.tangent_part;
+         for j in 0..2 {
+             tp.ii_torque_dir1[j] = ii1.transform_vector(tp.torque_dir1[j]);
+@@ -936,6 +1099,8 @@
+         self.tangent_part.impulse = self.tangent_part.kept;
+         let twist = self.twist_part.impulse;
+         self.twist_part.impulse = self.twist_part.kept;
++        let rolling = self.rolling.impulse;
++        self.rolling.impulse = self.rolling.kept;
+ 
+         self.warmstart(bodies);
+ 
+@@ -944,6 +1109,11 @@
+         }
+         self.tangent_part.impulse = tangent + self.tangent_part.kept;
+         self.twist_part.impulse = twist + self.twist_part.kept;
++        // BaseHalf (0010): after the move the normal impulses stand for the whole substep.
++        for j in 0..2 {
++            self.rolling.impulse[j] = rolling[j] + self.rolling.kept[j];
++        }
++        self.rolling.time *= 2.0;
+     }
+ 
+     pub fn warmstart(&mut self, bodies: &mut SolverBodies) {
+@@ -988,6 +1158,8 @@
+                 &mut solver_vel2,
+             );
+         }
++        self.rolling
++            .warmstart(&self.ii1, &self.ii2, &mut solver_vel1, &mut solver_vel2);
+ 
+         bodies.scatter_vels(self.solver_vel1, solver_vel1);
+         bodies.scatter_vels(self.solver_vel2, solver_vel2);
+@@ -1064,6 +1236,16 @@
+                 twist_limit += normal_part.impulse * *dist;
+             }
+ 
++            // BaseHalf (0010): rolling resistance before the friction, as the twist: it changes the turning that the
++            // friction reads at its lever arms. Its bound is by the manifold's normal impulse.
++            self.rolling.solve(
++                tangent_limit,
++                &self.ii1,
++                &self.ii2,
++                &mut solver_vel1,
++                &mut solver_vel2,
++            );
++
+             // Multiply by the friction coefficient.
+             tangent_limit *= self.limit;
+             twist_limit *= self.limit;
+@@ -1126,11 +1308,21 @@
+             friction_world.y.into(),
+             friction_world.z.into(),
+         );
++        // BaseHalf (0010): the angular impulse of rolling resistance on the first body in the last substep, in the world.
++        let rolling_world = utils::canonicalize_zero(
++            self.rolling.dirs[0] * self.rolling.impulse[0] + self.rolling.dirs[1] * self.rolling.impulse[1],
++        );
++        let (rx, ry, rz): ([Real; SIMD_WIDTH], [Real; SIMD_WIDTH], [Real; SIMD_WIDTH]) = (
++            rolling_world.x.into(),
++            rolling_world.y.into(),
++            rolling_world.z.into(),
++        );
+         for ii in 0..SIMD_WIDTH {
+             if !self.manifold_id[ii].is_padding() {
+                 // SAFETY: as below, each lane's manifold belongs to this constraint chunk alone.
+                 let manifold = unsafe { manifolds_all.get_mut(self.manifold_id[ii]) };
+                 manifold.data.friction_impulse = crate::math::Vector::new(fx[ii], fy[ii], fz[ii]);
++                manifold.data.rolling_impulse = crate::math::Vector::new(rx[ii], ry[ii], rz[ii]);
+             }
+         }
+ 
+diff -ru a/src/geometry/contact_pair.rs b/src/geometry/contact_pair.rs
+--- a/src/geometry/contact_pair.rs	2026-12-07 16:59:04
++++ b/src/geometry/contact_pair.rs	2026-12-07 17:06:58
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a contact manifold keeps the
+ // friction impulse the solver gave it in its last step.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0010-rolling-resistance.diff: a contact manifold holds its rolling
++// resistance, which the hook of its solver contacts gives it, and the angular impulse the solver last gave by it.
+ use super::CollisionEvent;
+ use crate::alloc_prelude::*;
+ use crate::dynamics::{RigidBodyHandle, RigidBodySet};
+@@ -587,6 +589,23 @@
+     /// manifold was not solved.
+     #[cfg_attr(feature = "serde-serialize", serde(default))]
+     pub friction_impulse: Vector,
++    /// BaseHalf (0010): the rolling resistance of this manifold, which the hook that modifies its solver contacts gives it
++    /// at each update of its pair, and none (0) unless given. The moment that resists the two bodies' turning against each
++    /// other is at most `rolling_factor * N * (N)^(1/3)` where the two touch at a point and `rolling_factor * N * (N)^(1/2)`
++    /// where they touch along a line, `N` the manifold's normal force: the half-width of a Hertz contact grows with the
++    /// cube root of its load at a point and with the square root along a line.
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub rolling_factor: Real,
++    /// BaseHalf (0010): the line of contact, in the world and of length 1, about which alone the rolling resistance acts
++    /// (a cylinder's side on a flat); zero where the two touch at a point, and it acts about every line of the contact's
++    /// plane alike (a ball).
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub rolling_axis: Vector,
++    /// BaseHalf (0010): the angular impulse of rolling resistance the solver gave the first body of this manifold in the
++    /// last substep it solved, in the world, from which the next step starts; the second body was given as much the other
++    /// way.
++    #[cfg_attr(feature = "serde-serialize", serde(default))]
++    pub rolling_impulse: Vector,
+ }
+ 
+ /// A single solver contact.
+@@ -812,6 +831,9 @@
+             friction: 0.0,
+             restitution: 0.0,
+             friction_impulse: Vector::ZERO,
++            rolling_factor: 0.0,
++            rolling_axis: Vector::ZERO,
++            rolling_impulse: Vector::ZERO,
+         }
+     }
+ 
+diff -ru a/src/geometry/narrow_phase/pair_update.rs b/src/geometry/narrow_phase/pair_update.rs
+--- a/src/geometry/narrow_phase/pair_update.rs	2026-12-07 16:59:04
++++ b/src/geometry/narrow_phase/pair_update.rs	2026-12-07 17:07:24
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a manifold's friction impulse
+ // of the last step is cleared with its solver contacts.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0010-rolling-resistance.diff: a manifold's rolling resistance is cleared
++// with its solver contacts, given by the hook, and its impulse of the last step dropped where it has none.
+ //! The per-pair contact-update kernel shared by `compute_contacts`' serial and
+ //! parallel dispatch paths: contact recycling, pair filtering, manifold
+ //! computation, solver-contact generation, and begin/end-touch bookkeeping.
+@@ -381,6 +383,8 @@
+                 manifold.data.friction = friction;
+                 manifold.data.restitution = restitution;
+                 manifold.data.friction_impulse = crate::math::Vector::ZERO;
++                manifold.data.rolling_factor = 0.0;
++                manifold.data.rolling_axis = crate::math::Vector::ZERO;
+                 manifold.data.relative_dominance =
+                     dominance1.effective_group(&rb_type1) - dominance2.effective_group(&rb_type2);
+                 manifold.data.normal = world_pos1.rotation * manifold.local_n1;
+@@ -413,6 +417,8 @@
+             manifold.data.friction = friction;
+             manifold.data.restitution = restitution;
+             manifold.data.friction_impulse = crate::math::Vector::ZERO;
++            manifold.data.rolling_factor = 0.0;
++            manifold.data.rolling_axis = crate::math::Vector::ZERO;
+             manifold.data.relative_dominance =
+                 dominance1.effective_group(&rb_type1) - dominance2.effective_group(&rb_type2);
+             manifold.data.normal = world_pos1.rotation * manifold.local_n1;
+@@ -509,6 +515,8 @@
+                 let mut modifiable_normal = manifold.data.normal;
+                 let mut modifiable_friction = manifold.data.friction;
+                 let mut modifiable_restitution = manifold.data.restitution;
++                let mut modifiable_rolling_factor = 0.0;
++                let mut modifiable_rolling_axis = crate::math::Vector::ZERO;
+ 
+                 let mut context = ContactModificationContext {
+                     bodies,
+@@ -522,6 +530,8 @@
+                     normal: &mut modifiable_normal,
+                     friction: &mut modifiable_friction,
+                     restitution: &mut modifiable_restitution,
++                    rolling_factor: &mut modifiable_rolling_factor,
++                    rolling_axis: &mut modifiable_rolling_axis,
+                     user_data: &mut modifiable_user_data,
+                 };
+ 
+@@ -532,6 +542,12 @@
+                 manifold.data.friction = modifiable_friction;
+                 manifold.data.restitution = modifiable_restitution;
+                 manifold.data.user_data = modifiable_user_data;
++                manifold.data.rolling_factor = modifiable_rolling_factor;
++                manifold.data.rolling_axis = modifiable_rolling_axis;
++            }
++            // BaseHalf (0010): a manifold without rolling resistance, or one the solver will not see, starts from none.
++            if !(manifold.data.rolling_factor > 0.0) || manifold.data.solver_contacts.is_empty() {
++                manifold.data.rolling_impulse = crate::math::Vector::ZERO;
+             }
+ 
+             // Localize solver contacts: bake skins (and hook-written `dist`) into the anchors, then
+diff -ru a/src/pipeline/physics_hooks.rs b/src/pipeline/physics_hooks.rs
+--- a/src/pipeline/physics_hooks.rs	2026-12-07 16:59:04
++++ b/src/pipeline/physics_hooks.rs	2026-12-07 17:07:15
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0010-rolling-resistance.diff: the hook of a manifold's solver contacts
++// gives the manifold its rolling resistance.
+ #[cfg(feature = "alloc")]
+ use crate::dynamics::{RigidBodyHandle, RigidBodySet};
+ #[cfg(feature = "alloc")]
+@@ -59,6 +61,12 @@
+     /// The restitution coefficient applied to every solver contact of this manifold,
+     /// that can be modified.
+     pub restitution: &'a mut Real,
++    /// BaseHalf (0010): the manifold's rolling resistance, 0 as the hook is called: see
++    /// [`ContactManifoldData::rolling_factor`](crate::geometry::ContactManifoldData::rolling_factor).
++    pub rolling_factor: &'a mut Real,
++    /// BaseHalf (0010): the line of contact about which the rolling resistance acts, zero as the hook is called: see
++    /// [`ContactManifoldData::rolling_axis`](crate::geometry::ContactManifoldData::rolling_axis).
++    pub rolling_axis: &'a mut Vector,
+     /// User-defined data attached to the manifold.
+     // NOTE: we keep this a &'a mut u32 to emphasize the
+     // fact that this can be modified.
+diff -ru a/typescript/src/pipeline/physics_hooks.rs b/typescript/src/pipeline/physics_hooks.rs
+--- a/typescript/src/pipeline/physics_hooks.rs	2026-12-07 16:59:04
++++ b/typescript/src/pipeline/physics_hooks.rs	2026-12-07 17:25:45
+@@ -2,6 +2,9 @@
+ // contact's friction, static or dynamic by how far the contact has slipped, and the speed of its two surfaces, from a
+ // table that JavaScript fills (`RawContactSurfaces`), so that a belt's surface and Coulomb's two coefficients are held by the
+ // solver in its one solve.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0010-rolling-resistance.diff: the table holds each
++// collider's elastic figures, and the hook gives a contact of round shapes its rolling resistance by Hertz's contact and the
++// two materials' loss.
+ use crate::math::RawVector;
+ use crate::utils::{self, FlatHandle};
+ use rapier::dynamics::RigidBodyHandle;
+@@ -107,8 +110,55 @@
+     /// within which a contact's outward normal lies on that face.
+     facing: Vector,
+     within: Real,
++    /// BaseHalf (0010): what its material gives under a load, `(1 - poisson^2) / modulus`, and its loss tangent; none where
++    /// its material's figures are not known.
++    elastic: Option<(Real, Real)>,
+ }
+ 
++/// BaseHalf (0010): what a collider's shape is where a contact lies on it, by the contact's normal out of it.
++enum Face {
++    /// A ball's surface, of this radius.
++    Ball(Real),
++    /// The side of a cylinder of this radius, about this line of the world.
++    Side(Real, Vector),
++    /// A flat face: a box's, or a cylinder's end.
++    Flat,
++}
++
++/// BaseHalf (0010): how far a contact's normal may lie off a box's face's or a cylinder's end's own, or off the plane across
++/// a cylinder's axis, as the sine of the angle, and still be on that face or side.
++const ON_FACE: Real = 1.0e-6;
++
++/// BaseHalf (0010): the face of the collider's shape that a contact with this outward normal lies on; none for a shape
++/// whose surface there is not known to be a ball's, a cylinder's, or flat (a hull of triangles, a mesh, an edge, a rim).
++fn face_of(co: &Collider, outward: Vector) -> Option<Face> {
++    let shape = co.shape();
++    if let Some(ball) = shape.as_ball() {
++        return Some(Face::Ball(ball.radius));
++    }
++    let rotation = co.position().rotation;
++    if let Some(cylinder) = shape.as_cylinder() {
++        let axis = rotation * Vector::Y;
++        let along = axis.dot(outward);
++        if along.abs() <= ON_FACE {
++            return Some(Face::Side(cylinder.radius, axis));
++        }
++        if (outward - axis * along).length() <= ON_FACE {
++            return Some(Face::Flat);
++        }
++        return None;
++    }
++    if shape.as_cuboid().is_some() {
++        for axis in [Vector::X, Vector::Y, Vector::Z] {
++            let axis = rotation * axis;
++            if (outward - axis * axis.dot(outward)).length() <= ON_FACE {
++                return Some(Face::Flat);
++            }
++        }
++    }
++    None
++}
++
+ /// BaseHalf (0003): the surfaces of colliders as the solver's contacts take them: each collider's two coefficients of
+ /// friction and the speed of its face that moves, the two coefficients of a pair of colliders, and how far each pair in
+ /// contact has slipped since it last stood. A collider named here should ask the hook of its contacts
+@@ -162,6 +212,17 @@
+         surface.within = within;
+     }
+ 
++    /// BaseHalf (0010): the collider's material under a load: its Young's modulus, in the world's units of force over
++    /// area, its Poisson's ratio, and its loss tangent, the share of a cycle's elastic energy that turns to heat over 2 pi.
++    /// Two colliders that both have them resist rolling on each other (see `rolling`).
++    pub fn setElastic(&mut self, handle: FlatHandle, modulus: f32, poisson: f32, loss: f32) {
++        self.entry(handle).elastic = if modulus > 0.0 && loss >= 0.0 {
++            Some(((1.0 - poisson * poisson) / modulus, loss))
++        } else {
++            None
++        };
++    }
++
+     /// The coefficients of friction where the two colliders touch, at rest and while they slide, in place of the mean of
+     /// their own.
+     pub fn setPairFriction(
+@@ -196,6 +257,7 @@
+                 velocity: Vector::ZERO,
+                 facing: Vector::ZERO,
+                 within: 1.0,
++                elastic: None,
+             });
+         }
+         slot.as_mut().unwrap()
+@@ -209,6 +271,65 @@
+             .filter(|surface| surface.generation == generation)
+     }
+ 
++    /// BaseHalf (0010): the rolling resistance of a contact of two colliders that both have elastic figures, where the
++    /// two touch as Hertz's contact has it: a ball on a flat or on a ball (a point), or a cylinder's side on a flat or on
++    /// the side of a cylinder that lies along it (a line). The factor of `ContactManifoldData::rolling_factor` and the line
++    /// of contact, zero for a point; none for any other contact.
++    ///
++    /// Under a load `N` two elastic bodies touch over a half-width `a`: at a point `a^3 = 3 N R / (4 E)`, along a line of
++    /// length `L` `a^2 = 4 N R / (pi E L)`, with `1 / R` the sum of the two surfaces' curvatures across the line they roll
++    /// about and `1 / E` the sum of the two materials' `(1 - poisson^2) / modulus` (Hertz). As they roll, the material
++    /// ahead of the contact is pressed and the material behind it let go; a material whose loss tangent `d` is the same at
++    /// every rate gives back less than it took, and the moment against the rolling is `(6 / pi^2) d a N` at a point and
++    /// `(8 / (3 pi)) d a N` along a line (Persson 2010, the rolling of a hard sphere and of a hard cylinder on a
++    /// viscoelastic solid, taken at a loss tangent that does not change with the rate). Where both materials give, `d` is
++    /// the two loss tangents' mean, each weighed by its material's `(1 - poisson^2) / modulus`.
++    fn rolling(
++        ctxt: &ContactModificationContext,
++        co1: Option<&Collider>,
++        co2: Option<&Collider>,
++        surface1: Option<&Surface>,
++        surface2: Option<&Surface>,
++        normal: Vector,
++    ) -> Option<(Real, Vector)> {
++        let (give1, loss1) = surface1?.elastic?;
++        let (give2, loss2) = surface2?.elastic?;
++        let give = give1 + give2;
++        let loss = (give1 * loss1 + give2 * loss2) / give;
++        if !(loss > 0.0) {
++            return None;
++        }
++        let pi = std::f64::consts::PI as Real;
++        // The radius of the two surfaces' curvatures together, and the line of contact where there is one.
++        let (radius, line) = match (face_of(co1?, normal)?, face_of(co2?, -normal)?) {
++            (Face::Ball(one), Face::Ball(other)) => (one * other / (one + other), None),
++            (Face::Ball(one), Face::Flat) | (Face::Flat, Face::Ball(one)) => (one, None),
++            (Face::Side(one, axis), Face::Flat) | (Face::Flat, Face::Side(one, axis)) => (one, Some(axis)),
++            (Face::Side(one, axis), Face::Side(other, along)) if axis.cross(along).length() <= ON_FACE => {
++                (one * other / (one + other), Some(axis))
++            }
++            _ => return None,
++        };
++        match line {
++            None => Some((6.0 / (pi * pi) * loss * (0.75 * radius * give).cbrt(), Vector::ZERO)),
++            Some(axis) => {
++                // The length of the line of contact: how far the contact's points lie apart along it.
++                let mut least = Real::MAX;
++                let mut most = -Real::MAX;
++                for contact in ctxt.solver_contacts.iter() {
++                    let along = ((contact.anchor1 + contact.anchor2) * 0.5).dot(axis);
++                    least = least.min(along);
++                    most = most.max(along);
++                }
++                let length = most - least;
++                if !(length > 0.0) {
++                    return None;
++                }
++                Some((8.0 / (3.0 * pi) * loss * (4.0 * radius * give / (pi * length)).sqrt(), axis))
++            }
++        }
++    }
++
+     /// The contact's surfaces' speeds as its solver contacts' tangent velocity, and its friction, static or dynamic by its
+     /// slip, the slip of this step written into `slipped`.
+     fn modify(
+@@ -227,6 +348,11 @@
+         let co2 = ctxt.colliders.get(ctxt.collider2);
+         let surface1 = self.surface(ctxt.collider1);
+         let surface2 = self.surface(ctxt.collider2);
++        // BaseHalf (0010): the contact's rolling resistance.
++        if let Some((factor, axis)) = Self::rolling(ctxt, co1, co2, surface1, surface2, normal) {
++            *ctxt.rolling_factor = factor;
++            *ctxt.rolling_axis = axis;
++        }
+ 
+         // The speed of each surface in the world where the contact lies on its face that moves, turned with its collider.
+         let moving = |surface: Option<&Surface>, co: Option<&Collider>, outward: Vector| -> Vector {
+diff -ru a/typescript/src.ts/pipeline/physics_hooks.ts b/typescript/src.ts/pipeline/physics_hooks.ts
+--- a/typescript/src.ts/pipeline/physics_hooks.ts	2026-12-07 16:59:04
++++ b/typescript/src.ts/pipeline/physics_hooks.ts	2026-12-07 17:09:04
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0003-contact-surfaces.diff: a collider may ask the hook
+ // that sets its contacts' friction and surface speed from a table of surfaces, `ContactSurfaces`, which `World.step` takes.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0010-rolling-resistance.diff: the table of surfaces takes
++// each collider's elastic figures, by which two round shapes resist rolling on each other.
+ import {RawContactSurfaces} from "../raw";
+ import {RigidBodyHandle} from "../dynamics";
+ import {ColliderHandle} from "../geometry";
+@@ -95,6 +97,16 @@
+      */
+     public setFriction(collider: ColliderHandle, staticFriction: number, dynamicFriction: number) {
+         this.raw.setFriction(collider, staticFriction, dynamicFriction);
++    }
++
++    /**
++     * The collider's material under a load: its Young's modulus, in the world's units of force over area, its Poisson's
++     * ratio, and its loss tangent. Two colliders that both have them resist rolling on each other where a ball lies on a
++     * flat or on a ball, or a cylinder's side on a flat or along a cylinder's side: by the half-width of Hertz's contact
++     * under the load and the share of the work of pressing it that the two materials do not give back.
++     */
++    public setElastic(collider: ColliderHandle, modulus: number, poisson: number, loss: number) {
++        this.raw.setElastic(collider, modulus, poisson, loss);
+     }
+ 
+     /**

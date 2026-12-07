@@ -68,6 +68,13 @@ export declare class ContactSurfaces {
      */
     setFriction(collider: ColliderHandle, staticFriction: number, dynamicFriction: number): void;
     /**
+     * The collider's material under a load: its Young's modulus, in the world's units of force over area, its Poisson's
+     * ratio, and its loss tangent. Two colliders that both have them resist rolling on each other where a ball lies on a
+     * flat or on a ball, or a cylinder's side on a flat or along a cylinder's side: by the half-width of Hertz's contact
+     * under the load and the share of the work of pressing it that the two materials do not give back.
+     */
+    setElastic(collider: ColliderHandle, modulus: number, poisson: number, loss: number): void;
+    /**
      * The speed of the collider's face that moves, against its body, in the collider's own coordinates; the outward
      * normal of that face, in the same coordinates, of length 1; and the cosine of the cone about it within which a
      * contact is on that face.

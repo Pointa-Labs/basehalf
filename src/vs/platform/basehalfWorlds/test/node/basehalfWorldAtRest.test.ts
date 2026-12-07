@@ -104,4 +104,29 @@ suite('BaseHalf worlds: a body at rest on a level floor stays (D219 to D222)', f
 			assert.ok(first < 1e-3 && Math.abs(fifth - first) < 1e-6, `${what} went ${first} mm in its first second and ${fifth} in five`);
 		}
 	});
+
+	test('a cylinder laid on a larger one, the two just touching, is pressed along the line between their axes from its first step', async () => {
+		// Two curved shapes that touch with nothing between them have one nearest point, and no direction from one to the
+		// other: the solver's normal was any direction, and the upper cylinder's ends went 0.0003 and 0.0007 mm sideways and
+		// sank 0.006 and 0.003 mm in the first step (D226). Its normal is found with the two drawn a little apart.
+		const reading = readBaseHalfWorld(JSON.stringify({
+			world: 1, objects: [
+				{ name: 'under', steps: [{ name: 'log', do: 'cylinder', from: [0, -15, -40], to: [0, 15, -40], radius: 40 }] },
+				{ name: 'c', moves: 'free', mass: 20, steps: [{ name: 'roll', do: 'cylinder', from: [0, -15, 10], to: [0, 15, 10], radius: 10 }] }]
+		}));
+		assert.deepStrictEqual(reading.errors, undefined);
+		const { meshes } = await buildBaseHalfWorldMeshes(reading.world!, 'rest.world.json', async () => undefined, undefined);
+		const physics = new BaseHalfWorldPhysics({ world: reading.world!, meshes, actuators: [], engine });
+		const ends: [number, number, number][] = [[0, -15, 10], [0, 15, 10]];
+		const starts = ends.map(end => physics.pointOf('c', end));
+		for (let step = 1; step <= 5; step++) {
+			physics.step();
+			const moved = ends.map((end, index) => physics.pointOf('c', end).map((value, axis) => value - starts[index][axis]));
+			for (const [x, y] of moved) {
+				assert.ok(Math.abs(x) < 1e-9 && Math.abs(y) < 1e-9, `at step ${step} an end went ${x} and ${y} mm sideways`);
+			}
+			assert.ok(Math.abs(moved[0][2] - moved[1][2]) < 1e-9 && moved[0][2] < 0 && moved[0][2] > -0.001, `at step ${step} its ends sank ${-moved[0][2]} and ${-moved[1][2]} mm`);
+		}
+		physics.dispose();
+	});
 });

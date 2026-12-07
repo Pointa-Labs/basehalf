@@ -1474,6 +1474,14 @@ does not say the gap is there.
   "Materials"](world-physics.md#materials), D196): `PLA`, `PETG`, `nylon`,
   `aluminium`, `steel`, `stainless steel`, `brass`, `wood`, `rubber`, and
   `glass`. Its own `density` or `mass` takes the place of its material's. An
+  object may also say how its material gives under a load and what of that
+  it loses, `"elastic": { "modulus": 200, "poisson": 0.303, "loss": 0.003 }`:
+  its Young's modulus in gigapascals, above 0; its Poisson's ratio, above −1
+  and at most 0.5; and its loss tangent, from 0 to 1; the three together,
+  its own or its material's where published sources gave all three, as for
+  `steel` and `glass`. By them a ball or a cylinder resists rolling in a run
+  ([world physics, "Rolling resistance"](world-physics.md#rolling-resistance),
+  D225); a check does not use them. An
   object taken from a file weighs what that file says, unless the world that
   uses it says otherwise. A fastener weighs as steel, 7.85, unless its object
   says otherwise ([fasteners](#fasteners)).

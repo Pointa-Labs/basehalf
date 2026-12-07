@@ -270,6 +270,12 @@ class World implements IBaseHalfPhysicsWorld {
 				this.surfaces.setFriction(made.handle, each.friction, sliding);
 				this.hook(made);
 			}
+			// A shape whose material's elastic figures are known resists rolling on another such, by the solver's hook (D225): its
+			// modulus in the solver's units, a force of the solver over the square of its length.
+			if (each.elastic) {
+				this.surfaces.setElastic(made.handle, each.elastic.modulus / SCALE, each.elastic.poisson, each.elastic.loss);
+				this.hook(made);
+			}
 			if (desc.stands) {
 				const at = made.translationWrtParent() ?? { x: 0, y: 0, z: 0 };
 				kept.push({ collider: made, at: { x: at.x, y: at.y, z: at.z } });

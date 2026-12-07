@@ -397,6 +397,12 @@ export class RawContactSurfaces {
      */
     constructor(still: number, breakLoose: number);
     /**
+     * BaseHalf (0010): the collider's material under a load: its Young's modulus, in the world's units of force over
+     * area, its Poisson's ratio, and its loss tangent, the share of a cycle's elastic energy that turns to heat over 2 pi.
+     * Two colliders that both have them resist rolling on each other (see `rolling`).
+     */
+    setElastic(handle: number, modulus: number, poisson: number, loss: number): void;
+    /**
      * The collider's coefficients of friction at rest and while it slides, the second not above the first.
      */
     setFriction(handle: number, staticFriction: number, dynamicFriction: number): void;
@@ -1851,6 +1857,7 @@ export interface InitOutput {
     readonly rawcontactpair_contactManifold: (a: number, b: number) => number;
     readonly rawcontactpair_numContactManifolds: (a: number) => number;
     readonly rawcontactsurfaces_new: (a: number, b: number) => number;
+    readonly rawcontactsurfaces_setElastic: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly rawcontactsurfaces_setFriction: (a: number, b: number, c: number, d: number) => void;
     readonly rawcontactsurfaces_setPairFriction: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly rawcontactsurfaces_setVelocity: (a: number, b: number, c: number, d: number, e: number) => void;
