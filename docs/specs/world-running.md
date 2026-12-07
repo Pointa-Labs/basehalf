@@ -2823,8 +2823,9 @@ after its key and START were pressed with the pointer:
     which follow their windings: the conveyor's motor draws 0.776 A at the
     end of its first pulse, where it drew 0.943 A at its start, and, with
     its winding's current carried on the bridge's diodes through each gap
-    (D195) along their curve (D206), 0.789 A at most at the end of its
-    second; it turns at some 168 rpm on its wave where it turned near 200;
+    (D195) along their curve (D206), 0.790 A at most at the end of its
+    second (0.789 A until D224, by the shaft's way in a step:
+    world-physics.md, "Units and the step"); it turns at some 168 rpm on its wave where it turned near 200;
     its stall says the current it draws held, up to 0.943 A, which its
     pulses reach a part of.
 33. Trails read with `on` and `name` (D190): several trails of one object,

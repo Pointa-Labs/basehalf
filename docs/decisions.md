@@ -14235,6 +14235,9 @@ physics](specs/world-physics.md#units-and-the-step)).
 - A mass a motor holds to a moving place is on it within 1e-12 m; as the place stops it passes it by 13.53 µm, as a
   critically damped mass does, and by 3.14, 0.83, and 0.21 µm more at 4, 16, and 64 substeps. A stepper's rotor passes
   the last step at a stop by v / (e √(k / J)), 0.0239 mm at 125 mm/s.
+- A shaft's way in a step under a steady torque is v t + a t² / 2 within 4e-6; it was v t + 5/8 a t² at four substeps. A
+  board takes its motor's speed from that way: the trial conveyor's shaft reads 0.091 rad/s in the first millisecond it
+  turns in, where it read 0.114, and its winding's most current 0.7896 A, where it read 0.7889 A.
 - A parcel of 100 g that a belt pressed on a stop with 0.394 N kept 0.20 N once the belt stood (D209). Against a stop of
   no friction it now presses with 0.4905 N and keeps 0.4905 N through 4 s where the board's motor stops the belt from
   133 mm/s, and 0.452 N where the belt runs to its own end at 1.34 m/s. The conveyor's end switch stays closed.
@@ -14255,14 +14258,15 @@ spin within a ten-millionth), `basehalfWorldChainHolds.test.ts` (four substeps, 
 millimetre), the window's build (`basehalfWorldWorkerBuilds.test.ts`). Changed because the old figure was the old
 step's: a trail's path is within 0.025 mm, the rotor's own overshoot by its law, where 0.02 mm had passed by the rotor's
 lag; and the zigzag of the window's trail test has a leg each 3 ms, since a rotor that swings at 306 Hz on its magnets'
-spring does not follow a leg each millisecond.
+spring does not follow a leg each millisecond. The conveyor's test in `basehalfWorldRunning.test.ts` asks 0.790 A of the
+motor's most current where it asked 0.789 A, the old figure being the old step's way of the shaft, on the owner's "你决定吧"
+(2026-12-07) when asked whether to change it; the rest of that test, its end switch that stays closed among it, holds
+unchanged.
 
 **Not done here:** a round body on a body that itself lies free still rolls at 0.0004 to 0.0005 mm/s (one sweep's order
 over a plate's contacts, and the plate's own lean of 7.5e-7 rad under a body off its middle); each pass of the contacts
 repeated until it settles took it to 5e-12 mm/s and is not applied (36 boxes took 25 s, towers rocked:
 `build/basehalf/rapier/README.md`). A contact's lever arms are still the step's start's, each body's to a point of its
 own, so angular momentum changes by 0.5% where bodies strike off their middles. Rolling resistance is proposed in the
-specification's "Unresolved" and not built: it changes what a file says of a material. One test still fails, and is not
-changed here: the conveyor's in `basehalfWorldRunning.test.ts` asks the motor's most current to the milliampere, 0.789
-A, and reads 0.790 A; everything else it asks, the end switch that stays closed among it, now holds. Rapier's contact
-rows without a twist row and its wide joint rows are not adapted; this build uses neither.
+specification's "Unresolved" and not built: it changes what a file says of a material. Rapier's contact rows without a
+twist row and its wide joint rows are not adapted; this build uses neither.

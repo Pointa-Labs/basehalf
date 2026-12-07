@@ -3571,7 +3571,8 @@ holds:
   one drop ended the current at 1.356 ms, 26% after the curve's 1.074 ms;
   the trial's conveyor, coasting on its bridge's diodes between pulses of
   976 Hz, carries 1.8 mA more into each pulse, and its most is 0.789 A
-  where it was 0.787 A. Before D211 a winding whose way opened with no
+  where it was 0.787 A (0.790 A since D224, by its shaft's way in a step:
+  world-physics.md, "Units and the step"). Before D211 a winding whose way opened with no
   diode and no bridge across it ended its current at once, with no finding.
 - **Limits.** A capacitor on its way is not followed in it (above); the
   turning holds for the span, as a winding's does in a state; the voltages

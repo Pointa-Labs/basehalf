@@ -223,8 +223,12 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		// bridge's two switches, 0.9434 A, by the time constant of its way, 3 mH over 6.36 ohms: 0.9434 x (1 - e^(-0.817 / 0.4717))
 		// = 0.7765 A. In the gap of 0.207 ms after it, the bridge's diodes carry that current on against the 6 V and their curve, 1.55 V
 		// for the two at 0.78 A and 1.30 V at 0.1 A, and 0.094 A of it is left when the second pulse begins, which takes it from there:
-		// 1.8 mA more at its end than where the two held 1.6 V at every current (D187, D195, D206).
-		assert.deepStrictEqual(board.currents?.parts?.['J2'], { amps: 0.789, at: 0.502666 });
+		// 1.8 mA more at its end than where the two held 1.6 V at every current (D187, D195, D206). Against it stands what the motor's
+		// turning makes, by the shaft's way in the millisecond before: under the first millisecond's torque, 0.1274 N·m less its
+		// friction's 0.0258 on the rotor's and the parcel's 5.58e-4 kg·m², that way is a t² / 2, 0.091 rad/s over the millisecond, and
+		// the current at the second pulse's end is 0.7896 A. Until D224 a substep took its whole change of speed before its move, the
+		// way read 5/8 of a t², 0.114 rad/s, and the current 0.7889 A.
+		assert.deepStrictEqual(board.currents?.parts?.['J2'], { amps: 0.79, at: 0.502666 });
 		// The parcel met the plate at the belt's speed, 168 rpm at 40 mm a turn: 112 mm/s.
 		const met = report.contacts!.find(contact => contact.a === 'endPlate' && contact.b === 'parcel')!;
 		assert.ok(Math.abs(met.speed - 168 * 40 / 60) < 2 && Math.abs(met.from[0] - closed.closed[0][0]) < 0.002, JSON.stringify(report.contacts));

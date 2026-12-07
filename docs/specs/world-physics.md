@@ -210,7 +210,12 @@ Never meant:
   Rapier as published took the whole change first, solved once with each
   row's push back to its place, moved, and solved once more without it:
   off by the first power, with each joint pushed back by itself after the
-  move. In BaseHalf's Rapier
+  move. A body's way in a step under a steady force was v t and
+  (n + 1) / 2n of a t² at n substeps, 5/8 at four, where it is a t² / 2:
+  the shaft of the trial conveyor's motor, whose way in a millisecond its
+  board takes for its speed, read 0.114 rad/s in the first millisecond it
+  turned in, where a t² / 2 gives 0.091, and its winding's most current
+  0.7889 A, where it is 0.7896 A. In BaseHalf's Rapier
   ([its ninth patch](#rapier-built-from-its-source)):
   - **The joints of a group are solved together.** Each row keeps its force
     apart from what it gives to push its joint back to its place, starts
@@ -2622,10 +2627,10 @@ Besides:
   ([limits](#limits)): friction is solved in both passes and holds a speed,
   so the depth a push built holds the push, and the conveyor's end switch
   stays closed once the belt stands (`basehalfWorldRunning.test.ts`, its
-  conveyor's `times`, 1, as asked). The same test asks the motor's most
-  current to the milliampere, 0.789 A at 0.502666 s, and reads 0.790 A since
-  D224, a thousandth more. The test is the owner's to change, and fails on
-  that figure until then. Left of a real contact's give: a friction that
+  conveyor's `times`, 1, as asked). The same test's most current of the
+  motor is 0.790 A since D224, where it asked 0.789 A: the shaft's way in a
+  step is exact now ([units and the step](#units-and-the-step)), and the
+  test asks the new figure. Left of a real contact's give: a friction that
   holds a place along the surface, with a give of its own.
 - (D209) The rotor's own angular momentum, a ratio less than its armature's
   and in no body ([limits](#limits)).
