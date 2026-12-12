@@ -34,8 +34,9 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 	// The drop of its switches' diodes at the current it is given at, by which a winding's current goes on through it along
 	// their curve (D196, D206).
 	bridge: ['ohms', 'amps', 'inputVolts', 'diodeVolts', 'diodeAmps', 'table', 'source', 'sink'],
-	// Under physics, its holding torque, the speed at which its torque falls to none, its rotor, and its detent torque (D193).
-	stepper: ['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent', 'mass'],
+	// Under physics, its holding torque, its rotor, and its detent torque (D193); its coils' resistance, inductance, and rated
+	// current, and the current its driver holds each at, by which its torque falls with its speed (D238).
+	stepper: ['steps', 'microsteps', 'limit', 'rated', 'ohms', 'henries', 'inputVolts', 'torque', 'inertia', 'detent', 'mass'],
 	// Under physics, its stall torque and its rotor through its gears (D193); its dead band, the change of its pulse within which it
 	// does not move (D214); its motor's currents at its voltage, and its electronics' (D236).
 	servo: ['pulse', 'angle', 'speed', 'volts', 'stall', 'noLoad', 'idle', 'torque', 'inertia', 'mass', 'deadBand'],
@@ -57,9 +58,10 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
  * taken from Pololu's micro metal gearmotor (product #1101, 9.5 g); a typical
  * step driver and its NEMA 17 motor, the motor's holding torque of 0.4 N m,
  * rotor of 54 g cm^2, detent of 0.022 N m, and mass of 280 g taken from
- * MotionKing's catalogue MK1301 Rev. 05 (p. 9, its 17HS4401), the driver's
- * draw of half an ampere and the speed of 1500 rpm at which its torque falls
- * to none round figures; a typical micro servo, its stall torque of
+ * MotionKing's catalogue MK1301 Rev. 05 (p. 9, its 17HS4401), and its
+ * coils' 1.7 A rated, 1.5 ohms, and 2.8 mH from MotionKing's MK1106 Rev. 04
+ * (p. 9, the same motor), its driver set to hold that rated current in each
+ * coil (D238); a typical micro servo, its stall torque of
  * 1.8 kgf cm (0.1765 N m), its 0.1 s for 60 degrees at 4.8 V, and its 9 g
  * taken from Tower Pro's SG90 page, its motor's currents at 4.8 V, 650 mA
  * held, 80 mA turning with nothing on it, and 5 mA at rest, those of a 9 g
@@ -80,10 +82,12 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
  */
 export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05, winding: 0.0005, mass: 9.5 } as const;
 export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, diodeVolts: 0.8, diodeAmps: 1 } as const;
-export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5, torque: 0.4, rpm: 1500, inertia: 54, detent: 0.022, mass: 280 } as const;
+export const BASEHALF_BOARD_STEPPER = { steps: 200, rated: 1.7, ohms: 1.5, henries: 0.0028, torque: 0.4, inertia: 54, detent: 0.022, mass: 280 } as const;
 export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, volts: 4.8, stall: 0.65, noLoad: 0.08, idle: 0.005, torque: 0.1765, inertia: 3000, mass: 9, deadBand: 10 } as const;
 /** The key of the voltage a servo's turning makes against its motor's drive, among the values the solve of the currents takes (D236). */
 export const BASEHALF_BOARD_SERVO_TURNING = '#turning';
+/** The key of the power a stepper's driver takes from its supply, among the values the solve of the currents takes (D238). */
+export const BASEHALF_BOARD_STEPPER_WATTS = '#watts';
 /** A servo pushes with its stall torque from this far from where it is told, in degrees (docs/specs/world-physics.md, "A servo"). */
 export const BASEHALF_BOARD_SERVO_BAND = 5;
 export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05, diodeVolts: 0.7, diodeAmps: 1, drainVolts: 30 } as const;
@@ -174,16 +178,63 @@ export function baseHalfBoardMotorFigures(model: Extract<BaseHalfBoardModel, { i
 	};
 }
 
+/** A stepper's figures (docs/specs/world-physics.md, "A stepper"), each its own or the typical stepper's, said as assumed (D196). */
+export interface IBaseHalfBoardStepperFigures {
+	/** Its holding torque in N·m with both coils at their rated current, as its data sheet gives it, and that current in amperes. */
+	readonly torque: number;
+	readonly rated: number;
+	/** The current its driver holds each coil at, its peak in a turn of its phase, in amperes: its rated current unless given (D238). */
+	readonly limit: number;
+	/** Each coil's resistance in ohms and inductance in henries. */
+	readonly ohms: number;
+	readonly henries: number;
+	/**
+	 * Its torque for an ampere of its coils' current, in N·m, which is also
+	 * the voltage its turning makes in each coil for a radian a second: its
+	 * holding torque over its rated current in both coils, whose torques
+	 * add at right angles, √2 times one's.
+	 */
+	readonly torqueConstant: number;
+	/** Its rotor in kg·m^2, its full steps a turn, and its detent torque in N·m, which holds its shaft while its coils carry nothing. */
+	readonly rotor: number;
+	readonly steps: number;
+	readonly detent: number;
+}
+
+/** A stepper's figures under physics, each its own or the typical stepper's, said as assumed (D196, D238). */
+export function baseHalfBoardStepperFigures(model: Extract<BaseHalfBoardModel, { is: 'stepper' }>): IBaseHalfBoardStepperFigures {
+	const torque = model.torque ?? BASEHALF_BOARD_STEPPER.torque, rated = model.rated ?? BASEHALF_BOARD_STEPPER.rated;
+	return {
+		torque, rated, limit: model.limit ?? rated, ohms: model.ohms ?? BASEHALF_BOARD_STEPPER.ohms, henries: model.henries ?? BASEHALF_BOARD_STEPPER.henries,
+		torqueConstant: torque / (Math.SQRT2 * rated), rotor: (model.inertia ?? BASEHALF_BOARD_STEPPER.inertia) * 1e-7,
+		steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, detent: model.detent ?? BASEHALF_BOARD_STEPPER.detent
+	};
+}
+
 /**
- * A stepper's figures under physics (docs/specs/world-physics.md, "A
- * stepper"): its holding torque in N·m, the speed at which its torque falls
- * to none in rpm, its rotor in kg·m^2, its full steps a turn, and its detent
- * torque in N·m, which holds its shaft while its coils carry nothing: each
- * its own, or the typical stepper's, said as assumed (D196).
+ * The current a stepper's driver holds in its coils, the peak of each in a
+ * turn of its phase, turning at `speed` radians a second from a supply of
+ * `volts` (D238): its limit, or less where the supply cannot push it. Each
+ * coil's current goes as a sine of its phase, `steps / 4` turns of it for a
+ * turn of the shaft, through its resistance and its inductance at that rate
+ * and against what its turning makes, in phase with the current where the
+ * torque is most: the most the supply can push is the current at which the
+ * voltage across the coil, the current's drop and what its turning makes in
+ * line and its inductance's at right angles, is the supply's. Where its
+ * turning makes all of the supply, the supply pushes none. Its limit where
+ * the supply is not known.
  */
-export function baseHalfBoardStepperFigures(model: Extract<BaseHalfBoardModel, { is: 'stepper' }>): { readonly torque: number; readonly rpm: number; readonly rotor: number; readonly steps: number; readonly detent: number } {
-	const torque = model.torque ?? BASEHALF_BOARD_STEPPER.torque;
-	return { torque, rpm: model.rpm ?? BASEHALF_BOARD_STEPPER.rpm, rotor: (model.inertia ?? BASEHALF_BOARD_STEPPER.inertia) * 1e-7, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, detent: model.detent ?? BASEHALF_BOARD_STEPPER.detent };
+export function baseHalfBoardStepperCurrent(figures: IBaseHalfBoardStepperFigures, speed: number, volts: number | undefined): number {
+	if (volts === undefined) {
+		return figures.limit;
+	}
+	const turning = figures.torqueConstant * Math.abs(speed), reactance = figures.steps / 4 * Math.abs(speed) * figures.henries;
+	// (R I + E)^2 + (X I)^2 = V^2 for I.
+	const a = figures.ohms * figures.ohms + reactance * reactance, b = 2 * figures.ohms * turning, c = turning * turning - Math.max(0, volts) * Math.max(0, volts);
+	if (c >= 0) {
+		return 0;
+	}
+	return Math.min(figures.limit, (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a));
 }
 
 /** A servo's figures (docs/specs/world-running.md, "A servo"), each its own or a typical micro servo's (D196). */
@@ -364,6 +415,8 @@ export interface IBaseHalfBoardActuatorMotion {
 	readonly held: boolean;
 	/** A servo's: how hard its loop drives its motor, from -1 to 1 (D236). */
 	readonly drive?: number;
+	/** A stepper's: the torque its coils give its rotor, in N·m (D238). */
+	readonly torque?: number;
 	/** Since when it stands while it is driven, where it is held (D195). */
 	readonly since?: number;
 }
@@ -376,6 +429,8 @@ export interface IBaseHalfBoardActuatorNow {
 	/** A motor's speed, in turns a second; a servo's angle, in degrees. */
 	readonly speed?: number;
 	readonly angle?: number;
+	/** A stepper's steps, forward and back, by which the moments of its steps are told. */
+	readonly steps?: number;
 	/** Whether it stands against an end while it is driven toward it, and since when: pushes less than 10 ms apart, as a wave's pulses, are one stall. */
 	readonly held: boolean;
 	readonly heldSince?: number;
@@ -460,6 +515,17 @@ interface IStepper {
 	stepping: number;
 	previous: number | undefined;
 	shortest: { seconds: number; at: number } | undefined;
+	/**
+	 * Its coils (D238): its figures, its supply's voltage from its last
+	 * following, its speed in radians a second and the torque its coils give
+	 * its rotor in N·m, by which its driver draws from its supply.
+	 */
+	readonly figures: IBaseHalfBoardStepperFigures;
+	volts: number | undefined;
+	speed: number;
+	torque: number;
+	/** A board's stepper alone: the time between its last two steps, by which it turns while it steps. */
+	interval: number | undefined;
 }
 
 interface IServo {
@@ -510,7 +576,7 @@ export class BaseHalfBoardActuators {
 	private readonly sensed = new Map<string, number>();
 	/** The actuators by their parts' names, in the order of the file. */
 	readonly names: readonly string[];
-	/** Whether a part of the board follows time: a motor, a servo, or a body. */
+	/** Whether a part of the board follows time: a motor, a stepper, a servo, or a body. */
 	readonly follows: boolean;
 	/** The bodies of the board with their heaters, thermistors, and fans (docs/specs/world-running.md, "Heat"); nothing for a board without them. */
 	readonly heat: BaseHalfBoardHeat | undefined;
@@ -531,7 +597,7 @@ export class BaseHalfBoardActuators {
 			if (model.is === 'motor') {
 				this.motors.push({ part, figures: baseHalfBoardMotorFigures(model), speed: 0, turns: 0, charge: 0, held: 0, pushing: false, pushingSince: undefined, most: undefined, turning: new Spans(), stalls: new Spans(STALL_JOIN) });
 			} else if (model.is === 'stepper') {
-				this.steppers.push({ part, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, microsteps: model.microsteps, high: false, last: 0, turns: 0, forward: 0, back: 0, ignored: 0, lost: 0, stepping: model.microsteps ?? 1, previous: undefined, shortest: undefined });
+				this.steppers.push({ part, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, microsteps: model.microsteps, high: false, last: 0, turns: 0, forward: 0, back: 0, ignored: 0, lost: 0, stepping: model.microsteps ?? 1, previous: undefined, shortest: undefined, figures: baseHalfBoardStepperFigures(model), volts: undefined, speed: 0, torque: 0, interval: undefined });
 			} else if (model.is === 'servo') {
 				const travel = model.angle ?? BASEHALF_BOARD_SERVO.angle;
 				this.servos.push({ part, pulse: model.pulse ?? BASEHALF_BOARD_SERVO.pulse, travel, band: baseHalfBoardServoBand(model), figures: baseHalfBoardServoFigures(model), volts: undefined, drive: 0, speed: 0, angle: travel / 2, target: undefined, turns: 0, high: false, rose: undefined, pulses: 0, width: undefined, held: 0, pushing: false, pushingSince: undefined, stalls: new Spans(STALL_JOIN), followed: 0 });
@@ -549,7 +615,9 @@ export class BaseHalfBoardActuators {
 		this.names = circuit.parts.filter(part => part.model.is === 'motor' || part.model.is === 'stepper' || part.model.is === 'servo').map(part => part.name);
 		const heat = new BaseHalfBoardHeat(circuit, air, found);
 		this.heat = heat.any ? heat : undefined;
-		this.follows = this.motors.length > 0 || this.servos.length > 0 || this.heat !== undefined;
+		// A stepper is followed for its supply's voltage, through which its driver pushes its coils' current, and alone, for when it
+		// stands (D238).
+		this.follows = this.motors.length > 0 || this.servos.length > 0 || this.steppers.length > 0 || this.heat !== undefined;
 	}
 
 	/** Whether the board has a part that the run of the circuit reads or follows: what has none needs nothing of this. */
@@ -618,7 +686,8 @@ export class BaseHalfBoardActuators {
 	 * What the inputs of the steppers and the servos read at a moment, after
 	 * a change of the circuit: a stepper steps at each rising edge of `STEP`,
 	 * and a servo takes a command at each fall of `SIG`. Answers whether what
-	 * the currents take of them changed: a servo that begins to move.
+	 * the currents take of them changed: a servo that begins to move, and a
+	 * board's stepper alone whose steps go at another speed (D238).
 	 */
 	read(level: (part: IBaseHalfBoardCircuitPart, pin: string) => BaseHalfBoardLevel, at: number): boolean {
 		let changed = false;
@@ -634,7 +703,9 @@ export class BaseHalfBoardActuators {
 			}
 			stepper.high = high;
 			if (high) {
+				const watts = this.stepperWatts(stepper);
 				this.step(stepper, level, at);
+				changed = changed || this.stepperWatts(stepper) !== watts;
 			}
 		}
 		for (const servo of this.servos) {
@@ -713,6 +784,11 @@ export class BaseHalfBoardActuators {
 		if (stepper.previous !== undefined && (!stepper.shortest || at - stepper.previous < stepper.shortest.seconds * (1 - 1e-9))) {
 			stepper.shortest = { seconds: at - stepper.previous, at: stepper.previous };
 		}
+		// A board's stepper alone turns by its steps: at the speed of its last two, by which its coils carry what they do (D238).
+		if (!this.world && stepper.previous !== undefined && at > stepper.previous) {
+			stepper.interval = at - stepper.previous;
+			stepper.speed = 2 * Math.PI * Math.abs(by) / stepper.interval;
+		}
 		stepper.previous = at;
 	}
 
@@ -724,12 +800,21 @@ export class BaseHalfBoardActuators {
 	 * in watts. A body takes its fans' loss at their speed over that time.
 	 * Answers whether what the currents take of them changed.
 	 */
-	follow(at: number, across: (part: string) => number | undefined, watts: (heater: string) => number | undefined = () => undefined, supplied: (part: IBaseHalfBoardCircuitPart) => number | undefined = () => undefined): boolean {
+	follow(at: number, across: (part: string) => number | undefined, watts: (heater: string) => number | undefined = () => undefined, supplied: (part: IBaseHalfBoardCircuitPart, pin: 'VCC' | 'VM') => number | undefined = () => undefined): boolean {
 		let changed = false;
 		for (const servo of this.servos) {
 			changed = this.followServo(servo, at) || changed;
 			// Its supply's voltage from now on, at which it turns until it is next followed (D236).
-			servo.volts = this.worked ? supplied(servo.part) : undefined;
+			servo.volts = this.worked ? supplied(servo.part, 'VCC') : undefined;
+		}
+		for (const stepper of this.steppers) {
+			// Its driver's supply from now on, through which it pushes its coils' current (D238); a board's stepper alone stands once
+			// it has not stepped for twice the time between its last two steps.
+			stepper.volts = this.worked ? supplied(stepper.part, 'VM') : undefined;
+			if (!this.world && stepper.speed !== 0 && stepper.previous !== undefined && stepper.interval !== undefined && at - stepper.previous > 2 * stepper.interval) {
+				stepper.speed = 0;
+				changed = true;
+			}
 		}
 		const time = at - this.followed;
 		if (!(time > 0)) {
@@ -872,6 +957,19 @@ export class BaseHalfBoardActuators {
 	 * the voltage its turning makes, and a thermistor's resistance as the
 	 * circuit is worked out with it.
 	 */
+	/**
+	 * The power a stepper's driver takes from its supply (D238): its coils'
+	 * current, the peak of each, loses its square times their resistance in
+	 * the two (each carries half that square on the mean), and its coils do
+	 * the work of their torque at its speed, which comes back where its rotor
+	 * drives them. The circuit draws it while its driver is enabled and has
+	 * power.
+	 */
+	private stepperWatts(stepper: IStepper): number {
+		const current = baseHalfBoardStepperCurrent(stepper.figures, stepper.speed, stepper.volts);
+		return Math.max(0, current * current * stepper.figures.ohms + stepper.torque * stepper.speed);
+	}
+
 	variables(): ReadonlyMap<string, number> {
 		const values = new Map<string, number>();
 		for (const motor of this.motors) {
@@ -883,6 +981,11 @@ export class BaseHalfBoardActuators {
 		// What each output of a sensor reads, by which the solve gives its voltage (D195).
 		for (const [output, reads] of this.sensed) {
 			values.set(output, reads);
+		}
+		// What each stepper's driver takes from its supply (D238): what its coils' current loses in their resistance, and the work
+		// its coils do on its rotor.
+		for (const stepper of this.steppers) {
+			values.set(`${stepper.part.name}${BASEHALF_BOARD_STEPPER_WATTS}`, this.stepperWatts(stepper));
 		}
 		// How hard each servo's loop drives its motor, and the voltage its turning makes against it (D236).
 		for (const servo of this.servos) {
@@ -928,14 +1031,19 @@ export class BaseHalfBoardActuators {
 		}
 		const stepper = this.steppers.find(each => each.part.name === part);
 		if (stepper) {
+			// How fast it turns and the torque its coils give its rotor, by which its driver draws (D238).
+			const watts = this.stepperWatts(stepper);
 			stepper.turns = motion.turns;
-			return false;
+			stepper.speed = motion.speed * 2 * Math.PI;
+			stepper.torque = motion.torque ?? 0;
+			return this.stepperWatts(stepper) !== watts;
 		}
 		const servo = this.servos.find(each => each.part.name === part);
 		if (servo) {
 			const moving = this.servoDrives(servo);
+			const drawn = [servo.drive, servo.speed];
 			servo.turns = motion.turns;
-			// How hard its loop drives its motor and how fast it turns, as the physics has them (D236).
+			// How hard its loop drives its motor and how fast it turns, as the physics has them (D236): what its motor draws follows them.
 			servo.drive = motion.drive ?? 0;
 			servo.speed = motion.speed * 2 * Math.PI;
 			// It stands where the physics has it: within its dead band of where it is told it does not drive (D214).
@@ -947,7 +1055,7 @@ export class BaseHalfBoardActuators {
 			}
 			servo.pushing = motion.held;
 			servo.stalls.set(motion.held, motion.held ? motion.since ?? at : at);
-			return this.servoDrives(servo) !== moving;
+			return this.servoDrives(servo) !== moving || servo.drive !== drawn[0] || (servo.drive !== 0 && servo.speed !== drawn[1]);
 		}
 		return false;
 	}
@@ -1009,7 +1117,7 @@ export class BaseHalfBoardActuators {
 		}
 		const stepper = this.steppers.find(each => each.part.name === part);
 		if (stepper) {
-			return { is: 'stepper', turns: stepper.turns, held: false };
+			return { is: 'stepper', turns: stepper.turns, steps: stepper.forward + stepper.back, held: false };
 		}
 		const servo = this.servos.find(each => each.part.name === part);
 		const since = servo?.pushing ? servo.stalls.since ?? servo.pushingSince : undefined;

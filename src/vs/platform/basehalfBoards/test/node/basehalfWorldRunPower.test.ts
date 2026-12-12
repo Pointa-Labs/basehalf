@@ -154,10 +154,12 @@ suite('BaseHalf boards: a key that latches powers a world\'s board, and what its
 		});
 		const turning = world({ world: 1, parameters: { x: 0 }, objects: [{ name: 'pcb', board: 'axis.board.json' }], drives: [{ part: 'pcb.U2', joint: 'x', per: 8 }] });
 		const report = runBaseHalfWorld(turning, [{ object: 'pcb', circuit: board, firmware }], stepping, { for: 1, presses: [] });
-		// From where its rotor's speed is first steady, a few milliseconds after its first step, to its last: its 0.5 A while it is enabled,
-		// and the supply's 0.5 A and the chip's 0.65 mA at 1 MHz and 5 V.
+		// From where its rotor's speed is first steady, a few milliseconds after its first step, to its last (D238): what its coils lose,
+		// their 1.7 A held in each, peak, through 1.5 ohms in the two, 4.335 W, at 12 V, since at 300 rpm the supply still pushes all of
+		// that current against what its turning makes and its inductance; nothing turns its load, so its coils' work is none on the mean.
+		// The supply's is that and the chip's 0.65 mA at 1 MHz and 5 V.
 		const { from, to, ...steady } = (report.boards['pcb'].actuators!['U2'] as { steady: { from: number; to: number } }).steady;
-		assert.deepStrictEqual(steady, { rpm: 300, amps: 0.5, supplies: { J1: 0.501 } });
+		assert.deepStrictEqual(steady, { rpm: 300, amps: 0.361, supplies: { J1: 0.362 } });
 		assert.ok(from >= 0.101 && from <= 0.11 && to >= 0.599 && to <= 0.6, JSON.stringify([from, to]));
 	});
 

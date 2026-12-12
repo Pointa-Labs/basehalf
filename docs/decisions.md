@@ -14926,6 +14926,63 @@ the end (world physics, "Problem").
 comes to the end at 0.092 s, where its motor's law puts it, the run gives the end in `ends`, and the finding `stalled`
 says the end holds it. The module is 2,384,380 bytes.
 
+## D238 — A stepper's torque is its coils' current, which its driver holds as far as its supply pushes it (NEW, 2026-12-13)
+
+**Asked.** The round of the laws of electricity (D234): "我们现在要做的是电学的物理规律". After the servo (D236), the
+stepper.
+
+**Found.** A stepper's torque was its holding torque at rest, falling in proportion to its speed to none at a round
+1500 rpm, on any supply; its driver drew a round 0.5 A from `VM` whatever it did. So a printer on 12 V kept its steps
+where it would lose them, one on 24 V gained nothing, and its supply never carried what its motors did. A data sheet's
+holding torque is of both coils at their rated current, which a chopper driver set to that current does not give.
+
+**Decision.**
+- Its figures are its coils': `rated` (1.7 A), `ohms` (1.5) and `henries` (0.0028) a phase, the 17HS4401's in
+  MotionKing's MK1106 Rev. 04 (p. 9), and `limit`, the current its driver holds in each coil, the peak of its sine
+  through a turn of its phase, its `rated` unless given. `rpm` and `amps` are gone.
+- Its torque for an ampere, the voltage its turning makes in a coil for a radian a second, is its holding torque over
+  √2 times its rated current: 0.166 N·m an ampere, 0.283 N·m at its limit. Its driver pushes that current from the
+  voltage of its `VM` over its `GND` as the run has it, through each coil's resistance and, at `steps` / 4 turns of
+  its phase a turn, its inductance, against what its turning makes in phase with it: the most is where
+  (R I + Kt ω)² + (Np ω L I)² = V². Its torque is Kt times the less of that and its limit. Pull-out is not a figure:
+  the default motor keeps its torque to some 300 rpm on 12 V and 700 on 24 V.
+- Its coils pull its rotor by that torque times the sine of its lag in the turn of its phase. Within a full step that
+  is the spring of D224 with its damping, as before; beyond, the sine without the damping, so a rotor that slips falls
+  back from its steps as its load holds it. Before, the spring held at its most to two full steps, and a rotor ahead by
+  more than two was pulled on ahead.
+- Its driver draws what its coils take: the square of their current times their resistance in the two, and the work
+  of their torque as each step of the physics begins at its speed, which is not drawn where its load drives it. A
+  board's stepper alone turns at its steps' speed and does no work, and stands once it has not stepped for twice the
+  time between its last two steps. A board with a stepper follows time, for its supply's voltage and that standing, and
+  the run works the currents out again where the draw changes, at the very step on a board alone; its report's steady
+  stretch of a stepper is still sampled at its steps only.
+- The tests' bound on a stepper's overshoot at a corner follows: 0.0284 mm at 125 mm/s for 14.1 N·m a radian, where
+  0.0239 was for 20.
+
+**Checked.** `basehalfWorldStepperCoils.test.ts`, criterion 92: a stepper at an eighth whose steps go to 500 rpm in
+0.5 s turns a disc against a bearing of 0.2 N·m. On 24 V it keeps every step, six and a quarter turns, and its supply
+gives over the second its coils' 4.335 W and the bearing's work within 1%; on 12 V, whose current gives 0.149 N·m at
+500 rpm, it loses its steps at 0.45 s, where the law puts its torque below the bearing's at 0.43 s. A board's stepper
+at rest on 12 V draws 0.361 A; stepped alone at 600 rpm, where 12 V pushes 0.493 A through its coils, 0.0303 A, and
+0.361 again once it stands. The test printer's axis draws most, 0.717 A, 2 ms into its move away from its switch,
+below the 0.824 A of its coils' loss and their most torque at its speed.
+
+## D239 — A motor's place on a hinge is given within a turn of the solver's angle (NEW, 2026-12-13)
+
+**Asked.** The round of the laws of electricity (D234): "我们现在要做的是电学的物理规律". Found while testing D238.
+
+**Found.** A stepper whose steps were told at 500 rpm turned a disc on a hinge at 917 rpm, four turns ahead of its
+steps. The solver has a hinge's angle within a half turn either way and corrects a motor's place by at most a turn;
+the physics gave the place as the angle taken past a turn. From 540 degrees the place was a whole turn off the angle
+the solver measured it from, and the spring pulled at its most the wrong way. A stepper on a hinge that turns a wheel or
+a table more than a turn and a half was wrong; a slide and a rotor of its own are not angles and were right.
+
+**Decision.** A motor's place on a hinge goes to the solver less the whole turns the hinge has made, by its angle taken
+past a turn: within a half turn of the solver's angle, which it measures from by at most a turn.
+
+**Checked.** Criterion 92's disc on 24 V turns its six and a quarter turns with every step, where it ran four turns
+ahead.
+
 ## D252 — A lead screw's thread holds its nut or lets it go by its lead, its flank, and the friction of its two surfaces (NEW, 2026-12-13)
 
 **Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"

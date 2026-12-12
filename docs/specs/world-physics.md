@@ -103,6 +103,8 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D233](../decisions.md#d233--a-joint-without-ends-whose-friction-is-0-is-a-joint-that-nothing-holds-new-2026-12-12),
 [D236](../decisions.md#d236--a-servo-is-a-dc-motor-behind-its-gears-and-its-own-bridge-its-torque-its-speed-and-its-current-follow-its-supply-and-its-load-new-2026-12-13),
 [D237](../decisions.md#d237--a-motor-pushes-into-its-joints-end-and-a-joint-stands-at-its-end-where-its-end-holds-it-new-2026-12-13),
+[D238](../decisions.md#d238--a-steppers-torque-is-its-coils-current-which-its-driver-holds-as-far-as-its-supply-pushes-it-new-2026-12-13),
+[D239](../decisions.md#d239--a-motors-place-on-a-hinge-is-given-within-a-turn-of-the-solvers-angle-new-2026-12-13),
 [D252](../decisions.md#d252--a-lead-screws-thread-holds-its-nut-or-lets-it-go-by-its-lead-its-flank-and-the-friction-of-its-two-surfaces-new-2026-12-13)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
@@ -1350,18 +1352,22 @@ follows from its lead, its flank, and the friction of its two surfaces.
 - **Its steps** move where its rotor is told to be: each microstep moves the
   told place by one microstep (world-running.md, "A stepper"). Its rotor is
   pulled toward the told place by its magnets, with a stiffness of its
-  holding torque times its steps over 4 (its rotor's teeth) for each radian,
-  damped critically for its rotor and what its joint moves together, as its
-  driver's control of its current damps it, up to the torque it has at its
-  speed. The solver's spring is given the place the steps were told as the
-  step started and the speed they went at in it, and holds the place that
-  moves on at that speed through the substeps (D224): the rotor follows the
-  steps with no lag while they go steadily, and passes the last at a stop
-  as a critically damped mass does, by the steps' speed over e times its
-  frequency on the spring, v / (e √(k / J)): 0.0239 mm at 125 mm/s for a
-  rotor of 54 g·cm² on 20 N·m a radian and 40 mm a turn. Until D224 the
-  spring held one place through the step, the steps' at the mean of the
-  substeps' starts, which left the rotor some micrometres off them.
+  coils' torque at its speed (below) times its steps over 4 (its rotor's
+  teeth) for each radian, damped critically for its rotor and what its joint
+  moves together, as its driver's control of its current damps it, up to
+  that torque. The solver's spring is given the place the steps were told
+  as the step started and the speed they went at in it, and holds the place
+  that moves on at that speed through the substeps (D224): the rotor follows
+  the steps with no lag while they go steadily, and passes the last at a
+  stop as a critically damped mass does, by the steps' speed over e times
+  its frequency on the spring, v / (e √(k / J)): 0.0284 mm at 125 mm/s for
+  a rotor of 54 g·cm² on 14.1 N·m a radian (0.283 N·m times 50 teeth) and
+  40 mm a turn. Until D224 the spring held one place through the step, the
+  steps' at the mean of the substeps' starts, which left the rotor some
+  micrometres off them. On a hinge the solver has the joint's angle within a
+  half turn either way and takes a motor's place within a turn of it: the
+  place is given less the whole turns the hinge has made (D239), so a
+  stepper turns a wheel through any number of turns.
 - **Its coils off** (its driver not enabled, or without power), its
   `detent` torque holds its shaft as a friction does: a twentieth of its
   holding torque unless given, as a data sheet's 0.02 N·m of a motor of 0.4.
@@ -1371,14 +1377,42 @@ follows from its lead, its flank, and the friction of its two surfaces.
   coils hold it again, they hold it at the place of their phase nearest its
   rotor, four full steps apart, and its steps count on from there: none is
   lost.
-- **Its torque** is its holding torque `torque` (N·m, 0.4 unless given: a
-  stepper of 200 steps 40 mm long) at rest, falling in proportion to its
-  speed to none at `rpm` (1500 unless given): its pull-out torque.
+- **Its torque is its coils' current** (D238). Its torque for an ampere,
+  which is also the voltage its turning makes in a coil for a radian a
+  second, is its holding torque `torque` (0.4 N·m unless given) over its
+  rated current `rated` (1.7 A) in both coils, whose torques add at right
+  angles: 0.4 / (√2 × 1.7) = 0.166 N·m an ampere. Its driver holds `limit`
+  in each coil (its `rated` unless given), the peak of the sine each
+  carries through a turn of its phase, as a chopper driver does, so its
+  torque at rest is 0.166 × 1.7 = 0.283 N·m: the holding torque of a data
+  sheet is of both coils at their rated current, which a driver at that
+  limit does not give. Its driver pushes that current from the voltage of
+  its `VM` over its `GND` as the run has it: through each coil's resistance
+  `ohms` (1.5) and, at a speed ω, its inductance `henries` (0.0028) at
+  `steps` / 4 turns of its phase a turn, against what its turning makes, in
+  phase with the current. The most current the supply pushes is where
+  (R I + Kt ω)² + (Np ω L I)² = V², and its torque is Kt times the less of
+  that and `limit`: its pull-out torque, which falls with its speed as its
+  supply lets it. The default motor keeps its 0.283 N·m to some 300 rpm on
+  12 V and gives 0.149 at 500 and none by 700; on 24 V it keeps it to some
+  700 rpm. Without the voltage of its supply, its torque is its limit's at
+  every speed.
+- **Its coils' pull** at a lag λ of its rotor behind where it is told is
+  their torque times sin(Np λ), Np = `steps` / 4: the spring above is its
+  form within a full step (D238). Beyond a full step its pull is that sine,
+  which falls to none at two full steps, and its driver's damping no longer
+  holds its rotor to its steps' speed: a rotor that slips falls back from
+  its steps as its load holds it.
 - **It loses steps** where the told place runs more than two full steps
   ahead of its rotor or behind it: its rotor falls back to the next place its
   magnets hold, four full steps away, as a real stepper does, and the
   firmware's count no longer is where it stands. The steps lost are counted
   in its `lost`, and `lost steps` is found.
+- **Its driver draws** from its supply what its coils take (D238; world-
+  running.md, "A stepper"): their current loses its square times `ohms` in
+  the two coils, each carrying half its peak's square on the mean, and their
+  torque on its rotor as each step of the physics begins does work at its
+  speed, which comes back where its load drives it and is then not drawn.
 - **Its rotor's inertia** is `inertia` in g·cm² (54 unless given).
 - A stepper's joint is sensed where its steps tell it (Senses).
 
@@ -2718,10 +2752,18 @@ limits.
   millisecond, so its corners are cut by the way of a millisecond where the
   next move begins in the millisecond the last ends in.
 - A stepper's spring is critically damped and a motor's friction one
-  coefficient: a real stepper rings longer at its resonance. A lead screw's
-  own friction is its `thread`'s (D252); without one, a drive's `per` is a
-  screw of no friction, and its joint's `friction` where the file gives one
-  (D209) and its stepper's detent are all that hold it.
+  coefficient: a real stepper rings longer at its resonance. Within a full
+  step of its steps that damping holds a slipping rotor toward their speed,
+  so a stepper that lost its steps under a load turns on slowly where a real
+  one stands and hums. A lead screw's own friction is its `thread`'s (D252);
+  without one, a drive's `per` is a screw of no friction, and its joint's
+  `friction` where the file gives one (D209) and its stepper's detent are
+  all that hold it.
+- A stepper's steps reach the physics once a millisecond, as so many in that
+  millisecond: steps that come 75 µs apart are 13 in one millisecond and 14
+  in the next, and its rotor's speed follows that by some 3% where the real
+  rotor's does not. A steady stretch of its report is of steps no faster
+  than one a millisecond, or of a steady count in each.
 - **A screw's thread** (D252):
   - its nut and screw are rigid and fit without play: the flank the nut
     presses changes at once where the load turns, with no backlash to cross;
@@ -3139,6 +3181,13 @@ limits.
     gears' friction solved with the joint, pushes into the end and stands
     at it: the run gives the end in the joint's `ends` when it comes there,
     and the finding `stalled` says the end holds it.
+92. (D238, D239) A typical stepper at an eighth, its steps from none to 500
+    rpm in 0.5 s, turns a disc on a hinge whose bearing holds 0.2 N·m. On
+    24 V, whose current its coils keep to 700 rpm, its shaft turns six and a
+    quarter turns, every step, and its supply gives over the second what its
+    coils lose and the bearing's work, within 1%. On 12 V it loses its steps
+    once its coils' torque at its speed falls short of the bearing's, some
+    430 rpm, and the run says `lost steps` within 0.05 s of then.
 94. (D252) A drive's `thread` is read by its standard: `Tr8x2` has a pitch
     of 2 mm, a pitch diameter of 7 mm, and a flank of 15 degrees; `M8` and
     `M10x1` are metric, of 30; a lead that is no whole number of pitches, a
@@ -3252,6 +3301,11 @@ limits.
   of criterion 82.
 - A joint without ends and of no friction (D233): criterion 89 in
   `basehalfWorldJointFriction.test.ts` and `basehalfWorldRunFile.test.ts`.
+- The laws of the actuators' electricity: a servo's motor (D236), criterion
+  90 in `basehalfWorldServoMotor.test.ts`; a motor at its joint's end
+  (D237), criterion 91 in `basehalfWorldRun.test.ts`; a stepper's coils and
+  a hinge's turns (D238, D239), criterion 92 in
+  `basehalfWorldStepperCoils.test.ts`, each figure worked by hand there.
 - The shape a moving solid touches by (D228): criterion 80 in
   `basehalfWorldConvexPieces.test.ts`, the pieces of solids given as
   triangles, and in `basehalfWorldTouchShapes.test.ts`, each scene a world

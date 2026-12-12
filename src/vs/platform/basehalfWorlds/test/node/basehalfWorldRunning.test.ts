@@ -286,7 +286,11 @@ suite('BaseHalf worlds: a world runs its boards\' firmware, and its joints move 
 		assert.deepStrictEqual([stepper.microsteps, stepper.steps, stepper.lost], [16, { forward: 4000, back: 9560 }, 0]);
 		assert.ok(Math.abs(stepper.fastest.hertz - 10000) < 20, String(stepper.fastest.hertz));
 		assert.strictEqual((report.senses!['pcb.J3'] as { times: number }).times, 1);
-		assert.deepStrictEqual(report.boards['pcb'].currents?.parts?.['U2'], { amps: 0.5, at: 0 });
+		// Its driver draws what its coils lose, 0.361 A at 12 V, and the work its coils do on its rotor (D238): most as they start it
+		// away from the switch, at most their 0.283 N·m at the 19.6 rad/s of 10 kHz in sixteenths, 0.824 A in all.
+		const drawn = report.boards['pcb'].currents?.parts?.['U2'] as { amps: number; at: number };
+		const away = moves.find(move => move.start < 1 && move.end > 50)!;
+		assert.ok(drawn.amps > 0.361 && drawn.amps <= 0.824 && drawn.at >= away.from && drawn.at - away.from < 0.01, JSON.stringify([drawn, away]));
 
 		// With the switch where the carriage never comes, it is stepped on into the end at 0, where it falls back four full steps at a
 		// time, and comes to its end again.

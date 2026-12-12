@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO_TURNING, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves, baseHalfBoardServoFigures } from './basehalfBoardActuators.js';
+import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO_TURNING, BASEHALF_BOARD_STEPPER_WATTS, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc, baseHalfBoardDcOver } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve, baseHalfBoardSaturationCurve } from './basehalfBoardDiode.js';
@@ -147,8 +147,14 @@ interface IActuated {
 	readonly motors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly henries: number }[];
 	/** A bipolar bridge's switches are curves, its source's and its sink's, with its clamp diode across each switch that drives (D235). */
 	readonly bridges: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly amps: number | undefined; readonly bipolar?: { readonly source: BaseHalfBoardCurve; readonly sink: BaseHalfBoardCurve; readonly clamp: BaseHalfBoardCurve } }[];
-	/** A stepper draws what it draws from its supply, as a resistance that draws it at the supply that holds it. */
+	/** A part that draws what it draws from its supply, as a resistance that draws it at the supply that holds it. */
 	readonly draws: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly supply: 'VM' | 'VCC'; readonly ohms: number }[];
+	/**
+	 * A stepper's driver (D238): a resistance that takes at the voltage of
+	 * the supply that holds its `VM` the power its coils take, that of its
+	 * coils' current at rest unless the run gives it.
+	 */
+	readonly steppers: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly watts: number }[];
 	/** A servo: its motor's winding, which its own bridge drives from its VCC, and what its electronics draw at rest (D236). */
 	readonly servos: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly idleOhms: number }[];
 	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number | undefined; readonly pulse: number | undefined; readonly pulseSeconds: number | undefined }[];
@@ -629,7 +635,7 @@ export class BaseHalfBoardCurrents {
 		this.ambient = setup.ambient ?? BASEHALF_BOARD_AMBIENT;
 		this.worked = electrical.unknown.length === 0;
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
-		const actuated: { [K in keyof IActuated]: IActuated[K][number][] } = { motors: [], bridges: [], draws: [], servos: [], mosfets: [], potentiometers: [], sensors: [], encoders: [], heaters: [], thermistors: [] };
+		const actuated: { [K in keyof IActuated]: IActuated[K][number][] } = { motors: [], bridges: [], draws: [], steppers: [], servos: [], mosfets: [], potentiometers: [], sensors: [], encoders: [], heaters: [], thermistors: [] };
 		this.actuated = actuated;
 		for (const part of circuit.parts) {
 			for (const [pin, node] of part.nodes) {
@@ -681,7 +687,10 @@ export class BaseHalfBoardCurrents {
 						actuated.servos.push({ part, ohms: figures.ohms, idleOhms: (baseHalfBoardSupplyVolts(circuit, nodeOf(part, 'VCC')) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN) / figures.idle });
 						break;
 					}
-					actuated.draws.push({ part, supply: 'VM', ohms: (baseHalfBoardSupplyVolts(circuit, nodeOf(part, 'VM')) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN) / (model.amps ?? BASEHALF_BOARD_STEPPER.amps) });
+					if (model.is === 'stepper') {
+						const figures = baseHalfBoardStepperFigures(model);
+						actuated.steppers.push({ part, volts: baseHalfBoardSupplyVolts(circuit, nodeOf(part, 'VM')) ?? BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, watts: figures.limit * figures.limit * figures.ohms });
+					}
 					break;
 				}
 				case 'mosfet':
@@ -855,8 +864,13 @@ export class BaseHalfBoardCurrents {
 				}
 			}
 		}
-		// A motor's turning, and a servo's drive and turning (D236), follow time: the structure of a state is not theirs.
-		this.motorNames = new Set([...actuated.motors.map(motor => motor.part.name), ...actuated.servos.flatMap(({ part }) => [part.name, `${part.name}${BASEHALF_BOARD_SERVO_TURNING}`])]);
+		// A motor's turning, a servo's drive and turning (D236), and what a stepper's driver draws (D238) follow time: the structure
+		// of a state is not theirs.
+		this.motorNames = new Set([
+			...actuated.motors.map(motor => motor.part.name),
+			...actuated.servos.flatMap(({ part }) => [part.name, `${part.name}${BASEHALF_BOARD_SERVO_TURNING}`]),
+			...actuated.steppers.map(({ part }) => `${part.name}${BASEHALF_BOARD_STEPPER_WATTS}`)
+		]);
 		for (const driver of this.drivers) {
 			const part = driver.part;
 			// A chip's pins that drive and pull, without its supply pins: an RP2040's GPIO alone (D208).
@@ -2936,6 +2950,22 @@ export class BaseHalfBoardCurrents {
 		return { is: 'source', plus: nodeOf('VCC'), minus: nodeOf('GND'), volts: turning / drive, ohms: servo.ohms / (drive * drive) };
 	}
 
+	/** Whether a stepper's driver draws: while it has power and is enabled, its `EN` not high (D238). */
+	private stepperDraws(part: IBaseHalfBoardCircuitPart, levels: IBaseHalfBoardCircuitState): boolean {
+		return levels.levelFor(part, 'VM') === 'high' && levels.levelFor(part, 'GND') === 'low' && (!part.nodes.has('EN') || levels.levelFor(part, 'EN') !== 'high');
+	}
+
+	/**
+	 * A stepper's driver as its supply sees it (D238): a resistance across its
+	 * `VM` and its `GND` that takes the power its coils take at the voltage of
+	 * the supply that holds its `VM`.
+	 */
+	private stepperElement(stepper: IActuated['steppers'][number], variables: ReadonlyMap<string, number> | undefined): BaseHalfBoardDcElement {
+		const watts = Math.max(variables?.get(`${stepper.part.name}${BASEHALF_BOARD_STEPPER_WATTS}`) ?? stepper.watts, 1e-9);
+		const nodeOf = (pin: string) => stepper.part.nodes.get(pin) ?? baseHalfBoardLoneNode(stepper.part.name, pin);
+		return { is: 'resistor', a: nodeOf('VM'), b: nodeOf('GND'), ohms: stepper.volts * stepper.volts / watts };
+	}
+
 	/** The elements of a state: those of every state, the pressed buttons, and what the drivers with power do. */
 	private elementsOf(pins: ReadonlyMap<string, BaseHalfBoardPinState> | undefined, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState, variables: ReadonlyMap<string, number> | undefined, conducting: ReadonlySet<string>): { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[] {
 		const all = [...this.fixed];
@@ -2980,11 +3010,15 @@ export class BaseHalfBoardCurrents {
 				all.push({ element: motor, tag: { part: part.name, role: 'draw' } });
 			}
 		}
+		for (const stepper of this.actuated.steppers) {
+			if (this.stepperDraws(stepper.part, levels)) {
+				all.push({ element: this.stepperElement(stepper, variables), tag: { part: stepper.part.name, role: 'draw' } });
+			}
+		}
 		for (const { part, supply, ohms } of draws) {
 			const powered = levels.levelFor(part, supply) === 'high' && levels.levelFor(part, 'GND') === 'low';
-			// A stepper draws while its driver is enabled, its EN not high; a sensor while it has power.
-			const drawing = part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.levelFor(part, 'EN') !== 'high' : part.model.is === 'sensor';
-			if (powered && drawing) {
+			// A sensor draws while it has power.
+			if (powered && part.model.is === 'sensor') {
 				all.push({ element: { is: 'resistor', a: nodeOf(part, supply), b: nodeOf(part, 'GND'), ohms }, tag: { part: part.name, role: 'draw' } });
 			}
 		}
@@ -3083,7 +3117,11 @@ export class BaseHalfBoardCurrents {
 		// by the levels; and the output of a clock whose edges make no state.
 		let decided = '';
 		for (const { part, supply } of this.actuated.draws) {
-			decided += levels.levelFor(part, supply) === 'high' && levels.levelFor(part, 'GND') === 'low' && (part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.levelFor(part, 'EN') !== 'high' : part.model.is === 'sensor') ? '1' : '0';
+			decided += levels.levelFor(part, supply) === 'high' && levels.levelFor(part, 'GND') === 'low' && part.model.is === 'sensor' ? '1' : '0';
+		}
+		// Whether a stepper's driver draws (D238).
+		for (const { part } of this.actuated.steppers) {
+			decided += this.stepperDraws(part, levels) ? '1' : '0';
 		}
 		// A servo's power, and whether its loop drives its motor (D236).
 		for (const { part } of this.actuated.servos) {
@@ -3121,12 +3159,19 @@ export class BaseHalfBoardCurrents {
 					if (motor) {
 						placed[index] = { element: motor, tag };
 					}
+				} else {
+					// A stepper's driver takes the power its coils take now (D238).
+					const stepper = this.actuated.steppers.find(each => each.part.name === tag.part);
+					if (stepper) {
+						placed[index] = { element: this.stepperElement(stepper, variables), tag };
+					}
 				}
 			}
 			return { placed, structure: known };
 		}
 		const placed = this.elementsOf(pins, others, pressed, levels, variables, conducting);
-		const structure: IStructure = { key, placed, motors: placed.flatMap((each, index) => each.tag.role === 'motor' || (each.tag.role === 'draw' && each.element.is === 'source') ? [index] : []) };
+		const steppers = new Set(this.actuated.steppers.map(({ part }) => part.name));
+		const structure: IStructure = { key, placed, motors: placed.flatMap((each, index) => each.tag.role === 'motor' || (each.tag.role === 'draw' && (each.element.is === 'source' || steppers.has(each.tag.part))) ? [index] : []) };
 		if (this.structures.size < MOST_STATES) {
 			this.structures.set(key, structure);
 		}

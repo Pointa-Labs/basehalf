@@ -1436,8 +1436,9 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return needs(BASEHALF_BOARD_MODEL_PINS.mosfet, 'A MOSFET') && !wrong ? { is, ...given } : undefined;
 			}
 			case 'stepper': {
-				// Under physics, its holding torque, the speed its torque falls to none at, its rotor in g·cm^2, and its detent torque (D193).
-				const given = figures(['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent', 'mass']);
+				// Under physics, its holding torque, its rotor in g·cm^2, and its detent torque (D193); its coils' resistance, inductance, and
+				// rated current, and the current its driver holds in each (D238).
+				const given = figures(['steps', 'microsteps', 'limit', 'rated', 'ohms', 'henries', 'inputVolts', 'torque', 'inertia', 'detent', 'mass']);
 				if (!wrong && given.steps !== undefined && !Number.isInteger(given.steps)) {
 					return this.fail(`${path}.steps`, fields!.get('steps')!, `"steps" is the full steps of one turn of the motor, a whole number: 200 for a motor of 1.8 degrees a step; it is ${given.steps}.`);
 				}

@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { baseHalfBoardBridgeOutputs, baseHalfBoardEncoderContacts, baseHalfBoardMicrostepsOf, baseHalfBoardMotorFigures, baseHalfBoardServoAngle, followBaseHalfBoardMotor } from '../../common/basehalfBoardActuators.js';
+import { baseHalfBoardBridgeOutputs, baseHalfBoardEncoderContacts, baseHalfBoardMicrostepsOf, baseHalfBoardMotorFigures, baseHalfBoardServoAngle, baseHalfBoardStepperCurrent, baseHalfBoardStepperFigures, followBaseHalfBoardMotor } from '../../common/basehalfBoardActuators.js';
 import { BaseHalfBoardModel } from '../../common/basehalfBoardCircuit.js';
 import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
@@ -183,8 +183,9 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 		assert.deepStrictEqual((sixteenth.actuators?.['U2'] as { microsteps: number; turns: number }).microsteps, 16);
 		// Ten sixteenths forward and five back, of 200 steps a turn, to a millionth of a turn.
 		assert.strictEqual((sixteenth.actuators?.['U2'] as { turns: number }).turns, Math.round(5 / 3200 * 1e6) / 1e6);
-		// Its driver draws its half an ampere from VM while enabled.
-		assert.deepStrictEqual(full.currents?.parts?.['U2'], { amps: 0.5, at: 0 });
+		// Its driver takes from VM while enabled what its coils lose (D238): their 1.7 A held in each, peak, loses 1.7² × 1.5 ohms
+		// in the two, 4.335 W, 0.361 A at 12 V, at the speed of its steps, at which its supply pushes all of it.
+		assert.deepStrictEqual(full.currents?.parts?.['U2'], { amps: 0.361, at: 0 });
 		// A driver held off by its EN the whole run says the microsteps its pins set at the end, not 1 (D211).
 		const never = playedChip(['PD2', 'PD4'], 500, (cycle, io) => {
 			io.set('PD4', 'high');
@@ -192,6 +193,32 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 		});
 		const held = runBaseHalfBoard(board({ MS1: '5V', MS2: '5V', MS3: '5V' }), new Uint8Array(2), never, { for: 0.0095, presses: [] });
 		assert.deepStrictEqual([(held.actuators?.['U2'] as { microsteps: number }).microsteps, (held.actuators?.['U2'] as { ignored: number }).ignored], [16, 10]);
+	});
+
+	test('a board\'s stepper alone draws what its coils lose at the speed of its steps, as far as its supply pushes their current (D238)', () => {
+		const circuit = circuitOf({
+			J1: [{ is: 'supply', volts: new Map([['V', 12], ['L', 5], ['GND', 0]]) }, { V: '12V', L: '5V', GND: 'GND' }],
+			U1: [chip, { VCC: '5V', GND: 'GND', PD2: 'STEP', PD3: 'DIR' }],
+			U2: [{ is: 'stepper', microsteps: 1 }, { STEP: 'STEP', DIR: 'DIR', VM: '12V', GND: 'GND' }]
+		});
+		// A full step every 0.5 ms from 0.1 s to 0.4 s: 2000 steps a second of 200 is 600 turns a minute.
+		const played = playedChip(['PD2', 'PD3'], 250, (cycle, io) => {
+			io.set('PD3', 'high');
+			io.set('PD2', cycle >= 100_000 && cycle < 400_000 && cycle % 500 === 0 ? 'high' : 'low');
+		});
+		const report = runBaseHalfBoard(circuit, new Uint8Array(2), played, { for: 0.5, presses: [] });
+		// At 62.8 radians a second its turning makes 10.45 V in each coil, and its inductance is 8.8 ohms: 12 V pushes 0.493 A
+		// through them, which loses 0.493² × 1.5 ohms, 0.365 W, 0.0304 A at 12 V, while it steps.
+		const figures = baseHalfBoardStepperFigures({ is: 'stepper' });
+		const current = baseHalfBoardStepperCurrent(figures, 600 / 60 * 2 * Math.PI, 12);
+		const stepping = current * current * figures.ohms / 12, resting = figures.limit * figures.limit * figures.ohms / 12;
+		assert.ok(Math.abs(current - 0.493) < 0.001, String(current));
+		const { from, to, ...steady } = (report.actuators?.['U2'] as { steady: { from: number; to: number; rpm: number; amps: number } }).steady;
+		assert.ok(steady.rpm === 600 && Math.abs(steady.amps - stepping) < 0.0005 && from <= 0.101 && to >= 0.399, JSON.stringify([from, to, steady, stepping]));
+		// At rest before and after, its 1.7 A held loses 4.335 W, 0.361 A at 12 V: over the run, with the chip's 0.65 mA at 1 MHz.
+		const average = (report.currents?.supplies?.['J1'] as { average: number }).average;
+		const mean = (0.2 * resting + 0.3 * stepping) / 0.5 + 0.00065;
+		assert.ok(Math.abs(average - mean) < 0.01 * mean, `${average}, ${mean}`);
 	});
 
 	test('a servo goes where its pulse sends it at the speed its supply gives its motor, from the middle of its travel (D236)', () => {

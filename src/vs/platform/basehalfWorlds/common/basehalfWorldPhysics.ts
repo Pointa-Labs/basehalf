@@ -2284,7 +2284,10 @@ export class BaseHalfWorldPhysics {
 			const motor = shaft.motor;
 			const ratio = shaft.ratio;
 			if (motor) {
-				this.solver.motor(dof.joint, { position: motor.position * ratio, speed: motor.speed * ratio, stiffness: motor.stiffness / (ratio * ratio), damping: motor.damping / (ratio * ratio), most: Math.abs(motor.most / ratio) });
+				// The solver has a hinge's angle within a half turn either way and takes a motor's place within a turn of it: the place goes to
+				// it less the whole turns the hinge has made, as far from that angle as it is from the hinge's angle taken past a turn.
+				const turns = dof.kind === 'hinge' ? 2 * Math.PI * Math.round(dof.coordinate / (2 * Math.PI)) : 0;
+				this.solver.motor(dof.joint, { position: motor.position * ratio - turns, speed: motor.speed * ratio, stiffness: motor.stiffness / (ratio * ratio), damping: motor.damping / (ratio * ratio), most: Math.abs(motor.most / ratio) });
 			} else {
 				this.solver.motor(dof.joint, { position: 0, speed: 0, stiffness: 0, damping: 0, most: 0 });
 			}

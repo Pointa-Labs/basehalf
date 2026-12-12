@@ -1033,18 +1033,19 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const steppers = circuit.parts.filter(part => part.model.is === 'stepper').map(part => part.name);
 	/** The actuators whose motion is followed in time, the motors and the servos, sampled where it is followed. */
 	const followedActuators = actuators.names.filter(part => !steppers.includes(part));
-	/** Where each actuator was when it was last sampled: its turns and the time, by which a stepper's and a servo's speed is told. */
-	const sampled = new Map<string, { readonly at: number; readonly turns: number }>();
+	/** Where each actuator was when it was last sampled: its turns and the time, by which a stepper's and a servo's speed is told, and a stepper's steps. */
+	const sampled = new Map<string, { readonly at: number; readonly turns: number; readonly steps?: number }>();
 	const chargesOf = (part: string, at: number) => (): IBaseHalfBoardSteadyCharges | undefined => currents?.worked ? currents.chargesOf(part, at) : undefined;
 	/** Samples the actuators at a moment of the run's own: a motor by its speed, a stepper at its steps, a servo by how far it went. */
 	const sample = (at: number, parts: readonly string[]) => {
 		for (const part of parts) {
 			const now = actuators.now(part);
 			const last = sampled.get(part);
-			if (!now || (now.is !== 'motor' && last?.turns === now.turns)) {
+			// A stepper at each of its steps and only then, where its rotor is as the step comes: the world moves it between its steps.
+			if (!now || (now.is === 'servo' && last?.turns === now.turns) || (now.is === 'stepper' && last?.steps === now.steps)) {
 				continue;
 			}
-			sampled.set(part, { at, turns: now.turns });
+			sampled.set(part, { at, turns: now.turns, steps: now.steps });
 			const speed = now.is === 'motor' ? now.speed ?? 0 : last && at > last.at ? (now.turns - last.turns) / (at - last.at) : 0;
 			steady!.sample(part, at, speed, now.turns, chargesOf(part, at));
 		}
@@ -1801,9 +1802,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			if (natural && actuators.follows) {
 				// A motor turns by the current its winding carried since it was last followed (D187).
 				const at = now();
-				// A servo turns, and draws, by the voltage of its VCC over its GND (D236).
-				actuators.follow(at, part => currents?.motor(part, at), part => currents?.heater(part), part => {
-					const plus = part.nodes.get('VCC') ?? baseHalfBoardLoneNode(part.name, 'VCC'), minus = part.nodes.get('GND') ?? baseHalfBoardLoneNode(part.name, 'GND');
+				// A servo turns, and draws, by the voltage of its VCC over its GND (D236); a stepper's driver, of its VM (D238).
+				actuators.follow(at, part => currents?.motor(part, at), part => currents?.heater(part), (part, pin) => {
+					const plus = part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin), minus = part.nodes.get('GND') ?? baseHalfBoardLoneNode(part.name, 'GND');
 					const vcc = currents?.volts(plus, at), gnd = currents?.volts(minus, at);
 					return vcc !== undefined && gnd !== undefined && currents!.joined(plus, minus) ? vcc - gnd : undefined;
 				});
