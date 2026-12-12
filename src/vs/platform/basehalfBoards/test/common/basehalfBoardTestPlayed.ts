@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardBody, IBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
-import { BaseHalfBoardChipMaker, IBaseHalfBoardChip } from '../../common/basehalfBoardRun.js';
+import { BaseHalfBoardChipMaker, IBaseHalfBoardChip, IBaseHalfBoardSampling } from '../../common/basehalfBoardRun.js';
 
 /**
  * A microcontroller played by a script, for the tests of actuators and of the
@@ -21,6 +21,8 @@ export interface IPlayedPins {
 	state(pin: string): BaseHalfBoardPinState;
 	/** What the chip measures of a pin against its supply, of 1024 steps. */
 	measure(pin: string): number;
+	/** What the chip measures of a pin, or of a voltage inside it, against its supply, of 1024 steps, by its sample-and-hold as `sampling` has it (D246). */
+	sample(of: string | number, sampling: IBaseHalfBoardSampling): number;
 }
 
 export function playedChip(pins: readonly string[], every: number, play: (cycle: number, io: IPlayedPins) => void): BaseHalfBoardChipMaker {
@@ -48,7 +50,8 @@ export function playedChip(pins: readonly string[], every: number, play: (cycle:
 				return inputs.get(pin) ?? false;
 			},
 			state: pin => states.get(pin) ?? 'input',
-			measure: pin => events.measure(pin, undefined, 1024)
+			measure: pin => events.measure(pin, undefined, 1024),
+			sample: (of, sampling) => events.measure(of, undefined, 1024, sampling)
 		};
 		return {
 			get cycles() {

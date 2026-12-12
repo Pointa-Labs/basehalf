@@ -77,7 +77,25 @@ export interface IBaseHalfBoardChipFigures {
 	readonly runVolts?: Readonly<Record<string, number>>;
 	/** That its reset pin holds it below what its inputs read as low, and lets it go from what they read as high, as an RP2040's `RUN`. */
 	readonly resetAtInputs?: boolean;
+	/**
+	 * Its ADC's sample-and-hold (D246): the capacitance that takes the voltage a
+	 * measurement reads, and the resistance between it and the pin, from its
+	 * data sheet's figure of the analog input circuitry. Without it, a
+	 * measurement reads its pin's voltage at its moment.
+	 */
+	readonly sampleHold?: { readonly farads: number; readonly ohms: number };
 }
+
+/**
+ * The sample-and-hold of the ADC of the ATmega328P, the ATtiny85, and the
+ * ATmega2560 (D246), alike in their data sheets' figures of the analog input
+ * circuitry: 14 pF to VCC/2, behind a resistance of 1 to 100 kilohms, of which
+ * the run takes 100, the slowest the figure allows, as none is typical. Atmel
+ * 7810D-AVR-01/15, the ATmega328P's, Figure 23-8, p. 212 (DS40002061B, too
+ * large to read, was not); 2586Q-AVR-08/2013 Figure 17-8, p. 129; DS40002211A
+ * Figure 26-8, p. 276.
+ */
+const AVR_SAMPLE_HOLD = { farads: 14e-12, ohms: 100e3 };
 
 /** The pins of a group of a chip: of each port by its letter, `PA0` to `PA7`, and each single pin. */
 export function baseHalfBoardGroupPins(of: readonly string[]): readonly string[] {
@@ -120,15 +138,15 @@ export function baseHalfBoardGroupWords(of: readonly string[]): string {
 export const BASEHALF_BOARD_CHIP_FIGURES: Readonly<Record<BaseHalfBoardChipKind, IBaseHalfBoardChipFigures>> = {
 	atmega328p: {
 		own: [[8e6, 5.2e-3], [16e6, 9.6e-3]], outputOhms: [35, 25], pullUpOhms: 35000, pinAmpsMost: 0.04, supplyAmpsMost: 0.2, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, supplyVoltsRun: 5.5,
-		pinAmpsRecommended: [0.01, 0.02], input: [{ below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }], speed: [[4e6, 1.8], [10e6, 2.7], [20e6, 4.5]]
+		pinAmpsRecommended: [0.01, 0.02], input: [{ below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }], speed: [[4e6, 1.8], [10e6, 2.7], [20e6, 4.5]], sampleHold: AVR_SAMPLE_HOLD
 	},
 	attiny85: {
 		own: [[8e6, 5e-3]], outputOhms: [35, 25], pullUpOhms: 35000, pinAmpsMost: 0.04, supplyAmpsMost: 0.2, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, supplyVoltsRun: 5.5,
-		pinAmpsRecommended: [0.005, 0.01], input: [{ below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }], speed: [[10e6, 2.7], [20e6, 4.5]]
+		pinAmpsRecommended: [0.005, 0.01], input: [{ below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }], speed: [[10e6, 2.7], [20e6, 4.5]], sampleHold: AVR_SAMPLE_HOLD
 	},
 	atmega2560: {
 		own: [[8e6, 10e-3], [16e6, 20.3e-3]], outputOhms: [35, 25], pullUpOhms: 36000, pinAmpsMost: 0.04, supplyAmpsMost: 0.8, pinVoltsBeyond: 0.5, supplyVoltsMost: 6, supplyVoltsRun: 5.5,
-		pinAmpsRecommended: [0.01, 0.02], input: [{ below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }], speed: [[16e6, 4.5]],
+		pinAmpsRecommended: [0.01, 0.02], input: [{ below: 2.4, low: 0.2, high: 0.7 }, { below: Infinity, low: 0.3, high: 0.6 }], speed: [[16e6, 4.5]], sampleHold: AVR_SAMPLE_HOLD,
 		groups: [
 			{ of: ['J', 'A', 'PG2'], amps: 0.2 },
 			{ of: ['C', 'PG0', 'PG1', 'D', 'L'], amps: 0.2 },

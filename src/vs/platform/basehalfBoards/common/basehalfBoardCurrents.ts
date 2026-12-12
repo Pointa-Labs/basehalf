@@ -212,6 +212,8 @@ interface IState {
 	 * winding whose way is open goes on through its diodes, where one does.
 	 */
 	readonly dynamics?: IDynamics;
+	/** Its solve, by which a sample-and-hold joined to one of its nodes is carried with its members (D246). */
+	readonly solution?: IBaseHalfBoardDcSolution;
 	/** What each stepper and servo draws in it. */
 	readonly drawn?: ReadonlyMap<string, number>;
 	/** Each regulator that its enable holds off in it, with its enable's pin and voltage over its ground, and the voltage from which it gives (D187). */
@@ -1519,7 +1521,7 @@ export class BaseHalfBoardCurrents {
 			}
 		});
 		const dynamics = this.dynamicsOf(placed, solution, own.structure!);
-		const phase: IState = { ...own, supplies: supplied, volts: solution.volts, amps: solution.amps, modes: solution.modes, usable: solution.usable, dynamics };
+		const phase: IState = { ...own, supplies: supplied, volts: solution.volts, amps: solution.amps, modes: solution.modes, usable: solution.usable, dynamics, solution };
 		this.phaseOf.set(phase, own);
 		kept.set(key, phase);
 		return phase;
@@ -2703,6 +2705,62 @@ export class BaseHalfBoardCurrents {
 		return rest === undefined || !state.dynamics ? rest : Math.round((rest + this.movedVolts(state, node, at ?? this.windingAt)) * 1e9) / 1e9;
 	}
 
+	/**
+	 * What a capacitor of the chip's own, its ADC's sample-and-hold, holds after
+	 * it was joined to `node` through its series resistance for `time` seconds
+	 * from `from`, its voltage over `ground` (D246): one more member of the
+	 * state the run is in, carried with the board's capacitors and windings as
+	 * they stand at `at`, by their one exponential (D204, D206); with the
+	 * resistance of the source it charged from, the node's way at rest with
+	 * every source at 0 and the capacitors carrying nothing. Nothing where no
+	 * source reaches the node or the ground, or the state is not worked out.
+	 * What it takes from the board's capacitors stays with them.
+	 */
+	sampled(node: string, ground: string, hold: { readonly farads: number; readonly ohms: number }, from: number, time: number, at: number): { readonly volts: number; readonly ohms: number } | undefined {
+		const state = this.current;
+		const solution = state?.solution;
+		if (!state?.supplies || !state.placed || !solution || solution.volts.get(node) === undefined || solution.volts.get(ground) === undefined) {
+			return undefined;
+		}
+		const dynamics = state.dynamics;
+		const units = dynamics ? this.units : [];
+		const windings = dynamics?.windings ?? [];
+		const all: IBaseHalfBoardCapacitorUnit[] = [...units, { a: node, b: ground, farads: hold.farads, ohms: hold.ohms, members: [] }];
+		// Its ways depend on the structure of the solve and its pieces, and on where it is joined, not on the values of the sources.
+		const plan = solution.plan ?? solution;
+		let kept = this.samplingWays.get(plan);
+		if (!kept) {
+			kept = new Map();
+			this.samplingWays.set(plan, kept);
+		}
+		const key = `${node}\u0000${ground}\u0000${hold.farads}\u0000${hold.ohms}`;
+		let ways = kept.get(key);
+		if (ways === undefined) {
+			ways = baseHalfBoardStateWays(all, windings, state.placed.map(each => each.element), solution) ?? null;
+			kept.set(key, ways);
+		}
+		if (!ways) {
+			return undefined;
+		}
+		const nu = units.length;
+		const rest = baseHalfBoardStateRest(all, windings, solution);
+		const start = new Float64Array(rest.length);
+		if (dynamics) {
+			const { x } = this.stateAt(state, Math.max(at, this.statesAt));
+			for (let k = 0; k < nu; k++) {
+				start[k] = x[k];
+			}
+			for (let m = 0; m < windings.length; m++) {
+				start[nu + 1 + m] = x[nu + m];
+			}
+		}
+		start[nu] = from;
+		const after = baseHalfBoardStateAfter(ways, rest, start, time);
+		const impedance = baseHalfBoardStateImpedance(ways, nu);
+		return { volts: Math.round(after.x[nu] * 1e9) / 1e9, ohms: impedance === undefined ? 0 : Math.max(0, impedance - hold.ohms) };
+	}
+	private readonly samplingWays = new WeakMap<object, Map<string, IBaseHalfBoardStateWays | null>>();
+
 	/** Whether two nodes are in one island of the state the run is in, over one reference (D234). */
 	joined(one: string, other: string): boolean {
 		return this.current?.volts.same(one, other) ?? false;
@@ -3264,7 +3322,7 @@ export class BaseHalfBoardCurrents {
 		// The voltage of every node a source reaches: what the run says of a net that both levels reach is by it (D187).
 		const kept: IState = {
 			supplies: supplied, volts: solution.volts, lit, ...motors.size > 0 ? { motors } : {}, ...heaters.size > 0 ? { heaters } : {},
-			placed, structure, amps: solution.amps, modes: solution.modes, ...solution.usable ? { usable: solution.usable } : {}, fought, conducting, ...drawn.size > 0 ? { drawn } : {},
+			placed, structure, solution, amps: solution.amps, modes: solution.modes, ...solution.usable ? { usable: solution.usable } : {}, fought, conducting, ...drawn.size > 0 ? { drawn } : {},
 			...enableOff.size > 0 ? { enableOff } : {}, ...mosfetMoments.length > 0 ? { mosfets: mosfetMoments } : {}, ...dynamics ? { dynamics } : {}
 		};
 		if (!dynamics) {

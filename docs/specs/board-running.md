@@ -131,7 +131,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D213](../decisions.md#d213--a-parts-registers-are-as-wide-as-its-data-sheet-says-and-a-part-that-keeps-time-counts-it-on-its-crystal-and-its-battery-new-2026-12-01)
 [D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12),
 [D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
-[D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13)
+[D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
+[D246](../decisions.md#d246--an-adc-reads-what-its-sample-and-hold-took-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -1758,6 +1759,57 @@ out, reads only what the request gives (D165).
   its source, and an analog sensor's output over its `GND`
   ([an analog sensor](#an-analog-sensor)). A measured pin's `volts` in
   `analog` is the voltage the chip read, over its `GND`.
+- **The sample-and-hold** ([D246](../decisions.md#d246--an-adc-reads-what-its-sample-and-hold-took-new-2026-12-13)).
+  A conversion of an ATmega328P, an ATtiny85, or an ATmega2560 reads the
+  voltage of its sample-and-hold, a capacitor of 14 pF behind a resistance
+  of 1 to 100 kΩ from the pin, of which the run takes 100 kΩ, the slowest
+  the figure allows, as it gives none as typical (the figures of the analog
+  input circuitry: 7810D Figure 23-8, p. 212, the ATmega328P's own data
+  sheet of 01/15, A being too large to read; T Figure 17-8, p. 129; M
+  Figure 26-8, p. 276). The multiplexer joins it to the channel it chooses
+  whenever no conversion holds it: "The channel and reference selection is
+  continuously updated until a conversion is started" (7810D §23.5, T §17.6,
+  M §26.5). It holds 1.5 cycles of the ADC's clock after a conversion
+  starts, and 13.5 after the first once the ADC is on (7810D Table 23-1, p.
+  210; T Table 17-1, M Table 26-1); so it has had the channel from the
+  moment the multiplexer chose it, or from the end of the conversion before
+  where it chose it before then. `analogRead` chooses the channel and starts
+  at once: at 16 MHz and the Arduino core's ADC clock of 125 kHz, it has the
+  channel for 12 µs. Before that it had the channel of the conversion before,
+  from that conversion's end.
+  - **What it holds.** Joined to a pin, it is one more member of the state
+    the run is in, a capacitor from the pin's net to the chip's `GND` with
+    its 100 kΩ in a row, carried with the board's capacitors and windings
+    by their one exponential, as they stand then ([capacitors and windings
+    in one state](#capacitors-and-windings-in-one-state)): from what it held,
+    for the time it had the channel. A pin whose net a divider alone holds
+    charges it through the divider's resistance with every source at 0, its
+    two resistors side by side, and its own: e^(−t/τ), τ = (R + 100 kΩ) ·
+    14 pF. A capacitor at the pin gives it its charge at once, through its
+    own 100 kΩ. A voltage inside the chip (its 1.1 V, its ground, its
+    temperature), a pin on the chip's `GND`, and a voltage the request gives
+    charge it through its own resistance alone, 1.4 µs. As the run starts it
+    holds no charge: its plate at the VCC/2 its other end is on.
+  - So 820 kΩ over 270 kΩ on 5 V, 0.248 of the supply, 1.2385 V, is a source
+    of 203 kΩ: τ is 4.24 µs, and 12 µs leave 0.059 of the way. Read after a
+    channel at 5 V it reads 1.461 V, 299 where its net is 253; after one at 0
+    V, 1.165 V, 238. The real one, after a channel near 4 V, printed 1.43 V
+    for 1.266 V. 10 kΩ over 3.3 kΩ, a source of 2.5 kΩ, leaves 0.0002 of
+    the way, below a step; and 100 nF at the 820 kΩ divider's pin takes the
+    14 pF's charge for 0.5 mV.
+  - `volts` in `analog` is what the sample-and-hold held at the last
+    conversion, over the chip's `GND`. Where it held a step or more from its
+    net's voltage, the `note` beside the pin says the most it was so, and
+    why: "U1.PC1 read 1.46 V at 0.201012 s where its net was at 1.24 V: U1's
+    ADC took it on its sample-and-hold of 14 pF for 12 µs, from the 5 V it
+    held before, through the source's 203 kΩ and its own 100 kΩ: 2.83 of
+    their time constant of 4.24 µs." It is no finding: the chip read what
+    the real one reads.
+  - **An RP2040** reads its pin's voltage at the moment the measurement
+    starts. Its data sheet says its input places about 1 pF across the pin
+    as it samples, and its effective impedance is over 100 kΩ (R §4.9.2, p.
+    535; Table 648), but gives neither the resistance before the capacitor
+    nor how long of its 96 cycles it samples, which the charge needs.
 - A pin that is measured, was given no voltage, and has no voltage of
   the circuit reads 0. Nothing in
   the circuit is wrong then, so it is no finding and the run stays `ok`:
@@ -1896,8 +1948,9 @@ distance sensor, a load cell's amplifier, is a part of its own (D195):
 
 - **What is not modelled.** Its bandwidth (the ADXL335's filter of its
   32 kΩ and the capacitor on each output), its warm-up, the fold of a
-  GP2Y0A41SK0F's curve below 40 mm, where it reads as if farther, and the
-  input's own resistance of the chip's ADC against the source's.
+  GP2Y0A41SK0F's curve below 40 mm, where it reads as if farther. Its
+  output's resistance against the chip's sample-and-hold is followed
+  ([what the chip measures](#what-the-chip-measures), D246).
 - A `senses` that is no word in lower case, a quantity the run does not
   work out without its `unit`, a `unit` of one of the four a world works
   out or of `temperature`, or one that is no short text, a `body` of a
@@ -4211,7 +4264,8 @@ run as there:
 - A run of no time, as of a board whose microcontroller has no power,
   has the currents of the board as it stands, and no `average`.
 - A measured pin in `analog` that read the circuit's voltage has that
-  voltage as `volts`, of the last time it was measured.
+  voltage as `volts`, of the last time it was measured: on a chip with a
+  sample-and-hold, the voltage it held then (D246).
 - `notModelled` of a run whose currents are worked out is: "What changes
   within a state beside the charges of capacitors, the currents of
   windings, and the pieces of lights, diodes, and regulators they carry,
@@ -5198,6 +5252,16 @@ A row not yet kept is the next round's work, before any new part model
 
 ## Limits
 
+- A chip's sample-and-hold (D246) takes from the board's capacitors the
+  charge it shares with them, and they do not lose it: a capacitor at a
+  pin read again and again from other channels keeps its voltage, where
+  the real one sinks by the mean current of the sampling, 14 pF times the
+  difference times how often. Its time on a channel is worked out in the
+  state the run is in as the conversion starts; a state that begins within
+  it is taken from its start. Between two conversions it is taken to have
+  the channel chosen last before the second, from the end of the first. A
+  pin's own capacitance, and the leakage IIH and IIL of the figure, are
+  not followed, nor the RP2040's sampling.
 - An island's voltages are over its first supply's 0 V, and between two
   islands nothing is (D234): what the parts' own capacitance and leakage
   hold between two grounds that no wire joins, which makes such an input
@@ -6374,6 +6438,16 @@ A row not yet kept is the next round's work, before any new part model
      named and unpowered it is `no power` at its `VCC`. The reader refuses a
      `source` without its `sink`, either beside `ohms`, and a second drop
      that grows less than a junction's.
+173. (D246) An ATmega328P on 5 V measures a divider of 820 kΩ over 270 kΩ,
+     1.2385 V, 12 µs after its multiplexer chose it: it reads 238 after a
+     channel at 0 V and 299 after one at 5 V, as its sample-and-hold of 14
+     pF charges through the divider's 203 kΩ and its own 100 kΩ (1.1653 V
+     and 1.4610 V by hand), and 253, its net's, after 1 ms on it. The note
+     beside the pin says the most it read away from its net, and why.
+174. (D246) A divider of 10 kΩ over 3.3 kΩ reads 254, its net's, 12 µs
+     after a channel at 0 V and after one at 5 V, and has no note.
+175. (D246) With 100 nF at the pin of the divider of 820 kΩ over 270 kΩ, it
+     reads 253, its net's, 12 µs after a channel at 5 V.
 
 ## Verification
 
@@ -6385,6 +6459,8 @@ A row not yet kept is the next round's work, before any new part model
   `basehalfBoardDc.test.ts`, 161 in `basehalfBoardGrounds.test.ts`.
 - A bridge as its data sheet has it (D235): criterion 162 in
   `basehalfBoardBipolarBridge.test.ts`.
+- An ADC's sample-and-hold (D246): criteria 173 to 175 in
+  `basehalfBoardSampleHold.test.ts`.
 - A test of the command with the adapter and the measured firmware, which
   is written in the test's folder as the lines of its HEX file with what it
   does beside it: criteria 1 to 5, and the same for an ATtiny85 behind a

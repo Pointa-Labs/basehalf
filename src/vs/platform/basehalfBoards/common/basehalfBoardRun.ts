@@ -71,9 +71,10 @@ export interface IBaseHalfBoardChipEvents {
 	 * voltage of its reference pin by that pin's name (`{ pin: "AREF" }`, D195),
 	 * or against its supply when it gives none, in so many steps: the voltage
 	 * of a pin, by the pin's name, or one inside the chip, in volts. Answers
-	 * the reading: a whole number from 0 up to one less than the steps.
+	 * the reading: a whole number from 0 up to one less than the steps. With
+	 * `sampling`, the chip's sample-and-hold took it as its timing says (D246).
 	 */
-	measure(of: string | number, reference: number | { readonly pin: string } | undefined, steps: number): number;
+	measure(of: string | number, reference: number | { readonly pin: string } | undefined, steps: number, sampling?: IBaseHalfBoardSampling): number;
 	/**
 	 * A byte that was sent to the chip's serial input has arrived. Its
 	 * receiver took it, or was off and lost it. `port` is the serial port's
@@ -94,6 +95,21 @@ export interface IBaseHalfBoardChipEvents {
 	goOn?(): boolean;
 	/** What the run's host heard of the chip's USB device (D212). */
 	usb?(heard: BaseHalfBoardUsbHeard): void;
+}
+
+/**
+ * How a chip's sample-and-hold had what a measurement reads (D246): `hold`, the
+ * seconds from the measurement's start to the moment it holds; `seconds`, how
+ * long it had it then, from the moment its multiplexer chose it, or from the
+ * end of the conversion before where it was chosen before that; and `before`,
+ * what it had from the end of the conversion before, or from the chip's
+ * start, up to that choice, by a pin's name or a voltage inside the chip, and
+ * for how long.
+ */
+export interface IBaseHalfBoardSampling {
+	readonly hold: number;
+	readonly seconds: number;
+	readonly before?: { readonly of: string | number; readonly seconds: number };
 }
 
 /** What started a chip from its reset (D212): its power, its RESET (an RP2040's RUN), or its watchdog. */
@@ -178,7 +194,7 @@ function baseHalfBoardHeard(live: () => boolean, events: IBaseHalfBoardChipEvent
 		i2cRead: acknowledged => live() ? events.i2cRead(acknowledged) : 0xff,
 		i2cStop: () => live() && events.i2cStop(),
 		spi: (out, hertz, mode, lsb) => live() ? events.spi(out, hertz, mode, lsb) : 0,
-		measure: (of, reference, steps) => live() ? events.measure(of, reference, steps) : 0,
+		measure: (of, reference, steps, sampling) => live() ? events.measure(of, reference, steps, sampling) : 0,
 		received: (byte, taken, port) => live() && events.received(byte, taken, port),
 		restarted: cause => live() && events.restarted?.(cause),
 		notRun: (block, register) => live() && events.notRun?.(block, register),
@@ -1265,7 +1281,9 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	// What the chip measures: the voltage each pin was given, and what was read of it.
 	const supplyVolts = chipPart ? baseHalfBoardSupplyVolts(circuit, nodeOfChipPin(BASEHALF_BOARD_CHIP_SUPPLY[chipPart.model.chip].vcc)) : undefined;
 	// A pin read the voltage it was given, or else the circuit's voltage of its net where the currents are worked out.
-	const analog = new Map<string, { readonly given: number | undefined; read: number | undefined; against: number | undefined; times: number; reads: number | undefined; note: string | undefined }>();
+	const analog = new Map<string, { readonly given: number | undefined; read: number | undefined; against: number | undefined; times: number; reads: number | undefined; note: string | undefined; short?: number; sampling?: string }>();
+	/** What the chip's sample-and-hold holds, over its GND, from its last measurement (D246). */
+	let sampleHeld: number | undefined;
 	for (const [pin, volts] of options.analog ?? []) {
 		analog.set(pin, { given: volts, read: undefined, against: undefined, times: 0, reads: undefined, note: undefined });
 	}
@@ -2114,7 +2132,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 				return came;
 			},
-			measure: (what, reference, steps) => {
+			measure: (what, reference, steps, sampling) => {
 				// The chip's supply is its VCC over its GND in the state of its currents, where they are worked out; the voltage of
 				// its reference pin, which the firmware chose, is that pin's over its GND there (D195).
 				let refNote: string | undefined;
@@ -2131,24 +2149,59 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				}
 				// A voltage that is a whole count of steps is that count, whatever its last binary digits say.
 				const reading = (volts: number) => against === undefined ? 0 : Math.min(steps - 1, Math.max(0, Math.floor(volts / against * steps + 1e-9)));
+				// The chip's sample-and-hold (D246): a capacitor of its own that the multiplexer joins to what it measures, through its own
+				// resistance, from what it held of the channel before, until it holds: what the conversion reads is its voltage then, over
+				// the chip's GND. It charges from a pin's net as a member of the state, with the board's capacitors and windings, and from
+				// a voltage inside the chip, or one the request gives, through its own resistance alone.
+				const sampleHold = sampling && currents ? BASEHALF_BOARD_CHIP_FIGURES[chipPart.model.chip].sampleHold : undefined;
+				const ground = nodeOfChipPin('GND');
+				const holdAt = now() + (sampling?.hold ?? 0);
+				let sampled: { readonly volts: number; readonly ohms: number; readonly from: number } | undefined;
+				if (sampling && sampleHold && currents) {
+					const took = (on: string | number, from: number, seconds: number, end: number) => {
+						// A pin on the chip's own GND is at 0 V over it.
+						const given = typeof on === 'number' ? on : analog.get(chipPin(on))?.given ?? (nodeOfChipPin(on) === ground ? 0 : undefined);
+						return given !== undefined ? { volts: given + (from - given) * Math.exp(-seconds / (sampleHold.ohms * sampleHold.farads)), ohms: 0 }
+							: typeof on === 'string' ? currents.sampled(nodeOfChipPin(on), ground, sampleHold, from, seconds, end - seconds) : undefined;
+					};
+					// It holds no charge as the run starts, its plate at the VCC/2 its other end is on.
+					let from = sampleHeld ?? (currents.chipSupply(now()) ?? 0) / 2;
+					if (sampling.before && sampling.before.seconds > 0) {
+						from = took(sampling.before.of, from, sampling.before.seconds, holdAt - sampling.seconds)?.volts ?? from;
+					}
+					const charged = took(what, from, sampling.seconds, holdAt);
+					sampleHeld = charged?.volts ?? from;
+					sampled = charged && { ...charged, from };
+				}
 				if (typeof what === 'number') {
 					// A voltage inside the chip is no pin of the board, and is not in the report.
-					return reading(what);
+					return reading(sampled?.volts ?? what);
 				}
 				const at = chipPin(what);
-				const of = analog.get(at) ?? { given: undefined, read: undefined, against: undefined, times: 0, reads: undefined, note: undefined };
+				const of = analog.get(at) ?? { given: undefined, read: undefined, against: undefined, times: 0, reads: undefined, note: undefined, short: 0 };
 				analog.set(at, of);
 				// A voltage the request gives takes the place of the circuit's.
-				// At the chip's moment, with what its capacitors carry then (D204), and over the chip's own GND (D211).
-				const pinVolts = of.given === undefined ? currents?.volts(nodeOfChipPin(what), now()) : undefined;
-				of.read = pinVolts === undefined ? undefined : Math.round((pinVolts - (currents?.volts(nodeOfChipPin('GND'), now()) ?? 0)) * 1e9) / 1e9;
+				// At the chip's moment, with what its capacitors carry then (D204), and over the chip's own GND (D211); taken by its
+				// sample-and-hold where the chip has one (D246).
+				const netAt = sampled ? holdAt : now();
+				const pinVolts = of.given === undefined ? currents?.volts(nodeOfChipPin(what), netAt) : undefined;
+				const net = pinVolts === undefined ? undefined : Math.round((pinVolts - (currents?.volts(ground, netAt) ?? 0)) * 1e9) / 1e9;
+				of.read = net === undefined ? undefined : sampled?.volts ?? net;
 				const volts = of.given ?? of.read;
 				of.against = against;
 				of.times++;
 				of.reads = volts === undefined ? 0 : reading(volts);
+				// Where it read a step or more away from its net, the most it was so says why.
+				const short = sampled && net !== undefined && against !== undefined ? Math.abs(sampled.volts - net) : 0;
+				if (sampled && sampleHold && sampling && net !== undefined && against !== undefined && short >= against / steps && short > (of.short ?? 0)) {
+					of.short = short;
+					const tau = (sampled.ohms + sampleHold.ohms) * sampleHold.farads;
+					const figure = (value: number) => Number(value.toPrecision(3));
+					of.sampling = `${at} read ${figure(sampled.volts)} V at ${seconds(holdAt)} s where its net was at ${figure(net)} V: ${chipPart.name}'s ADC took it on its sample-and-hold of ${figure(sampleHold.farads * 1e12)} pF for ${figure(sampling.seconds * 1e6)} \u00b5s, from the ${figure(sampled.from)} V it held before, through the source's ${figure(sampled.ohms / 1000)} k\u03a9 and its own ${figure(sampleHold.ohms / 1000)} k\u03a9: ${figure(sampling.seconds / tau)} of their time constant of ${figure(tau * 1e6)} \u00b5s.`;
+				}
 				of.note = volts === undefined ? `No voltage was given for ${at}, so it reads 0: give one with "analog" in the request, as { "${at}": 1.65 }.`
 					: refNote ?? (against === undefined ? `The supply voltage of "${chipPart.name}" is not known, since no supply and no regulator holds its VCC, so ${at} reads 0.`
-						: undefined);
+						: of.sampling);
 				return of.reads;
 			},
 			received: (_byte, taken, port = 0) => {

@@ -14,7 +14,7 @@
 // ATmega2560 wrong, the adapter puts it right (docs/specs/board-running.md, "The
 // ATmega2560").
 
-import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, ADCReference, ATtinyTimer1, AVRADC, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, avrInstruction, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
+import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, type ADCMuxInput, ADCReference, ATtinyTimer1, AVRADC, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, avrInstruction, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
 import { BASEHALF_BOARD_CHIP_DESCRIPTIONS, BASEHALF_BOARD_MCUSR, baseHalfBoardBlockUsed } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardChipBlocks.js';
 import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardChipKind, type BaseHalfBoardPinState } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents, IBaseHalfBoardChipOptions } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
@@ -620,14 +620,50 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	}
 	if (adc) {
 		const steps = 1024;
+		const config = adc.config;
+		// The channel its multiplexer chooses, by ADMUX's MUX bits and ADCSRB's MUX5, as avr8js reads them.
+		const channelOf = (admux: number, adcsrb: number) => ((admux & 0x1f) | (adcsrb & 0x08 ? 0x20 : 0)) & config.muxInputMask;
+		/** What a channel measures: a pin by its name, a voltage inside the chip; nothing for a difference of two pins, which reads 0. */
+		const measured = (input: ADCMuxInput | undefined): string | number | undefined => input?.type === ADCMuxInputType.SingleEnded ? on.analog[input.channel]
+			: input?.type === ADCMuxInputType.Constant ? input.voltage
+				: input?.type === ADCMuxInputType.Temperature ? table.temperature : undefined;
+		// Its sample-and-hold has the channel the multiplexer chooses whenever no conversion holds it (D246): the cycle the
+		// multiplexer last chose another channel, with the channel before; and the cycle its last conversion ended. "The channel and
+		// reference selection is continuously updated until a conversion is started", and again from its last cycle (A section
+		// 23.5, T 17.6, M 26.5).
+		let channel = channelOf(cpu.data[config.ADMUX], cpu.data[config.ADCSRB]);
+		let previous = channel;
+		let chosenAt = 0;
+		let endedAt = 0;
+		for (const register of [config.ADMUX, config.ADCSRB]) {
+			const before = cpu.writeHooks[register];
+			cpu.writeHooks[register] = (value, old, address, mask) => {
+				const next = channelOf(register === config.ADMUX ? value : cpu.data[config.ADMUX], register === config.ADCSRB ? value : cpu.data[config.ADCSRB]);
+				if (next !== channel) {
+					previous = channel;
+					channel = next;
+					chosenAt = cpu.cycles;
+				}
+				return before ? before(value, old, address, mask) : false;
+			};
+		}
 		adc.adc.onADCRead = input => {
-			const reference = table.reference(cpu.data[adc.config.ADMUX]);
-			// A pin is measured by its name; what is inside the chip by its voltage; a difference of two pins reads 0.
-			const reading = input.type === ADCMuxInputType.SingleEnded ? events.measure(on.analog[input.channel], reference, steps)
-				: input.type === ADCMuxInputType.Constant ? events.measure(input.voltage, reference, steps)
-					: input.type === ADCMuxInputType.Temperature && table.temperature !== undefined ? events.measure(table.temperature, reference, steps)
-						: 0;
-			cpu.addClockEvent(() => adc.adc.completeADCRead(reading), adc.adc.sampleCycles);
+			const reference = table.reference(cpu.data[config.ADMUX]);
+			// It holds 1.5 cycles of the ADC's clock after a conversion starts, and 13.5 after the first once the ADC is on (A Table
+			// 23-1, T Table 17-1, M Table 26-1), and had the channel from its choice, or from the end of the conversion before.
+			const holdCycles = (adc.adc.conversionCycles > 13 ? 13.5 : 1.5) * adc.adc.prescaler;
+			const from = Math.max(chosenAt, endedAt);
+			const before = chosenAt > endedAt ? measured(config.muxChannels[previous]) : undefined;
+			const sampling = {
+				hold: holdCycles / clock, seconds: (cpu.cycles + holdCycles - from) / clock,
+				...before !== undefined ? { before: { of: before, seconds: (chosenAt - endedAt) / clock } } : {}
+			};
+			const what = measured(input);
+			const reading = what !== undefined ? events.measure(what, reference, steps, sampling) : 0;
+			cpu.addClockEvent(() => {
+				endedAt = cpu.cycles;
+				adc.adc.completeADCRead(reading);
+			}, adc.adc.sampleCycles);
 		};
 	}
 	const twiPins = twi && on.i2c ? [on.i2c.sda, on.i2c.scl] : [];

@@ -14925,3 +14925,37 @@ the end (world physics, "Problem").
 **Checked.** The servo of `basehalfWorldRun.test.ts`, criterion 91: told past the end of a joint that moves no body, it
 comes to the end at 0.092 s, where its motor's law puts it, the run gives the end in `ends`, and the finding `stalled`
 says the end holds it. The module is 2,384,380 bytes.
+
+## D246 — An ADC reads what its sample-and-hold took (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A chip's ADC read its pin's net at rest, as if its input took nothing. A real AVR's conversion reads a
+capacitor of its own, 14 pF behind 1 to 100 kΩ (the figure of the analog input circuitry: Atmel 7810D Figure 23-8,
+p. 212; 2586Q Figure 17-8, p. 129; DS40002211A Figure 26-8, p. 276), which the multiplexer joins to the channel it
+chooses until the conversion holds, 1.5 ADC clocks after it starts (Table 23-1). In the real-failure trial (e10), a
+divider of 820 kΩ over 270 kΩ read after a channel near 4 V printed 1.43 V for 1.266 V; the twin read 1.264 V on every
+pass and said nothing, and its `notModelled` did not name it. The data sheet's own advice, a source of 10 kΩ or less,
+is that capacitor's charge through the source's resistance, not a rule.
+
+**Decision.**
+- The ATmega328P, the ATtiny85, and the ATmega2560 have a sample-and-hold of 14 pF behind 100 kΩ, the slowest the
+  figure allows, as it gives no typical. The adapter tells each measurement when it holds and how long it had the
+  channel: from the moment the multiplexer chose it (ADMUX's MUX bits, ADCSRB's MUX5), or from the end of the
+  conversion before; and the channel it had before that, from that conversion's end.
+- The run carries it as one more capacitor of the state, from the pin's net to the chip's `GND` with its 100 kΩ, with
+  the board's capacitors and windings by their one exponential (D204, D206), from what it held: no rule of thumb, and a
+  capacitor at the pin gives it its charge. A voltage inside the chip, a pin on `GND`, and a given voltage charge it
+  through its own resistance alone. The reading is its voltage at the hold.
+- `analog`'s `volts` is what it held; a pin that read a step or more from its net has a note with the most it was so,
+  the time constant, and the source's resistance. It is no finding.
+- An RP2040 reads its pin at the moment: its data sheet gives about 1 pF but neither the resistance before it nor how
+  long it samples.
+- What it takes from the board's capacitors stays with them, which the Limits say.
+
+**Checked.** `basehalfBoardSampleHold.test.ts`, criteria 173 to 175: 820 kΩ over 270 kΩ on 5 V, read 12 µs after the
+ground and after 5 V, reads 238 and 299 where its net is 253, as one RC of 203 + 100 kΩ and 14 pF gives by hand (1.1653
+and 1.4610 V), and 253 after 1 ms; 10 kΩ over 3.3 kΩ reads 254 either way; 100 nF at the pin makes it read 253 after
+5 V. The Node tests of real firmware that measures (the chip figures, given voltages, currents, the ATmega2560, the
+night light, heat, the buses) read as before.
