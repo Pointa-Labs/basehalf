@@ -3667,9 +3667,19 @@ windings are carried together, as one linear system with one exponential
   taken from that supply's, as the supply's charge has it. So a part's mean
   is what it carried, however often the run is asked between, and a
   supply's is what it gave.
-  - Each stretch's mean is taken as a size, as a part's current is at a
-    moment: a part whose current turns within a stretch of a state, as a
-    motor's that a bridge reverses, reads what it carried net over it.
+  - Each stretch adds what a part carried with its sign, its element's
+    from its first end to its second, and the meter reads the size of the
+    sum over the frame, as a meter in its way does: a motor that gives back
+    for part of each period, or that a bridge reverses, reads its net,
+    wherever the stretches are cut. A part of several ways adds the sizes
+    of each a stretch at a time: a potentiometer's two halves, a contact's
+    two, a servo's draws, and a sensor's outputs. Where one of those turns
+    within a stretch, the part reads more than its net.
+  - D248 first added each stretch's mean as a size, which depends on where
+    the stretches are cut wherever a current turns: the held motor turning
+    against 2 V at 490 Hz and a quarter, whose mean is −0.0786 A, read
+    0.141 A cut at the wave's edges and each millisecond, and 0.181 A asked
+    every 0.1 ms.
   - Before D248 each stretch was taken at its value at its start, and a
     winding's current under a wave moves within each state. A held motor of
     6 ohms and 3 mH on a bridge's switches of 0.18 ohm, driven and braked
@@ -6878,9 +6888,12 @@ A row not yet kept is the next round's work, before any new part model
      each millisecond: the meter reads over a hundred whole periods its duty
      times 6 V over 6.36 ohms within a nanoampere, 0.235849, 0.471698, and
      0.707547 A, and its supply what the supply gave; turning against 2 V at
-     976.5625 Hz and three quarters, (4.5 − 2) / 6.36 A.
+     976.5625 Hz and three quarters, (4.5 − 2) / 6.36 A; and turning against
+     2 V at 490.196 Hz and a quarter, where it gives back while braked, the
+     size of (1.5 − 2) / 6.36 A, 0.0786 A.
 179. (D248) Asked every 0.7 ms, the meter reads what it reads asked at the
-     ends of the span, within a picocoulomb.
+     ends of the span, within a picocoulomb; and so does the motor that
+     gives back, asked every 0.1 ms.
 180. (D248) The motor coasting on the bridge's diodes into its `VM` between
      the pulses, at 490.196 Hz and a quarter and three quarters: the meter
      reads the charge its winding carried, and its supply what it gave less

@@ -15225,7 +15225,10 @@ because the two ends cancel there; at 980 Hz +29%, −1.3%, and −11%; turning 
 −19%; coasting on the bridge's diodes between the pulses, +64% at a quarter; its supply read a quarter of what it gave;
 and asked every 0.7 ms it read 0.37% from what it read asked at the ends. A motor on a MOSFET of 0.05 ohm with a diode
 of 0.7 V across it, worked by hand at 490 Hz and 980 Hz from a tenth to nine tenths on, read from −54% to +161%. What a supply gave, a supply's average,
-and a motor's mean current that turns it were exact already, by the charges of D206.
+and a motor's mean current that turns it were exact already, by the charges of D206. A review of the first version
+found that it added each stretch's mean as a size, which depends on where the stretches are cut wherever a current
+turns: the held motor turning against 2 V at 490 Hz and a quarter, which gives back while braked and whose mean is
+−0.0786 A, read 0.141 A cut at the wave's edges and each millisecond, and 0.181 A asked every 0.1 ms.
 
 **Decision.**
 - Each stretch adds what each part carried over it: each element's current is its rest and its answer to the members'
@@ -15233,13 +15236,19 @@ and a motor's mean current that turns it were exact already, by the charges of D
   H D^-1 times how far a group moved, as a winding's mean current is. A winding on its diodes carries its own charge,
   and what it gives back into a bridge's rail, or takes through a clamp from a supply's, is that supply's, as the
   supply's charge has it. Not by sampling finer: the same answer at any span.
-- Each stretch's mean is taken as a size, as a part's current is at a moment.
+- Each stretch adds what a part carried with its sign, its element's from its first end to its second, and the meter
+  reads the size of the sum over the frame, as a meter in its way does: a current that turns reads its net, wherever
+  the stretches are cut. A part of several ways, a potentiometer's halves, a contact's, a servo's draws, a sensor's
+  outputs, adds the sizes of each a stretch at a time, so where one of those turns within a stretch it reads more than
+  its net.
 - No heat is taken from the meter, so its mean square is not worked out.
 
 **Checked.** `basehalfBoardMeter.test.ts`, criteria 178 to 180: the held motor under 490.196 Hz and 976.5625 Hz at a
 quarter, a half, and three quarters reads its duty times 6 V over 6.36 ohms within a nanoampere, the closed form of a
-winding under a wave over whole periods, and with a turning of 2 V (4.5 − 2) / 6.36 A; its supply reads what the
-supply gave; the meter asked every 0.7 ms reads what it reads asked at the ends within a picocoulomb; and coasting on
+winding under a wave over whole periods, and with a turning of 2 V (4.5 − 2) / 6.36 A, and at a quarter, where it
+gives back, 0.0786 A, the size of (1.5 − 2) / 6.36 A; its supply reads what the supply gave; the meter asked every
+0.7 ms reads what it reads asked at the ends within a picocoulomb, and the motor that gives back asked every 0.1 ms;
+and coasting on
 the bridge's diodes it reads the winding's charge, and the supply what it gave less what came back. The other tests of
 the boards read as before.
 

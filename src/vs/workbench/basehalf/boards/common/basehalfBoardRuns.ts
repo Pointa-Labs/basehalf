@@ -533,8 +533,9 @@ export class BaseHalfBoardRuns {
 			}
 		}
 		let parts: Record<string, IBaseHalfBoardRunPartData> | undefined;
-		// A part's current is its mean over the span since the run was last looked at, as a meter reads it: a part that a
-		// wave switches carries its mean, not what the moment of the look happened to find.
+		// A part's current is its mean over the span since the run was last looked at, as a meter in its way reads it: a part
+		// that a wave switches carries its mean, not what the moment of the look happened to find, and one whose current turns
+		// its net, the size of what it carried with its sign (D248).
 		const carried = runner.carried();
 		const before = run.carried;
 		const worked = carried ? carried.time - before.time : 0;
@@ -543,7 +544,7 @@ export class BaseHalfBoardRuns {
 		}
 		for (const part of run.parts) {
 			const charge = worked > 0 ? carried!.charge.get(part) : undefined;
-			const state: { amps?: number; rpm?: number; angle?: number } = charge !== undefined ? { amps: figure((charge - (before.charge.get(part) ?? 0)) / worked) } : {};
+			const state: { amps?: number; rpm?: number; angle?: number } = charge !== undefined ? { amps: figure(Math.abs(charge - (before.charge.get(part) ?? 0)) / worked) } : {};
 			const now = runner.actuators.includes(part) ? runner.actuator(part) : undefined;
 			if (now?.is === 'motor' && now.speed !== undefined) {
 				state.rpm = figure(now.speed * 60);
