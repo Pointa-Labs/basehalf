@@ -5,7 +5,7 @@
 
 import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves } from './basehalfBoardActuators.js';
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
-import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc } from './basehalfBoardDc.js';
+import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc, baseHalfBoardDcOver } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve } from './basehalfBoardDiode.js';
 import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateBound, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateMemberWeights, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
@@ -703,8 +703,14 @@ export class BaseHalfBoardCurrents {
 					this.supplies.push(part);
 					const ohms = figures?.is === 'supply' ? figures.ohms : 0;
 					const henries = figures?.is === 'supply' ? figures.henries ?? 0 : 0;
+					// Each pin over the supply's own pin at 0 V, its lowest, and over no other ground (D234): a current it gives comes back
+					// to it, and to no other supply but through what joins the two.
+					const [zero, zeroVolts] = [...model.volts].reduce((low, each) => each[1] < low[1] ? each : low);
 					for (const [pin, volts] of model.volts) {
-						this.fixed.push({ element: { is: 'source', plus: nodeOf(part, pin), minus: BASEHALF_BOARD_GROUND, volts, ohms: volts > 0 ? ohms : 0 }, tag: { part: part.name, pin, role: 'supply' } });
+						if (pin === zero) {
+							continue;
+						}
+						this.fixed.push({ element: { is: 'source', plus: nodeOf(part, pin), minus: nodeOf(part, zero), volts: volts - zeroVolts, ohms: volts > 0 ? ohms : 0, reference: true }, tag: { part: part.name, pin, role: 'supply' } });
 						// Its lead, a winding in the row of each pin above 0 V, carried where a capacitor shares its way (D211).
 						if (volts > 0 && henries > 0) {
 							this.windingParts.push({ part, role: 'supply', pin, ohms, henries, freewheels: false });
@@ -1190,8 +1196,9 @@ export class BaseHalfBoardCurrents {
 			if (node === BASEHALF_BOARD_GROUND) {
 				return true;
 			}
+			// An island's reference is held as the ground is (D234): it has a voltage and no place among the unknowns.
 			const at = ways.nodes.get(node);
-			return at !== undefined && solution.volts.has(node) && (!moves || Math.abs(moves[at]) < 1e-6);
+			return solution.volts.has(node) && (at === undefined || !moves || Math.abs(moves[at]) < 1e-6);
 		};
 		const restOf = (node: string) => solution.volts.get(node) ?? 0;
 		type Curve = readonly (readonly [number, number])[];
@@ -1596,7 +1603,8 @@ export class BaseHalfBoardCurrents {
 				}
 				return sum;
 			},
-			has: node => state.volts.has(node)
+			has: node => state.volts.has(node),
+			same: (one, other) => state.volts.same(one, other)
 		};
 		const amps = dynamics ? this.currentsWith(state, carriedNow, 'carried') : [...state.amps!];
 		const wrong: { readonly index: number; readonly by: number; readonly to: BaseHalfBoardDcMode }[] = [];
@@ -2675,6 +2683,11 @@ export class BaseHalfBoardCurrents {
 		return rest === undefined || !state.dynamics ? rest : Math.round((rest + this.movedVolts(state, node, at ?? this.windingAt)) * 1e9) / 1e9;
 	}
 
+	/** Whether two nodes are in one island of the state the run is in, over one reference (D234). */
+	joined(one: string, other: string): boolean {
+		return this.current?.volts.same(one, other) ?? false;
+	}
+
 	/**
 	 * The lights the state the run is in lights by their current, each that
 	 * carries 1 mA or more (docs/specs/board-running.md, "A light that is
@@ -2910,9 +2923,9 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		for (const { part, supply, ohms } of draws) {
-			const powered = levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low';
+			const powered = levels.levelFor(part, supply) === 'high' && levels.levelFor(part, 'GND') === 'low';
 			// A stepper draws while its driver is enabled, its EN not high; a servo while it moves or pushes; a sensor while it has power.
-			const drawing = part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1;
+			const drawing = part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.levelFor(part, 'EN') !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1;
 			if (powered && drawing) {
 				all.push({ element: { is: 'resistor', a: nodeOf(part, supply), b: nodeOf(part, 'GND'), ohms }, tag: { part: part.name, role: 'draw' } });
 			}
@@ -2928,7 +2941,7 @@ export class BaseHalfBoardCurrents {
 		// a curve that is a share of its supply, at that share of its VCC over its GND at each moment; then its resistance to the
 		// output. Held below its VCC, as before D211, its output moved with any drop on its supply's way.
 		for (const { part, model } of this.actuated.sensors) {
-			if (levels.level(nodeOf(part, 'VCC')) !== 'high' || levels.level(nodeOf(part, 'GND')) !== 'low') {
+			if (levels.levelFor(part, 'VCC') !== 'high' || levels.levelFor(part, 'GND') !== 'low') {
 				continue;
 			}
 			for (const output of model.outputs) {
@@ -2965,8 +2978,8 @@ export class BaseHalfBoardCurrents {
 			const vcc = nodeOf(part, driver.vcc), gnd = nodeOf(part, 'GND');
 			// A microcontroller has power as the run says; a part on the I2C or the SPI bus, a display, or a flash while its levels give it,
 			// from its supply or from its battery (D213), with the pins a part of registers pulls low; the others while they drive.
-			const onSupply = levels.level(vcc) === 'high' && levels.level(gnd) === 'low';
-			const onBattery = !onSupply && driver.battery !== undefined && levels.level(nodeOf(part, driver.battery.pin)) === 'high' && levels.level(gnd) === 'low';
+			const onSupply = levels.levelFor(part, driver.vcc) === 'high' && levels.levelFor(part, 'GND') === 'low';
+			const onBattery = !onSupply && driver.battery !== undefined && levels.levelFor(part, driver.battery.pin) === 'high' && levels.levelFor(part, 'GND') === 'low';
 			const does = driver.chip ? pins
 				: isBusPart(part) ? (onSupply || onBattery ? others.get(part.name) ?? new Map<string, BaseHalfBoardPinState>() : undefined)
 					: others.get(part.name);
@@ -3010,17 +3023,16 @@ export class BaseHalfBoardCurrents {
 	private placedOf(pins: ReadonlyMap<string, BaseHalfBoardPinState> | undefined, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState, variables: ReadonlyMap<string, number> | undefined, conducting: ReadonlySet<string>): { readonly placed: readonly IPlaced[]; readonly structure: IStructure } {
 		// What decides an element beside the state and what follows time: a stepper's and a servo's draw and a part on the I2C bus,
 		// by the levels; and the output of a clock whose edges make no state.
-		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 		let decided = '';
 		for (const { part, supply } of this.actuated.draws) {
-			decided += levels.level(nodeOf(part, supply)) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' && (part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.level(nodeOf(part, 'EN')) !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1) ? '1' : '0';
+			decided += levels.levelFor(part, supply) === 'high' && levels.levelFor(part, 'GND') === 'low' && (part.model.is === 'stepper' ? !part.nodes.has('EN') || levels.levelFor(part, 'EN') !== 'high' : part.model.is === 'sensor' || variables?.get(part.name) === 1) ? '1' : '0';
 		}
 		for (const { part, battery } of this.drivers) {
 			if (isBusPart(part)) {
-				decided += levels.level(nodeOf(part, 'VCC')) === 'high' && levels.level(nodeOf(part, 'GND')) === 'low' ? '1' : '0';
+				decided += levels.levelFor(part, 'VCC') === 'high' && levels.levelFor(part, 'GND') === 'low' ? '1' : '0';
 				// And its battery's level, which gives it power where its supply does not (D213).
 				if (battery) {
-					decided += levels.level(nodeOf(part, battery.pin)) === 'high' ? 'b' : '-';
+					decided += levels.levelFor(part, battery.pin) === 'high' ? 'b' : '-';
 				}
 			} else if (part.model.is !== 'chip' && !this.others.includes(part)) {
 				for (const state of others.get(part.name)?.values() ?? []) {
@@ -3060,7 +3072,7 @@ export class BaseHalfBoardCurrents {
 		// A MOSFET conducts while its gate is at its volts or more over its source (docs/specs/world-running.md): the levels
 		// guess which do, and the circuit is worked out again until the voltages agree with every guess.
 		const mosfets = this.actuated.mosfets;
-		const byLevels = new Set(mosfets.filter(({ part }) => levels.level(nodeOf(part, 'G')) === 'high').map(({ part }) => part.name));
+		const byLevels = new Set(mosfets.filter(({ part }) => levels.levelFor(part, 'G') === 'high').map(({ part }) => part.name));
 		let conducting: ReadonlySet<string> = byLevels;
 		let { placed, structure } = this.placedOf(pins, others, pressed, levels, variables, conducting);
 		// The plan of its equations is its structure's, kept for each of its pieces (D192).
@@ -3068,8 +3080,9 @@ export class BaseHalfBoardCurrents {
 		for (let round = 0; round <= mosfets.length && result.solution; round++) {
 			const solved = result.solution;
 			const next = new Set(mosfets.filter(({ part, volts }) => {
-				const gate = solved.volts.get(nodeOf(part, 'G')), source = solved.volts.get(nodeOf(part, 'S'));
-				return gate !== undefined && source !== undefined && gate - source >= volts - 1e-9;
+				// Its gate over its source, where the two are in one island (D234).
+				const over = baseHalfBoardDcOver(solved.volts, nodeOf(part, 'G'), nodeOf(part, 'S'));
+				return over !== undefined && over >= volts - 1e-9;
 			}).map(({ part }) => part.name));
 			if (next.size === conducting.size && [...next].every(name => conducting.has(name))) {
 				break;
@@ -3091,7 +3104,7 @@ export class BaseHalfBoardCurrents {
 					? `The currents of the circuit do not come to rest: what ${listed(parts.map(part => `"${part}"`))} ${parts.length === 1 ? 'does' : 'do'} kept changing, so the currents of that state are not worked out.`
 					: 'The equations of the circuit have no single answer in that state, so its currents are not worked out.');
 			}
-			return { supplies: undefined, volts: new Map(), lit: new Set() };
+			return { supplies: undefined, volts: Object.assign(new Map(), { same: () => false }), lit: new Set() };
 		}
 		const solution = result.solution;
 		this.guess = solution.modes.slice(0, this.fixed.length) as BaseHalfBoardDcMode[];
@@ -3109,8 +3122,8 @@ export class BaseHalfBoardCurrents {
 		// A MOSFET whose levels would have it conduct and whose gate is below what it conducts from is said beside it.
 		for (const { part, volts } of mosfets) {
 			if (byLevels.has(part.name) && !conducting.has(part.name)) {
-				const gate = volt(nodeOf(part, 'G')), source = volt(nodeOf(part, 'S'));
-				this.say(part.name, 'gate', `From ${seconds(at)} s its gate is ${gate !== undefined && source !== undefined ? `at ${voltsText(gate - source)} over its source` : 'held by nothing'}, below the ${voltsText(volts)} from which it conducts, so it is off where its levels would have it on: a MOSFET of a lower gate threshold ("volts"), or a driver for its gate, turns it on.`, !fought);
+				const over = baseHalfBoardDcOver(solution.volts, nodeOf(part, 'G'), nodeOf(part, 'S'));
+				this.say(part.name, 'gate', `From ${seconds(at)} s its gate is ${over !== undefined ? `at ${voltsText(over)} over its source` : 'held by nothing over its source'}, below the ${voltsText(volts)} from which it conducts, so it is off where its levels would have it on: a MOSFET of a lower gate threshold ("volts"), or a driver for its gate, turns it on.`, !fought);
 			}
 		}
 		// What each supply gave, by which the time of the state is counted.
@@ -4107,7 +4120,7 @@ export class BaseHalfBoardCurrents {
 			}
 			const named = [...new Set(reached)].map(pin => `${chip.name}.${pin}`);
 			const gate = this.volts(nodeOf(part, 'G')), source = this.volts(nodeOf(part, 'S'));
-			const stayed = gate !== undefined && source !== undefined ? `at ${voltsText(gate - source)}` : 'held by nothing';
+			const stayed = gate !== undefined && source !== undefined && this.joined(nodeOf(part, 'G'), nodeOf(part, 'S')) ? `at ${voltsText(gate - source)}` : 'held by nothing over its source';
 			said.set(part.name, `Its gate is driven from ${listed(named)}, which the firmware never made ${named.length === 1 ? 'an output' : 'outputs'} in the run: the gate stayed ${stayed}, below the ${voltsText(volts)} from which it conducts, and it never conducted.`);
 		}
 		return said;

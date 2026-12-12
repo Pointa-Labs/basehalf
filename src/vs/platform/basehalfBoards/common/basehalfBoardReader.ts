@@ -1464,6 +1464,10 @@ class BoardReader extends BaseHalfWorldFileReader {
 					}
 					volts.set(pin, value);
 				}
+				// Its voltages are over its own pin at 0 V, to which what it gives comes back (D234).
+				if (![...volts.values()].includes(0)) {
+					return this.fail(`${path}.volts`, voltsNode!, 'A supply has a pin at 0 V, the end its other pins\' voltages are over and to which its current comes back: { "VBUS": 5, "GND": 0 }.');
+				}
 				// Its lead's inductance, and the most current it gives in a pulse with the width it is given for (D211).
 				const rated = figures(['ohms', 'amps', 'capacity', 'henries', 'pulse', 'pulseSeconds'], ['ohms', 'henries']);
 				if (!wrong && rated.pulseSeconds !== undefined && rated.pulse === undefined) {

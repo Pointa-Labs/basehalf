@@ -226,8 +226,9 @@ suite('BaseHalf boards: the copper of a net and its current, and a MOSFET\'s hea
 		};
 		const report = run(text());
 		// 12 V over the cartridge's 3.6 ohms and the MOSFET's 0.0087, 3.33 A, from 0.01 s: each net of 0.2 mm is too narrow, once,
-		// at its first pin of the most current.
-		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where, finding.at]), [['over rating', 'J1.V', 0.01], ['over rating', 'J1.GND', 0.01], ['over rating', 'Q1.D', 0.01]]);
+		// at its first pin of the most current. On the ground the heater's current comes back to J1 alone and the chip's to J2,
+		// its own supply (D234): Q1.S and J1.GND carry the same.
+		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where, finding.at]), [['over rating', 'J1.V', 0.01], ['over rating', 'Q1.S', 0.01], ['over rating', 'Q1.D', 0.01]]);
 		assert.strictEqual(report.findings[2].message, 'The copper of the net "HEAT" at Q1.D carries 3.33 A, which needs 1.58 mm of copper 0.035 mm thick to warm no more than 10 \u00b0C above the air (IPC-2221, outer layers); its traces are 0.2 mm wide. A "width" of 1.6 mm or more for the net, thicker copper ("copper": 0.07 in the rules), or a larger "rise" keeps it in its rating.');
 		// Its "watts" of 2.4 to its "junction" of 175 is 62.5 °C/W: 0.0962 W puts its junction at 31 °C.
 		assert.deepStrictEqual([report.currents?.parts?.['Q1']?.watts, report.currents?.parts?.['Q1']?.junction], [0.0962, 31]);

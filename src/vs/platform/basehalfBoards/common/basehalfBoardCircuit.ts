@@ -539,9 +539,25 @@ export interface IBaseHalfBoardCircuitFinding {
 
 /** The circuit at one moment. */
 export interface IBaseHalfBoardCircuitState {
-	/** The level of a node. */
+	/** The level of a node, from every driver whose level reaches it. */
 	level(node: string): BaseHalfBoardLevel;
-	/** Whether two drivers hold a node to different levels: its level is then no question of weak holds. */
+	/**
+	 * The level of a part's pin as the part reads it: over its own ground,
+	 * its `GND`, and a MOSFET's gate over its source (D234). A level is a
+	 * voltage over the ground of what drives it: the pin at 0 V of a supply,
+	 * and the `GND` of a part. A part reads only the levels whose ground a way
+	 * joins to its own; one held over a ground that nothing joins to its own
+	 * is no level for it, since no current comes back between the two. On a
+	 * board without a supply it is the node's level.
+	 */
+	levelFor(part: IBaseHalfBoardCircuitPart, pin: string): BaseHalfBoardLevel;
+	/**
+	 * The drivers, each as `PART.PIN`, whose levels reach a part's pin but
+	 * over a ground that nothing joins to the part's, where the part reads no
+	 * level there for that alone (D234); none otherwise.
+	 */
+	apart(part: IBaseHalfBoardCircuitPart, pin: string): readonly string[];
+	/** Whether two drivers hold a node to different levels over one ground: its level is then no question of weak holds. */
 	conflicted(node: string): boolean;
 	/** The lights that are on. */
 	readonly lit: ReadonlySet<string>;
@@ -562,6 +578,12 @@ export interface IBaseHalfBoardCircuitState {
 interface IDrive {
 	readonly high: boolean;
 	readonly who: string;
+	/**
+	 * What its level is over (D234): the supply whose pin it is, by the
+	 * supply's name, or the node of the ground of the part that drives.
+	 */
+	readonly supply?: string;
+	readonly ground?: string;
 }
 
 /**
@@ -584,7 +606,7 @@ export function solveBaseHalfBoardCircuit(circuit: IBaseHalfBoardCircuit, pinSta
 	let conducting: ReadonlySet<string> = new Set();
 	let state = solveWithSwitches(circuit, pinStates, pressed, conducting, others, giving);
 	for (let round = 0; round <= mosfets.length && mosfets.length > 0; round++) {
-		const next = new Set(mosfets.filter(part => state.level(part.nodes.get('G') ?? baseHalfBoardLoneNode(part.name, 'G')) === 'high').map(part => part.name));
+		const next = new Set(mosfets.filter(part => state.levelFor(part, 'G') === 'high').map(part => part.name));
 		if (next.size === conducting.size && [...next].every(name => conducting.has(name))) {
 			break;
 		}
@@ -637,16 +659,20 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 	// What a diode carries, one way for each level (D187): from a node, the node a high comes from, and the node a low comes from.
 	const highFrom = new Map<string, string[]>();
 	const lowFrom = new Map<string, string[]>();
-	const drive = (node: string, high: boolean, who: string) => {
+	const drive = (node: string, high: boolean, who: string, over: { readonly supply?: string; readonly ground?: string }) => {
 		const list = strong.get(node) ?? [];
-		list.push({ high, who });
+		list.push({ high, who, ...over });
 		strong.set(node, list);
 	};
+	/** The node of a part's ground: its `GND`, and a MOSFET's source, over which its gate is (D234). */
+	const groundNodeOf = (part: IBaseHalfBoardCircuitPart) => nodeOf(part, part.model.is === 'mosfet' ? 'S' : 'GND');
+	const chipPart = circuit.parts.find(part => part.model.is === 'chip');
 	for (const part of circuit.parts) {
 		const model = part.model;
 		if (model.is === 'supply') {
+			// Each pin over the supply's own pin at 0 V (D234).
 			for (const [pin, volts] of model.volts) {
-				drive(nodeOf(part, pin), volts > 0, `${part.name}.${pin}`);
+				drive(nodeOf(part, pin), volts > 0, `${part.name}.${pin}`, { supply: part.name });
 			}
 		} else if (model.is === 'resistor' || model.is === 'motor' || model.is === 'inductor' || model.is === 'potentiometer' || model.is === 'heater' || model.is === 'thermistor' || model.is === 'sensor') {
 			// A motor's winding, an inductor, the two halves of a potentiometer, a heater, and a thermistor carry a level weakly, as a
@@ -670,13 +696,13 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 			// And the pins a part of registers drives, each low or let go (D213).
 			for (const [pin, state] of others?.get(part.name) ?? []) {
 				if (state === 'high' || state === 'low') {
-					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`);
+					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`, { ground: groundNodeOf(part) });
 				}
 			}
 		} else if (model.is === 'chip') {
 			for (const [pin, state] of pinStates) {
 				if (state === 'high' || state === 'low') {
-					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`);
+					drive(nodeOf(part, pin), state === 'high', `${part.name}.${pin}`, { ground: groundNodeOf(part) });
 				} else if (state === 'pullup') {
 					pulled.set(nodeOf(part, pin), true);
 				} else if (state === 'pulldown') {
@@ -686,13 +712,62 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 		}
 	}
 
+	/** Whether the board has a supply: on one without, a level is over no ground of its own, as before D234. */
+	const supplied = circuit.parts.some(part => part.model.is === 'supply');
+	/**
+	 * The ground of a node (D234): the supplies whose pins at 0 V reach it,
+	 * through what carries a low, as a part's `GND` is joined to a supply's 0 V
+	 * by its net, a resistor, or a switch that is closed. A supply's other
+	 * pins stop the search, as they hold their nets above it.
+	 */
+	const grounds = new Map<string, ReadonlySet<string>>();
+	const groundOf = (start: string): ReadonlySet<string> => {
+		const node = root(start);
+		let known = grounds.get(node);
+		if (!known) {
+			const found = new Set<string>();
+			const seen = new Set([node]);
+			for (const queue = [node]; queue.length > 0;) {
+				const at = queue.pop()!;
+				const supplies = (strong.get(at) ?? []).filter(driver => driver.supply !== undefined);
+				supplies.filter(driver => !driver.high).forEach(driver => found.add(driver.supply!));
+				if (supplies.length > 0) {
+					continue;
+				}
+				for (const other of [...through.get(at) ?? [], ...lowFrom.get(at) ?? []]) {
+					if (!seen.has(other)) {
+						seen.add(other);
+						queue.push(other);
+					}
+				}
+			}
+			known = found;
+			grounds.set(node, known);
+		}
+		return known;
+	};
+	/** What a driver's level is over: nothing on a board without a supply, where it is over any. */
+	const overOf = (driver: IDrive): ReadonlySet<string> | undefined =>
+		!supplied ? undefined : driver.supply !== undefined ? new Set([driver.supply]) : driver.ground !== undefined ? groundOf(driver.ground) : undefined;
+	/** Whether two grounds are joined: they share a supply's 0 V. */
+	const meets = (one: ReadonlySet<string> | undefined, other: ReadonlySet<string> | undefined) =>
+		!one || !other || [...one].some(supply => other.has(supply));
+
 	/**
 	 * The levels that reach a node, and whether they are driven there or come
 	 * weakly; with `nodes`, the nodes of the drivers whose levels reach it are
 	 * put in it.
 	 */
-	const reach = (node: string, nodes?: { readonly high: string[]; readonly low: string[] }): { readonly high: boolean; readonly low: boolean; readonly driven: boolean } => {
-		const drivers = strong.get(node);
+	const reach = (node: string, nodes?: { readonly high: string[]; readonly low: string[] }, ground?: ReadonlySet<string>): { readonly high: boolean; readonly low: boolean; readonly driven: boolean } => {
+		// With `ground`, only the drivers whose levels are over it count: a net that only others drive is passed through, as one
+		// that nothing drives (D234).
+		const holders = (at: string): readonly IDrive[] | undefined => {
+			const all = strong.get(at);
+			const mine = all && ground ? all.filter(driver => meets(overOf(driver), ground)) : all;
+			return mine && mine.length > 0 ? mine : undefined;
+		};
+		const pulls = !ground || !chipPart || meets(groundOf(groundNodeOf(chipPart)), ground);
+		const drivers = holders(node);
 		if (drivers) {
 			return { high: drivers.some(driver => driver.high), low: drivers.some(driver => !driver.high), driven: true };
 		}
@@ -703,10 +778,10 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 			const seen = new Set([node]);
 			const queue = [node];
 			for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
-				if (pulled.get(next) && way !== false) {
+				if (pulled.get(next) && way !== false && pulls) {
 					high = true;
 				}
-				if (pulledDown.has(next) && way !== true) {
+				if (pulledDown.has(next) && way !== true && pulls) {
 					low = true;
 				}
 				const oneWay = way === true ? highFrom.get(next) : way === false ? lowFrom.get(next) : undefined;
@@ -715,7 +790,7 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 						continue;
 					}
 					seen.add(other);
-					const beyond = strong.get(other);
+					const beyond = holders(other);
 					if (beyond) {
 						const highs = way !== false && beyond.some(driver => driver.high), lows = way !== true && beyond.some(driver => !driver.high);
 						high = high || highs;
@@ -744,7 +819,7 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 	for (const part of solved ? regulators : []) {
 		if (solved!.has(part.name)) {
 			giving.add(part.name);
-			drive(nodeOf(part, 'VOUT'), true, `${part.name}.VOUT`);
+			drive(nodeOf(part, 'VOUT'), true, `${part.name}.VOUT`, { ground: groundNodeOf(part) });
 		}
 	}
 	for (let changed = !solved; changed;) {
@@ -753,18 +828,22 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 			if (giving.has(part.name)) {
 				continue;
 			}
-			const input = reach(nodeOf(part, 'VIN')), ground = reach(nodeOf(part, 'GND'));
+			// Its input and its enable over its own ground (D234).
+			const own = supplied ? groundOf(groundNodeOf(part)) : undefined;
+			const input = reach(nodeOf(part, 'VIN'), undefined, own), ground = reach(nodeOf(part, 'GND'), undefined, own);
 			const enable = part.model.is === 'regulator' ? part.model.enable : undefined;
-			if (input.high && !input.low && ground.low && !ground.high && (enable === undefined || reach(nodeOf(part, enable)).high)) {
+			if (input.high && !input.low && ground.low && !ground.high && (enable === undefined || reach(nodeOf(part, enable), undefined, own).high)) {
 				giving.add(part.name);
-				drive(nodeOf(part, 'VOUT'), true, `${part.name}.VOUT`);
+				drive(nodeOf(part, 'VOUT'), true, `${part.name}.VOUT`, { ground: groundNodeOf(part) });
 				changed = true;
 			}
 		}
 	}
 
+	/** Whether drivers hold a node to two levels over one ground: two over grounds that nothing joins carry no current between them (D234). */
+	const fought = (drivers: readonly IDrive[]) => drivers.some(high => high.high && drivers.some(low => !low.high && meets(overOf(high), overOf(low))));
 	for (const [node, drivers] of strong) {
-		if (drivers.some(driver => driver.high) && drivers.some(driver => !driver.high)) {
+		if (fought(drivers)) {
 			findings.push({
 				kind: 'conflict', where: node,
 				message: `${drivers.map(driver => `${driver.who} holds it ${driver.high ? 'high' : 'low'}`).join(', and ')}: two drivers hold ${node.startsWith('~') ? 'one pin' : `the net "${node}"`} to different levels.`,
@@ -817,14 +896,64 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 	}
 	const conflicted = (node: string) => {
 		const drivers = strong.get(root(node));
-		return !!drivers && drivers.some(driver => driver.high) && drivers.some(driver => !driver.high);
+		return !!drivers && fought(drivers);
+	};
+	// A part reads its pins over its own ground (D234).
+	const levelsOver = new Map<string, BaseHalfBoardLevel>();
+	const levelFor = (part: IBaseHalfBoardCircuitPart, pin: string): BaseHalfBoardLevel => {
+		const node = nodeOf(part, pin);
+		if (!supplied) {
+			return level(node);
+		}
+		const own = groundOf(groundNodeOf(part));
+		const key = `${node}\u0000${[...own].join('\u0000')}`;
+		let known = levelsOver.get(key);
+		if (known === undefined) {
+			const reached = reach(node, undefined, own);
+			known = reached.high && reached.low ? 'unknown' : reached.high ? 'high' : reached.low ? 'low' : 'none';
+			levelsOver.set(key, known);
+		}
+		return known;
+	};
+	const apart = (part: IBaseHalfBoardCircuitPart, pin: string): readonly string[] => {
+		if (!supplied || levelFor(part, pin) !== 'none') {
+			return [];
+		}
+		const node = nodeOf(part, pin);
+		const nodes = { high: [] as string[], low: [] as string[] };
+		if (!strong.has(node)) {
+			reach(node, nodes);
+		}
+		return [...new Set((strong.has(node) ? [node] : [...nodes.high, ...nodes.low]).flatMap(each => (strong.get(each) ?? []).map(driver => driver.who)))];
 	};
 	const holding = (node: string) => {
 		const nodes = { high: [] as string[], low: [] as string[] };
 		reach(root(node), nodes);
 		return nodes;
 	};
-	return { level, conflicted, lit, findings, conducting, giving, holding };
+	// The inputs a part reads at every moment, each held over a ground that nothing joins to the part's, are `floating` (D234):
+	// a motor driver's, a step driver's, a servo's, a MOSFET's gate, and a regulator's enable.
+	for (const part of supplied ? circuit.parts : []) {
+		const model = part.model;
+		const inputs = model.is === 'bridge' ? [...baseHalfBoardBridgeChannels(model).flatMap(channel => [channel.in1, channel.in2]), 'EN']
+			: model.is === 'stepper' ? ['STEP', 'DIR', 'EN', 'MS1', 'MS2', 'MS3']
+				: model.is === 'servo' ? ['SIG']
+					: model.is === 'mosfet' ? ['G']
+						: model.is === 'regulator' && model.enable !== undefined ? [model.enable]
+							: [];
+		for (const pin of inputs.filter(each => part.nodes.has(each))) {
+			const who = apart(part, pin);
+			if (who.length > 0) {
+				const where = `${part.name}.${pin}`;
+				findings.push({
+					kind: 'floating', where,
+					message: `${where} is on the net "${nodeOf(part, pin)}", and ${who.join(', ')} ${who.length === 1 ? 'holds' : 'hold'} it over a ground that nothing joins to the ${model.is === 'mosfet' ? 'source' : 'GND'} of "${part.name}": no current comes back between the two, so "${part.name}" reads no level there. Join the grounds.`,
+					pins: [where, ...who]
+				});
+			}
+		}
+	}
+	return { level, levelFor, apart, conflicted, lit, findings, conducting, giving, holding };
 }
 
 /**

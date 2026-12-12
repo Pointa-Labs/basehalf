@@ -129,7 +129,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D211](../decisions.md#d211--the-circuits-report-tells-the-truth-a-freewheels-current-is-its-diodes-a-winding-cut-off-goes-somewhere-a-power-up-is-held-to-its-supply-a-parts-output-is-measured-from-its-own-ground-and-a-part-has-power-by-the-solve-new-2026-12-01),
 [D212](../decisions.md#d212--a-chip-does-what-its-silicon-does-and-says-what-the-run-does-not-run-its-eeprom-its-watchdog-the-rp2040s-usb-boot-and-usb-as-a-host-reads-it-new-2026-12-01),
 [D213](../decisions.md#d213--a-parts-registers-are-as-wide-as-its-data-sheet-says-and-a-part-that-keeps-time-counts-it-on-its-crystal-and-its-battery-new-2026-12-01)
-[D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12)
+[D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12),
+[D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -247,7 +248,7 @@ takes, or an object with `file`, the part file of the part
 
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
-| `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin; and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a USB-C receptacle `cc`, its two CC pins, with `ccDetects` ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
+| `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin, one of them 0, the end the others are over (D234); and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a USB-C receptacle `cc`, its two CC pins, with `ccDetects` ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
 | `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `dropoutLeast`, `quiescent`, `watts`, `junction`, `inputVolts` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
 | `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value` or as `ohms`, and `watts` | joins its two nets weakly |
 | `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
@@ -472,6 +473,25 @@ not draw copper and takes no time for it.
   output pin of the microcontroller **drive** their net. Through a
   resistor, and through a pull-up the firmware turns on, a level reaches a
   net **weakly**: it holds while nothing drives the net.
+- **A level is over a ground** ([D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12)). A level is a voltage,
+  and a voltage is between two points: what a supply's pin drives is over
+  the supply's own pin at 0 V, and what a part drives, a microcontroller's
+  pin, a regulator's output, a driver's output, a pin of logic, is over the
+  part's `GND`. A part's ground is the supplies whose pins at 0 V reach its
+  `GND`, through its net, a resistor, a closed switch, and what carries a
+  low. A part reads each of its pins over its own ground, and a MOSFET its
+  gate over its source: it takes only the levels whose ground is joined to
+  its own, as a current that one drives into it comes back to the driver
+  only that way. A net that only drivers over another ground hold has no
+  level for it, though it has one for them; a weak level of its own side
+  then decides, as a pull-down beside its input. Its supply pins are read so
+  too: a supply's high on a part's `VCC` or `VM` gives it power only where
+  that supply's 0 V reaches its `GND`. Two drivers over grounds that
+  nothing joins do not fight over a net: no current goes between them. On a
+  board without a supply, a level is over no ground, as before D234. Before
+  D234 every pin at 0 V of every supply was one ground, so a motor driver
+  on its own supply followed a chip on another whose ground no wire joined
+  to its own, which on the desk only hums.
 - A regulator that names its enable drives its output only while a high
   reaches the enable's net, driven or weakly. Where a weak high and a weak
   low both reach it, as on a divider, the levels count it as on, and the
@@ -519,7 +539,12 @@ What the engine finds wrong, each a **finding** with its kind, where it is
 - `conflict`: two drivers hold one net to different levels. A light whose
   way leads to such a net is not lit: the net has no level.
 - `floating`: the firmware reads an input that nothing drives and no
-  pull-up holds. It is found when the port is read, and not before. An
+  pull-up holds, or that only drivers over a ground not joined to the
+  chip's hold (D234). It is found when the port is read, and not before.
+  An input of a motor driver, of a step driver, or of a servo, a MOSFET's
+  gate, and a regulator's enable that only drivers over another ground hold
+  are `floating` from the moment they are so, with the drivers that hold
+  them and the fix: join the grounds. An
   input on a net with no other part of the circuit on it is not found so:
   that net leads off the board, through a connector or a test point, and
   what comes in there is not the board's to hold. A regulator's enable
@@ -2545,9 +2570,19 @@ than its rating is a finding.
 ### The solve
 
 - **Nodes.** The nets are the nodes, and a pin in no net is a node of its
-  own. Voltages are from one ground: each pin of a supply at 0 V is that
-  ground, also where the board does not join two such pins, as each of
-  them drives its net low.
+  own. A supply holds each of its pins over its own pin at 0 V, its
+  lowest, and over nothing else ([D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12)): a current it gives
+  comes back to it. The nodes that what conducts in a state joins are an
+  **island**, and the voltages of an island's nodes are over the pin at 0
+  V of its first supply; an island that no supply is in has no voltages and
+  carries nothing. Between two islands there is no voltage and no current:
+  a resistor or a light that alone joins two supplies carries nothing, as
+  no way brings its current back, and a current goes from one supply's side
+  to another's only round a loop that joins them. A light whose two ends
+  are in two islands is dark. Before D234 each pin of a supply at 0 V was
+  one ground, also where the board did not join two such pins, so a
+  current could go out of one supply and back into another through no
+  wire.
 - **Equations.** In one state, the currents into each node add up to 0,
   and each source holds its voltage: modified nodal analysis, one set of
   linear equations, solved by elimination with the largest pivot of each
@@ -2664,7 +2699,8 @@ own data sheets'. The documents, by the letters the places below use:
 | N | Diodes Incorporated DS28002 Rev. 11-3 (July 2024), the data sheet of the 1N4001 to 1N4007, read on 2026-11-30 (D187) |
 | R | Raspberry Pi Ltd, RP2040 Datasheet, release 13, build date 19/11/2026, build version 4c5ccacb2c2f, read on 2026-12-01 (D208); its pages are those it prints |
 
-- `supply`: each pin is held at its `volts` from the ground. `ohms` is its
+- `supply`: each pin is held at its `volts` over its pin at 0 V, which
+  each supply has (D234): a file whose supply has none is refused. `ohms` is its
   inside resistance, with its lead's, in series with each pin above 0 V: 0
   unless given. `amps` is the most it gives for good, its pins above 0 V
   together. `capacity` is what a battery holds, in milliampere-hours. Its
@@ -5161,6 +5197,15 @@ A row not yet kept is the next round's work, before any new part model
 
 ## Limits
 
+- An island's voltages are over its first supply's 0 V, and between two
+  islands nothing is (D234): what the parts' own capacitance and leakage
+  hold between two grounds that no wire joins, which makes such an input
+  on the desk read what it picks up, is not modeled; the run says such an
+  input reads no level. Capacitors carry no current between two islands,
+  also where two of them would make a loop of their own. Where only a
+  signal's net joins two grounds, through a pull-up or a pull-down on it,
+  the levels read each side's pull as the text above says; the currents
+  join the two islands through that net, which carries nothing.
 - One microcontroller, of the four named, and any number of logic parts
   and clocks. A design of some hundred gates runs at more than half a
   million clock cycles a second; one of thousands is slower in
@@ -6306,6 +6351,20 @@ A row not yet kept is the next round's work, before any new part model
      ground are lit by their levels and by their current, one current
      through both, with no finding; two blue lights so, which ask more than
      5 V together at 1 mA, are each `dim`.
+160. (D234) Two batteries of 5 V and 9 V, each with its load of 1 kilohm,
+     carry 5 mA and 9 mA, each island over its own 0 V and no voltage
+     between them; a resistor from one's 5 V to the other's 0 V carries
+     nothing and puts that 0 V at 5 V; a second from the 9 V to the first's
+     0 V closes a loop of 14 V through 200 ohms, 70 mA in both. A red light
+     that alone joins them is dark; with the way back it carries 110.9 mA.
+161. (D234) A chip on 5 V drives the IN1 of a motor driver on 12 V high at
+     0.25 s: with the two supplies' 0 V on one net the driver drives OUT1
+     from then, with no finding; on two nets it never does, and its IN1 is
+     `floating`, held by the chip's pin over a ground that nothing joins to
+     its GND. With a pull-down of 10 kilohms to its own ground, apart, it
+     reads its own low with no finding. With its VM from one supply and its
+     GND on the other's 0 V, it is `no power` when told to drive. A supply
+     with no pin at 0 V is refused.
 
 ## Verification
 
@@ -6313,6 +6372,8 @@ A row not yet kept is the next round's work, before any new part model
   levels, weak and strong, the button, the LED, each finding.
 - Lights in a row (D232): criterion 158 in `basehalfBoardDc.test.ts`, 159 in
   `basehalfBoardCurrents.test.ts`.
+- A level over its own ground (D234): criterion 160 in
+  `basehalfBoardDc.test.ts`, 161 in `basehalfBoardGrounds.test.ts`.
 - A test of the command with the adapter and the measured firmware, which
   is written in the test's folder as the lines of its HEX file with what it
   does beside it: criteria 1 to 5, and the same for an ATtiny85 behind a

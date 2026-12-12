@@ -14803,3 +14803,38 @@ nothing holds. The solver is given no friction for it, as before for 0.
 **Checked.** The stirrer's four-bar with friction 0 turns its crank 620 degrees in 3 s with no finding, where it was
 stalled. `basehalfWorldJointFriction.test.ts`: an arm level on such a hinge falls by tens of degrees in 0.1 s, as with a
 friction of a thousand-millionth (criterion 89); `basehalfWorldRunFile.test.ts`: the reader keeps the 0.
+
+## D234 — A supply holds its pins over its own 0 V, and a part reads a level over its own ground (NEW, 2026-12-12)
+
+**Asked.** After the blind builds of real failures (D232's trials), the next round was to be a stepper motor from its
+coils. The owner: "我们要做的不仅是一个电机吧，我们现在要做的是电学的物理规律" (what we are building is not one motor
+but the physical laws of electricity). So the round begins with the law every circuit keeps: a current goes round a
+closed loop, and a voltage is between two points.
+
+**Found.** The solve held every pin at 0 V of every supply at one ground, also where the board did not join two such pins,
+and the levels counted every such pin as one low. A current could go out of one supply and back into another through no
+wire, and a part followed a level over a ground that nothing joined to its own. One of the eighteen trials (e15), a chip
+on USB driving a motor driver on a battery with no wire between their grounds, which on the desk only hums, ran its motor
+in the engine.
+
+**Decision.**
+- A supply holds each pin over its own lowest pin, which is at 0 V; a file whose supply has none is refused. In the
+  solve, what conducts in a state makes islands; each island's voltages are over the 0 V of its first supply, and an
+  island with no supply carries nothing. Between two islands there is no voltage: a light whose ends are in two islands
+  is dark, a capacitor between two islands carries nothing, and a MOSFET's gate, a regulator's enable, and an input
+  read by voltage are read over their own reference only where both are in one island.
+- In the levels, what a supply's pin drives is over that supply, and what a part drives is over the ground of its
+  `GND`: the supplies whose 0 V reaches it. A part reads each pin over its own ground (a MOSFET its gate over its source)
+  and takes only the levels whose ground meets its own; its power likewise. Two drivers over grounds that do not meet
+  are no conflict. On a board without a supply nothing changes.
+- An input of a motor driver, a step driver, a servo, a MOSFET's gate, and a regulator's enable that only drivers over
+  another ground hold is `floating` from the moment it is so, naming the drivers; the chip's own reads and a bus part's
+  pins say the same where that is why they read nothing.
+
+**Checked.** `basehalfBoardDc.test.ts` criterion 160: two batteries apart, joined by one resistor (no current), and by a
+loop (70 mA), by hand. `basehalfBoardGrounds.test.ts` criterion 161: the e15 circuit with its grounds joined drives its
+motor and without them is `floating` at the driver's IN1; a pull-down on the driver's side reads its own low; a driver
+whose VM and GND are on two supplies has no power; the reader refuses a supply with no 0 V. One test changed by the
+law: the ground's copper finding of `basehalfBoardCopperCurrent.test.ts` is now at the MOSFET's source, since the chip's
+current goes back to its own supply and no longer through the heater supply's ground pin.
+

@@ -3,7 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-import { BaseHalfBoardLevel, BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardBridgeChannels, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
+import { BaseHalfBoardLevel, BaseHalfBoardModel, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, baseHalfBoardBridgeChannels } from './basehalfBoardCircuit.js';
 import { BaseHalfBoardHeat } from './basehalfBoardHeat.js';
 import { IBaseHalfBoardRunSteady } from './basehalfBoardSteady.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_ZERO_OHMS } from './basehalfBoardRatings.js';
@@ -511,11 +511,11 @@ export class BaseHalfBoardActuators {
 	 * `others` by the bridge's name. Answers whether an output changed what
 	 * it does.
 	 */
-	drive(level: (node: string) => BaseHalfBoardLevel, others: Map<string, Map<string, BaseHalfBoardPinState>>, at?: number): boolean {
+	drive(level: (part: IBaseHalfBoardCircuitPart, pin: string) => BaseHalfBoardLevel, others: Map<string, Map<string, BaseHalfBoardPinState>>, at?: number): boolean {
 		let changed = false;
 		for (const bridge of this.bridges) {
-			const high = (pin: string) => level(nodeOf(bridge, pin)) === 'high';
-			const powered = high('VM') && level(nodeOf(bridge, 'GND')) === 'low';
+			const high = (pin: string) => level(bridge, pin) === 'high';
+			const powered = high('VM') && level(bridge, 'GND') === 'low';
 			// Each of its bridges, one or two, by its own inputs (D195).
 			const channels = bridge.model.is === 'bridge' ? baseHalfBoardBridgeChannels(bridge.model) : [];
 			// Told to drive while it has no power, it drives nothing: the finding `no power` at its supply pin, once (D187).
@@ -545,15 +545,15 @@ export class BaseHalfBoardActuators {
 	 * and a servo takes a command at each fall of `SIG`. Answers whether what
 	 * the currents take of them changed: a servo that begins to move.
 	 */
-	read(level: (node: string) => BaseHalfBoardLevel, at: number): boolean {
+	read(level: (part: IBaseHalfBoardCircuitPart, pin: string) => BaseHalfBoardLevel, at: number): boolean {
 		let changed = false;
 		for (const stepper of this.steppers) {
 			// What its MS pins set now, which its report says where it never steps (D211).
 			if (stepper.microsteps === undefined) {
-				const ms = (pin: string) => stepper.part.nodes.has(pin) && level(nodeOf(stepper.part, pin)) === 'high';
+				const ms = (pin: string) => stepper.part.nodes.has(pin) && level(stepper.part, pin) === 'high';
 				stepper.set = baseHalfBoardMicrostepsOf(ms('MS1'), ms('MS2'), ms('MS3'));
 			}
-			const high = level(nodeOf(stepper.part, 'STEP')) === 'high';
+			const high = level(stepper.part, 'STEP') === 'high';
 			if (high === stepper.high) {
 				continue;
 			}
@@ -563,7 +563,7 @@ export class BaseHalfBoardActuators {
 			}
 		}
 		for (const servo of this.servos) {
-			const high = level(nodeOf(servo.part, 'SIG')) === 'high';
+			const high = level(servo.part, 'SIG') === 'high';
 			if (high === servo.high) {
 				continue;
 			}
@@ -599,9 +599,9 @@ export class BaseHalfBoardActuators {
 	}
 
 	/** Whether a part has its supply now: one that has none is the finding `no power` at its supply pin, once. */
-	private powered(part: IBaseHalfBoardCircuitPart, supply: 'VM' | 'VCC', level: (node: string) => BaseHalfBoardLevel, at: number, what: string): boolean {
+	private powered(part: IBaseHalfBoardCircuitPart, supply: 'VM' | 'VCC', level: (part: IBaseHalfBoardCircuitPart, pin: string) => BaseHalfBoardLevel, at: number, what: string): boolean {
 		for (const [pin, wanted] of [[supply, 'high'], ['GND', 'low']] as const) {
-			if (level(nodeOf(part, pin)) !== wanted) {
+			if (level(part, pin) !== wanted) {
 				const where = `${part.name}.${pin}`;
 				this.found('no power', where, at, `${where} does not reach a ${wanted} level, so ${what} "${part.name}" has no power and does not move.`, [where]);
 				return false;
@@ -610,15 +610,15 @@ export class BaseHalfBoardActuators {
 		return true;
 	}
 
-	private step(stepper: IStepper, level: (node: string) => BaseHalfBoardLevel, at: number): void {
+	private step(stepper: IStepper, level: (part: IBaseHalfBoardCircuitPart, pin: string) => BaseHalfBoardLevel, at: number): void {
 		const part = stepper.part;
 		// EN enables the driver while it is low, as on the common carriers; a driver whose part names none is always enabled.
-		const enabled = !part.nodes.has('EN') || level(nodeOf(part, 'EN')) !== 'high';
+		const enabled = !part.nodes.has('EN') || level(part, 'EN') !== 'high';
 		if (!enabled || !this.powered(part, 'VM', level, at, 'the stepper')) {
 			stepper.ignored++;
 			return;
 		}
-		const high = (pin: string) => part.nodes.has(pin) && level(nodeOf(part, pin)) === 'high';
+		const high = (pin: string) => part.nodes.has(pin) && level(part, pin) === 'high';
 		const microsteps = stepper.microsteps ?? baseHalfBoardMicrostepsOf(high('MS1'), high('MS2'), high('MS3'));
 		const forward = high('DIR');
 		const by = (forward ? 1 : -1) / (stepper.steps * microsteps);
@@ -852,22 +852,22 @@ export class BaseHalfBoardActuators {
 	}
 
 	/** Whether a stepper is enabled and has power now, so that its magnets hold its rotor (D193). */
-	holds(part: string, level: (node: string) => BaseHalfBoardLevel): boolean {
+	holds(part: string, level: (part: IBaseHalfBoardCircuitPart, pin: string) => BaseHalfBoardLevel): boolean {
 		const stepper = this.steppers.find(each => each.part.name === part);
 		if (!stepper) {
 			return false;
 		}
-		const enabled = !stepper.part.nodes.has('EN') || level(nodeOf(stepper.part, 'EN')) !== 'high';
-		return enabled && level(nodeOf(stepper.part, 'VM')) === 'high' && level(nodeOf(stepper.part, 'GND')) === 'low';
+		const enabled = !stepper.part.nodes.has('EN') || level(stepper.part, 'EN') !== 'high';
+		return enabled && level(stepper.part, 'VM') === 'high' && level(stepper.part, 'GND') === 'low';
 	}
 
 	/** Where a servo is told to go now, in degrees of its travel, while it has its supply; nothing for one without either. */
-	told(part: string, level: (node: string) => BaseHalfBoardLevel): number | undefined {
+	told(part: string, level: (part: IBaseHalfBoardCircuitPart, pin: string) => BaseHalfBoardLevel): number | undefined {
 		const servo = this.servos.find(each => each.part.name === part);
 		if (!servo || servo.target === undefined) {
 			return undefined;
 		}
-		return level(nodeOf(servo.part, 'VCC')) === 'high' && level(nodeOf(servo.part, 'GND')) === 'low' ? servo.target : undefined;
+		return level(servo.part, 'VCC') === 'high' && level(servo.part, 'GND') === 'low' ? servo.target : undefined;
 	}
 
 	/** Sets where a potentiometer's wiper stands, from 0 to 1. Answers whether it moved. */
@@ -942,8 +942,4 @@ export class BaseHalfBoardActuators {
 		}
 		return said;
 	}
-}
-
-function nodeOf(part: IBaseHalfBoardCircuitPart, pin: string): string {
-	return part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 }

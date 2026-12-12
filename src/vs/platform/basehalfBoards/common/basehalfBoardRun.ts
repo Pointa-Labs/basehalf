@@ -746,6 +746,17 @@ function ohmsText(ohms: number): string {
 }
 
 /** A list of names in words: "R3", "R3 and R5", "R3, R5, and R6". */
+/**
+ * Why a part reads no level at a pin whose net others hold (D234): what holds
+ * it does so over a ground that nothing joins to the part's. Nothing where
+ * that is not why.
+ */
+function overAnother(state: IBaseHalfBoardCircuitState, part: IBaseHalfBoardCircuitPart, pin: string): string | undefined {
+	const who = state.apart(part, pin);
+	return who.length === 0 ? undefined
+		: `${listed(who)} ${who.length === 1 ? 'holds' : 'hold'} its net over a ground that nothing joins to the ${part.model.is === 'mosfet' ? 'source' : 'GND'} of "${part.name}": no current comes back between the two, so "${part.name}" reads no level there. Join the grounds.`;
+}
+
 function listed(names: readonly string[]): string {
 	return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
 }
@@ -1125,12 +1136,13 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	/** Whether a pin a part on a bus reads beside its bus is low, high, or of no level now; a pin of no level is `floating` (D207). */
 	const pinLevel = (entry: IBusPart, pin: string, what: string): 'low' | 'high' | undefined => {
 		const node = nodeOf(entry.part, pin);
-		const level = current().level(node);
+		const level = current().levelFor(entry.part, pin);
 		if (level === 'low' || level === 'high') {
 			return level;
 		}
 		const where = `${entry.part.name}.${pin}`;
-		found({ kind: 'floating', where, at: seconds(now()), message: `${where}, ${what}, is ${said(node)}, which nothing holds to a level when the chip begins a transfer, so "${entry.part.name}" takes nothing of it: drive it from a pin, or hold it with a resistor or a wire to a level.` }, [where]);
+		const apart = overAnother(current(), entry.part, pin);
+		found({ kind: 'floating', where, at: seconds(now()), message: apart ? `${where}, ${what}, is ${said(node)}: ${apart}` : `${where}, ${what}, is ${said(node)}, which nothing holds to a level when the chip begins a transfer, so "${entry.part.name}" takes nothing of it: drive it from a pin, or hold it with a resistor or a wire to a level.` }, [where]);
 		return undefined;
 	};
 	/** A part's clock held to its rating (D207). */
@@ -1237,12 +1249,12 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			const model = entry.part.model;
 			if (entry.selected && entry.bus === 'spi') {
 				const select = model.is === 'spi' ? model.select : 'CS';
-				if (state.level(nodeOf(entry.part, select)) !== 'low') {
+				if (state.levelFor(entry.part, select) !== 'low') {
 					entry.selected = false;
 				}
 			}
 			if (entry.display && entry.part.nodes.has('RES')) {
-				const held = state.level(nodeOf(entry.part, 'RES')) === 'low';
+				const held = state.levelFor(entry.part, 'RES') === 'low';
 				if (held && !entry.held) {
 					entry.display.reset();
 				}
@@ -1498,7 +1510,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				continue;
 			}
 			for (const input of each.inputs) {
-				const level = state.level(input.node);
+				// Over its own ground (D234).
+				const level = state.levelFor(each.part, input.pin);
 				each.logic.set(input.pin, level === 'high' ? 1 : level === 'low' ? 0 : BASEHALF_BOARD_LOGIC_UNKNOWN);
 			}
 			changed = takeLogic(each) || changed;
@@ -1537,7 +1550,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const settleParts = (): boolean => {
 		const logicChanged = logics.length > 0 && runLogic();
 		// A bridge told to drive while it has no power is `no power` at that moment (D187).
-		const bridgesChanged = actuators.drive(node => state.level(node), others, now());
+		const bridgesChanged = actuators.drive((part, pin) => state.levelFor(part, pin), others, now());
 		return logicChanged || bridgesChanged;
 	};
 
@@ -1661,7 +1674,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		const thresholds = supplyNow !== undefined && supplyNow > 0 ? baseHalfBoardInputLevels(BASEHALF_BOARD_CHIP_FIGURES[chipPart!.model.chip], supplyNow) : undefined;
 		const groundNow = thresholds ? currents!.volts(nodeOfChipPin('GND'), at) ?? 0 : 0;
 		const byVoltage = (node: string, last: boolean | undefined): boolean | undefined => {
-			const volts = thresholds && !state.conflicted(node) && currents!.moved(node) ? currents!.volts(node, at) : undefined;
+			// Over the chip's ground, where the two are in one island (D234).
+			const volts = thresholds && !state.conflicted(node) && currents!.moved(node) && currents!.joined(node, nodeOfChipPin('GND')) ? currents!.volts(node, at) : undefined;
 			if (volts === undefined) {
 				return undefined;
 			}
@@ -1681,7 +1695,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		between = new Map();
 		for (const [pin, does] of states) {
 			const node = nodeOfChipPin(pin);
-			const level: BaseHalfBoardLevel = state.level(node);
+			// Over the chip's own ground (D234).
+			const level: BaseHalfBoardLevel = chipPart ? state.levelFor(chipPart, pin) : state.level(node);
 			if (does === 'input' || does === 'pullup' || does === 'pulldown') {
 				// A pin that is in no net, or on a net that leads off the board, reads what comes: nothing is wrong with it.
 				if (level === 'none' && held.has(node)) {
@@ -1731,9 +1746,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		// read does; a pin of it in no net is read too, since that one pin is read whatever else of its port is (D175).
 		for (const pin of chip?.reading?.() ?? []) {
 			const node = nodeOfChipPin(pin);
-			if (states.get(pin) === 'input' && state.level(node) === 'none' && (held.has(node) || node.startsWith('~'))) {
+			if (states.get(pin) === 'input' && state.levelFor(chipPart!, pin) === 'none' && (held.has(node) || node.startsWith('~'))) {
 				const where = `${chipPart!.name}.${pin}`;
-				found({ kind: 'floating', where, at: seconds(at), message: `The serial receiver of "${chipPart!.name}" is on and reads ${where}, which is ${said(node)}, and nothing holds it to a level: no driver, no resistor to one, and no pull-up, so the receiver takes noise for bytes. Turn on the pin's own pull-up before the receiver, give its net a resistor to the supply, or connect it to the part that sends to it.` }, [where]);
+				const apart = overAnother(state, chipPart!, pin);
+				found({ kind: 'floating', where, at: seconds(at), message: apart ? `The serial receiver of "${chipPart!.name}" is on and reads ${where}, which is ${said(node)}: ${apart}` : `The serial receiver of "${chipPart!.name}" is on and reads ${where}, which is ${said(node)}, and nothing holds it to a level: no driver, no resistor to one, and no pull-up, so the receiver takes noise for bytes. Turn on the pin's own pull-up before the receiver, give its net a resistor to the supply, or connect it to the part that sends to it.` }, [where]);
 			}
 		}
 		for (const each of logics) {
@@ -1763,7 +1779,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		}
 		// What the steppers and the servos read now: a step moves its joints at once, and what a world senses of them waits in
 		// `pending` for this moment to be worked out again, as does a servo that begins to move, which draws.
-		const read = actuators.read(node => state.level(node), at);
+		const read = actuators.read((part, pin) => state.levelFor(part, pin), at);
 		// A stepper's steps are the moments of its speed.
 		if (steady && steppers.length > 0) {
 			sample(at, steppers);
@@ -1917,7 +1933,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		let all = true;
 		for (const [pin, line] of [[lines.sda, 'SDA'], [lines.scl, 'SCL']] as const) {
 			const node = nodeOfChipPin(pin);
-			if (held.has(node) && circuitNow.level(node) !== 'high') {
+			if (held.has(node) && circuitNow.levelFor(chipPart!, pin) !== 'high') {
 				all = false;
 				found({ kind: 'no pull-up', where: chipPin(pin), at: seconds(now()), message: `${chipPin(pin)}, the ${line} of the I2C bus, is ${said(node)}, which nothing holds high: a line of this bus is only ever pulled low, so it needs a resistor from its net to a high level. No part answers on the bus until it has one.` }, [chipPin(pin)]);
 			}
@@ -1980,7 +1996,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 						const from = unknownOn(nodeOfChipPin(pin));
 						found(from
 							? { kind: 'unknown', where, at: seconds(now()), message: `The firmware reads ${where}, and ${from}, the output of logic on its net "${nodeOfChipPin(pin)}", is not known: a register it comes from was never reset or written with a known value.` }
-							: { kind: 'floating', where, at: seconds(now()), message: `The firmware reads ${where}, and nothing holds its net "${nodeOfChipPin(pin)}" to a level: no driver, no resistor to one, and no pull-up.` }, [where]);
+							: { kind: 'floating', where, at: seconds(now()), message: `The firmware reads ${where}, and ${overAnother(current(), chipPart, pin) ?? `nothing holds its net "${nodeOfChipPin(pin)}" to a level: no driver, no resistor to one, and no pull-up.`}` }, [where]);
 					}
 					const reading = between.get(pin);
 					if (reading && chip!.pin(pin) !== 'high' && chip!.pin(pin) !== 'low') {
@@ -2080,7 +2096,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				const miso = lines ? nodeOfChipPin(lines.miso) : undefined;
 				// Where no part sends, what comes in is what the net of MISO gives.
 				const came = answers.length > 0 ? answers.reduce((all, one) => all & one.byte, 0xff)
-					: miso === undefined ? 0 : chipPart.nodes.has(lines!.miso) && miso === nodeOfChipPin(lines!.mosi) ? out : current().level(miso) === 'high' ? 0xff : 0;
+					: miso === undefined ? 0 : chipPart.nodes.has(lines!.miso) && miso === nodeOfChipPin(lines!.mosi) ? out : current().levelFor(chipPart, lines!.miso) === 'high' ? 0xff : 0;
 				if (driving.length > 0) {
 					busWrote();
 				}
@@ -2259,7 +2275,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			const shares = levels ? { hold: levels.low, release: levels.high } : BASEHALF_BOARD_RESET_SHARES;
 			resetHeld = share >= shares.release - 1e-9 ? false : share <= shares.hold + 1e-9 ? true : resetHeld;
 		} else {
-			resetHeld = state.level(node) === 'low';
+			resetHeld = state.levelFor(chipPart!, BASEHALF_BOARD_CHIP_SUPPLY[chipPart!.model.chip].reset) === 'low';
 		}
 		return resetHeld;
 	};
@@ -2543,7 +2559,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		let changed: boolean;
 		busy++;
 		try {
-			changed = actuators.read(node => quietLevels.get(node) ?? state.level(node), at);
+			changed = actuators.read((part, pin) => quietLevels.get(part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin)) ?? state.levelFor(part, pin), at);
 			if (steady && steppers.length > 0) {
 				sample(at, steppers);
 			}
@@ -3045,8 +3061,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 		},
 		lose: (part, steps) => actuators.lose(part, steps),
-		holds: part => actuators.holds(part, node => current().level(node)),
-		told: part => actuators.told(part, node => current().level(node)),
+		holds: part => actuators.holds(part, (each, pin) => current().levelFor(each, pin)),
+		told: part => actuators.told(part, (each, pin) => current().levelFor(each, pin)),
 		sense: (part, value, at) => {
 			if (reported) {
 				return;

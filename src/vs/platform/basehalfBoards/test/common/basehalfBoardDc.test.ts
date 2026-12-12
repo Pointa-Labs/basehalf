@@ -5,7 +5,7 @@
 
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
-import { BASEHALF_BOARD_GROUND as G, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, solveBaseHalfBoardDc } from '../../common/basehalfBoardDc.js';
+import { BASEHALF_BOARD_GROUND as G, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, baseHalfBoardDcOver, solveBaseHalfBoardDc } from '../../common/basehalfBoardDc.js';
 import { baseHalfBoardLightCurve } from '../../common/basehalfBoardRatings.js';
 
 /**
@@ -295,5 +295,28 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 		// A light on two nodes that nothing reaches is dark, as before: no way leads through it from a node that is reached.
 		const lone = solved([source('VCC', 5), resistor('VCC', G, 1000), red('X', 'Y'), red('Y', 'Z')]);
 		assert.deepStrictEqual([lone.amps.slice(2), lone.modes.slice(2), lone.volts.has('Y')], [[0, 0], ['off', 'off'], false]);
+	});
+
+	test('criterion 160: a supply holds its pins over its own pin at 0 V, and a current goes between two supplies only round a loop that joins them (D234)', () => {
+		/** A battery: its plus over its own minus, which the voltages of its island are over. */
+		const battery = (plus: string, minus: string, volts: number): BaseHalfBoardDcElement => ({ is: 'source', plus, minus, volts, ohms: 0, reference: true });
+		const loads = [battery('A', 'A0', 5), resistor('A', 'A0', 1000), battery('B', 'B0', 9), resistor('B', 'B0', 1000)];
+		// Two batteries that nothing joins: each carries its own load, 5 mA and 9 mA, each island over its own 0 V, and no voltage
+		// is between the two.
+		const apart = solved(loads);
+		assert.deepStrictEqual([to(apart.amps[1]), to(apart.amps[3]), apart.volts.get('A'), apart.volts.get('B'), apart.volts.get('B0'), apart.volts.same('A', 'A0'), apart.volts.same('A', 'B'), baseHalfBoardDcOver(apart.volts, 'B', 'A0')], [0.005, 0.009, 5, 9, 0, true, false, undefined]);
+		// A resistor from A's 5 V to B's 0 V alone joins them: nothing brings its current back, so it carries none, and B's 0 V is
+		// at A's 5 V, B's 9 V at 14 V.
+		const one = solved([...loads, resistor('A', 'B0', 100)]);
+		assert.deepStrictEqual([one.amps[4], one.volts.same('A', 'B'), baseHalfBoardDcOver(one.volts, 'B0', 'A0'), baseHalfBoardDcOver(one.volts, 'B', 'A0')], [0, true, 5, 14]);
+		// A second from B's 9 V to A's 0 V closes a loop of 14 V through 200 ohms: 70 mA in both, B's 0 V at -2 V over A's.
+		const loop = solved([...loads, resistor('A', 'B0', 100), resistor('B', 'A0', 100)]);
+		assert.deepStrictEqual([to(loop.amps[4]), to(loop.amps[5]), to(baseHalfBoardDcOver(loop.volts, 'B0', 'A0')), to(baseHalfBoardDcOver(loop.volts, 'B', 'A0'))], [0.07, 0.07, -2, 7]);
+		// A light that alone would join them stays dark and carries nothing; with the way back it is lit, by 14 V less its 1.8 V
+		// over its 10 ohms and the resistor's 100: 110.909 mA, on its line beyond its last point.
+		const dark = solved([...loads, red('A', 'B0')]);
+		assert.deepStrictEqual([dark.amps[4], dark.modes[4]], [0, 'off']);
+		const lit = solved([...loads, red('A', 'B0'), resistor('B', 'A0', 100)]);
+		assert.deepStrictEqual([to(lit.amps[4]), lit.modes[4]], [0.110909, 0]);
 	});
 });

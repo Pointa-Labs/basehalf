@@ -20,8 +20,14 @@ export const BASEHALF_BOARD_GROUND = '';
 export type BaseHalfBoardDcElement =
 	/** A resistance between two nodes. Its current is from `a` to `b`. */
 	| { readonly is: 'resistor'; readonly a: string; readonly b: string; readonly ohms: number }
-	/** Holds `plus` at `volts` above `minus`, through `ohms` in series, 0 for none. Its current is what it gives out of `plus`. */
-	| { readonly is: 'source'; readonly plus: string; readonly minus: string; readonly volts: number; readonly ohms: number }
+	/**
+	 * Holds `plus` at `volts` above `minus`, through `ohms` in series, 0 for
+	 * none. Its current is what it gives out of `plus`. With `reference`, its
+	 * `minus` is what the voltages of its island are over, where no such
+	 * source before it is in that island and the ground is not (D234): a
+	 * supply's pins over its own pin at 0 V.
+	 */
+	| { readonly is: 'source'; readonly plus: string; readonly minus: string; readonly volts: number; readonly ohms: number; readonly reference?: true }
 	/**
 	 * A light by its curve: points of a voltage and a current, the first at
 	 * no current, both rising from point to point, and less steep from piece
@@ -105,10 +111,22 @@ function pieceOfVolts(curve: readonly (readonly [number, number])[], volts: numb
 export interface IBaseHalfBoardDcVolts {
 	get(node: string): number | undefined;
 	has(node: string): boolean;
+	/**
+	 * Whether two nodes have voltages over one reference: both in one island
+	 * of what conducts (D234). Between two islands no current flows, and the
+	 * difference of their voltages is nothing.
+	 */
+	same(one: string, other: string): boolean;
+}
+
+/** The voltage of a node over another, where both are in one island of a solve (D234); nothing otherwise. */
+export function baseHalfBoardDcOver(volts: IBaseHalfBoardDcVolts, node: string, reference: string): number | undefined {
+	const one = volts.get(node), other = volts.get(reference);
+	return one !== undefined && other !== undefined && volts.same(node, reference) ? one - other : undefined;
 }
 
 export interface IBaseHalfBoardDcSolution {
-	/** The voltage of each node that a source reaches, from the ground; a node that none reaches is not here. */
+	/** The voltage of each node that a source reaches, over the reference of its island (D234); a node that none reaches is not here. */
 	readonly volts: IBaseHalfBoardDcVolts;
 	/** The current of each element, in the order the elements were given. */
 	readonly amps: readonly number[];
@@ -200,15 +218,16 @@ class Joined {
 }
 
 /**
- * The voltages of a solve's nodes: the ground's 0, and each unknown node's
- * from its place among the unknowns (D192). It reads them where they were
- * worked out, so that a solve makes no map of them.
+ * The voltages of a solve's nodes: the ground's 0, and each island's
+ * reference's (D234), and each unknown node's from its place among the
+ * unknowns (D192). It reads them where they were worked out, so that a solve
+ * makes no map of them.
  */
 class SolvedVolts implements IBaseHalfBoardDcVolts {
-	constructor(private readonly nodes: ReadonlyMap<string, number>, private readonly values: Float64Array) { }
+	constructor(private readonly nodes: ReadonlyMap<string, number>, private readonly values: Float64Array, private readonly references: ReadonlySet<string>, private readonly islands: ReadonlyMap<string, number>) { }
 
 	get(node: string): number | undefined {
-		if (node === BASEHALF_BOARD_GROUND) {
+		if (node === BASEHALF_BOARD_GROUND || this.references.has(node)) {
 			return 0;
 		}
 		const index = this.nodes.get(node);
@@ -216,7 +235,12 @@ class SolvedVolts implements IBaseHalfBoardDcVolts {
 	}
 
 	has(node: string): boolean {
-		return node === BASEHALF_BOARD_GROUND || this.nodes.has(node);
+		return node === BASEHALF_BOARD_GROUND || this.references.has(node) || this.nodes.has(node);
+	}
+
+	same(one: string, other: string): boolean {
+		const island = this.islands.get(one);
+		return island !== undefined && island === this.islands.get(other);
 	}
 }
 
@@ -246,6 +270,9 @@ interface IPlan {
 	readonly problem?: BaseHalfBoardDcProblem;
 	readonly usable: boolean[];
 	readonly nodes: ReadonlyMap<string, number>;
+	/** The node each island's voltages are over, but the ground (D234), and the island of each node that a source reaches. */
+	readonly references: ReadonlySet<string>;
+	readonly islands: ReadonlyMap<string, number>;
 	readonly branch: readonly (number | undefined)[];
 	readonly size: number;
 	/**
@@ -549,9 +576,10 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 			}
 			return amps > line.to + slack ? { by: (amps - line.to) * line.ohms, to: pieceOfAmps(lines, amps) } : undefined;
 		}
-		const a = worked.volts.get(element.a), k = worked.volts.get(element.k);
-		const over = a !== undefined && k !== undefined ? a - k - element.curve[0][0] : 0;
-		return over > VOLTS_STEP ? { by: over, to: pieceOfVolts(element.curve, a! - k!) } : undefined;
+		// Across two islands no voltage is (D234): a light that alone would join them carries nothing.
+		const across = baseHalfBoardDcOver(worked.volts, element.a, element.k);
+		const over = across !== undefined ? across - element.curve[0][0] : 0;
+		return over > VOLTS_STEP ? { by: over, to: pieceOfVolts(element.curve, across!) } : undefined;
 	}
 	if (element.is !== 'regulator') {
 		return undefined;
@@ -563,8 +591,8 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 	const input = usable && vin !== undefined && gnd !== undefined ? vin - gnd : -Infinity;
 	// An enable below its level, or that no source reaches, holds it off: by how far below, in volts.
 	const enable = element.enable;
-	const enabled = enable ? worked.volts.get(enable.node) : undefined;
-	const below = !enable ? 0 : enabled === undefined || gnd === undefined ? enable.volts : Math.max(0, enable.volts - (enabled - gnd));
+	const enabled = enable ? baseHalfBoardDcOver(worked.volts, enable.node, element.gnd) : undefined;
+	const below = !enable ? 0 : enabled === undefined ? enable.volts : Math.max(0, enable.volts - enabled);
 	const held = below > VOLTS_STEP;
 	// What it holds its output at: its volts, and its share of its input where it follows it (D211).
 	const target = element.volts + (element.ratio ?? 0) * Math.max(0, input);
@@ -587,7 +615,7 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 			// It gives once its input is above its ground, but not into an output that something holds at its input less what it
 			// drops at no current or above, below what it holds, where its current in dropout would run back (D211): as a capacitor
 			// on its output holds it at 0 V while its input rises from 0 V through what it drops.
-			const back = vin !== undefined && vout !== undefined && vout - vin >= -element.dropoutVolts - VOLTS_STEP && input < target;
+			const back = vin !== undefined && vout !== undefined && worked.volts.same(element.vout, element.vin) && vout - vin >= -element.dropoutVolts - VOLTS_STEP && input < target;
 			return !held && !back && input > VOLTS_STEP ? { by: input, to: input >= target ? 'regulating' : 'dropout' } : undefined;
 		}
 	}
@@ -604,7 +632,7 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
  */
 function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseHalfBoardDcMode[], lines: readonly (readonly ILine[] | undefined)[]): IPlan {
 	// Which nodes a source reaches, through what conducts. A regulator conducts once its input and its ground are reached
-	// without it, and one may feed another.
+	// without it, in one island, and one may feed another.
 	const reached = new Joined();
 	const usable = elements.map(() => false);
 	for (const element of elements) {
@@ -624,6 +652,13 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 			reached.join(element.a, element.k);
 		}
 	});
+	// An island of what conducts is reached where it holds the ground or a source's reference (D234): a supply holds its pins
+	// over its own pin at 0 V, so no current goes from one supply to another but where something joins them.
+	const anchors = elements.flatMap(element => element.is === 'source' && element.reference ? [element.minus] : []);
+	const grounded = (node: string) => {
+		const root = reached.root(node);
+		return root === reached.root(BASEHALF_BOARD_GROUND) || anchors.some(anchor => reached.root(anchor) === root);
+	};
 	// A regulator with two of its pins on one node does nothing.
 	const whole = (element: BaseHalfBoardDcElement) => element.is !== 'regulator' || (element.vin !== element.gnd && element.vin !== element.vout && element.gnd !== element.vout);
 	// One that gives nothing still takes a little from its input, as on the desk (D195): a resistance of OFF_OHMS from its input
@@ -637,7 +672,7 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 		more = false;
 		elements.forEach((element, index) => {
 			if (element.is === 'regulator' && whole(element) && !usable[index] && modes[index] !== 'off'
-				&& reached.same(element.vin, BASEHALF_BOARD_GROUND) && reached.same(element.gnd, BASEHALF_BOARD_GROUND)) {
+				&& reached.same(element.vin, element.gnd) && grounded(element.vin)) {
 				usable[index] = true;
 				reached.join(element.vout, modes[index] === 'regulating' ? element.gnd : element.vin);
 				more = true;
@@ -647,11 +682,20 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 	// The usable regulators of which only the ground was missing are said so for the guess of their piece.
 	elements.forEach((element, index) => {
 		if (element.is === 'regulator' && modes[index] === 'off') {
-			usable[index] = whole(element) && reached.same(element.vin, BASEHALF_BOARD_GROUND) && reached.same(element.gnd, BASEHALF_BOARD_GROUND);
+			usable[index] = whole(element) && reached.same(element.vin, element.gnd) && grounded(element.vin);
 		}
 	});
-	const grounded = (node: string) => reached.same(node, BASEHALF_BOARD_GROUND);
-	const none = { elements, usable, nodes: new Map<string, number>(), branch: [], size: 0, right: new Uint8Array(0), row: new Int32Array(0), at: new Int32Array(0), upper: undefined, swapped: new Int32Array(0), starts: new Int32Array(0), rows: new Int32Array(0), factors: new Float64Array(0), scratch: { right: new Float64Array(0), values: new Float64Array(0) } };
+	// Each island's reference: the ground where it holds it, and the first reference of a source in it otherwise.
+	const references = new Set<string>();
+	const referenced = new Set<string>([reached.root(BASEHALF_BOARD_GROUND)]);
+	for (const anchor of anchors) {
+		const root = reached.root(anchor);
+		if (!referenced.has(root)) {
+			referenced.add(root);
+			references.add(anchor);
+		}
+	}
+	const none = { elements, usable, nodes: new Map<string, number>(), references, islands: new Map<string, number>(), branch: [], size: 0, right: new Uint8Array(0), row: new Int32Array(0), at: new Int32Array(0), upper: undefined, swapped: new Int32Array(0), starts: new Int32Array(0), rows: new Int32Array(0), factors: new Float64Array(0), scratch: { right: new Float64Array(0), values: new Float64Array(0) } };
 
 	// The sources that hold a voltage with no resistance: one that holds what others hold already adds nothing, and one
 	// that would hold a node at another voltage is a conflict.
@@ -701,11 +745,25 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 	// The unknowns: the voltage of each node a source reaches but the ground, then the current of each source that holds
 	// a voltage. The ground is 0 and has no equation.
 	const nodes = new Map<string, number>();
+	const islands = new Map<string, number>();
+	const islandOf = new Map<string, number>();
 	const add = (node: string) => {
-		if (node !== BASEHALF_BOARD_GROUND && grounded(node) && !nodes.has(node)) {
+		if (islands.has(node) || !grounded(node)) {
+			return;
+		}
+		const root = reached.root(node);
+		let island = islandOf.get(root);
+		if (island === undefined) {
+			island = islandOf.size;
+			islandOf.set(root, island);
+		}
+		islands.set(node, island);
+		if (node !== BASEHALF_BOARD_GROUND && !references.has(node)) {
 			nodes.set(node, nodes.size);
 		}
 	};
+	add(BASEHALF_BOARD_GROUND);
+	references.forEach(add);
 	for (const element of elements) {
 		switch (element.is) {
 			case 'resistor': add(element.a); add(element.b); break;
@@ -790,7 +848,7 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 	const row = new Int32Array(elements.length).fill(-1);
 	const ends = new Int32Array(elements.length * 3).fill(AT_NONE);
 	const place = (index: number, end: number, node: string) => {
-		ends[index * 3 + end] = node === BASEHALF_BOARD_GROUND ? AT_GROUND : nodes.get(node) ?? AT_NONE;
+		ends[index * 3 + end] = node === BASEHALF_BOARD_GROUND || references.has(node) ? AT_GROUND : nodes.get(node) ?? AT_NONE;
 	};
 	elements.forEach((element, index) => {
 		if (branch[index] !== undefined) {
@@ -819,7 +877,7 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 				break;
 		}
 	});
-	return { elements, usable, nodes, branch, size, right, row, at: ends, ...eliminate(matrix, size), scratch: { right: new Float64Array(size), values: new Float64Array(size) } };
+	return { elements, usable, nodes, references, islands, branch, size, right, row, at: ends, ...eliminate(matrix, size), scratch: { right: new Float64Array(size), values: new Float64Array(size) } };
 }
 
 /**
@@ -933,7 +991,7 @@ function solveWith(plan: IPlan, elements: readonly BaseHalfBoardDcElement[], mod
 		}
 		amps[index] = Math.abs(value) < AMPS_LEAST ? 0 : value;
 	}
-	return { volts: new SolvedVolts(nodes, rounded), amps, usable };
+	return { volts: new SolvedVolts(nodes, rounded, plan.references, plan.islands), amps, usable };
 }
 
 /**
@@ -965,12 +1023,13 @@ export function baseHalfBoardDcResponse(elements: readonly BaseHalfBoardDcElemen
 	}
 	const { nodes, size, upper, row, at, swapped, starts, rows, factors } = plan;
 	const modes = solution.modes;
-	const placeOf = (node: string) => node === BASEHALF_BOARD_GROUND ? AT_GROUND : nodes.get(node) ?? AT_NONE;
+	const placeOf = (node: string) => node === BASEHALF_BOARD_GROUND || plan.references.has(node) ? AT_GROUND : nodes.get(node) ?? AT_NONE;
 	const volts: (Float64Array | undefined)[] = [];
 	const amps: (Float64Array | undefined)[] = [];
 	for (const [from, to] of ports) {
 		const p = placeOf(from), m = placeOf(to);
-		if (p === AT_NONE || m === AT_NONE) {
+		// A port between two islands takes no current: nothing brings it back (D234).
+		if (p === AT_NONE || m === AT_NONE || plan.islands.get(from) !== plan.islands.get(to)) {
 			volts.push(undefined);
 			amps.push(undefined);
 			continue;

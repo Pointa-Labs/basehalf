@@ -37,15 +37,17 @@ export const BASEHALF_BOARD_CHIP_RUN_VOLTS = 1.8;
 export const BASEHALF_BOARD_RESET_SHARES = { hold: 0.2, release: 0.9 } as const;
 
 /**
- * Whether a part's supply pin reaches its level: `VCC` a high, `GND` a low.
- * A net that two drivers fight over, as a ground that a pin drives high,
- * still has its supply's level: the fight is a `conflict`, and no loss of
- * power. With `weak`, a net that a weak high and a weak low both reach
- * counts too: its voltage decides, where the currents are worked out.
+ * Whether a part's supply pin reaches its level: `VCC` a high, `GND` a low,
+ * over the part's own ground (D234): a supply's high reaches it only where
+ * that supply's 0 V is joined to its `GND`. A net that two drivers fight
+ * over, as a ground that a pin drives high, still has its supply's level:
+ * the fight is a `conflict`, and no loss of power. With `weak`, a net that a
+ * weak high and a weak low both reach counts too: its voltage decides, where
+ * the currents are worked out.
  */
 export function baseHalfBoardReaches(state: IBaseHalfBoardCircuitState, part: IBaseHalfBoardCircuitPart, pin: string, weak = false): boolean {
 	const node = part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
-	const level = state.level(node);
+	const level = state.levelFor(part, pin);
 	return level === (pin === 'GND' ? 'low' : 'high') || state.conflicted(node) || (weak && level === 'unknown');
 }
 
