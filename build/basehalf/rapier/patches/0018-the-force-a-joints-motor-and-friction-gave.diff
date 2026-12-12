@@ -1,0 +1,64 @@
+diff -ru a/typescript/src/dynamics/impulse_joint.rs b/typescript/src/dynamics/impulse_joint.rs
+--- a/typescript/src/dynamics/impulse_joint.rs	2026-12-13 01:58:14
++++ b/typescript/src/dynamics/impulse_joint.rs	2026-12-13 01:58:14
+@@ -2,6 +2,8 @@
+ // the friction of a joint's degree of freedom are set from JavaScript.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0017-the-force-of-a-joints-end.diff: what a joint's end
+ // gave it is read from JavaScript.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0018-the-force-a-joints-motor-and-friction-gave.diff: what
++// a joint's motor and friction gave it is read from JavaScript.
+ use crate::dynamics::{RawImpulseJointSet, RawJointAxis, RawJointType, RawMotorModel};
+ use crate::math::{RawRotation, RawVector};
+ use crate::utils::{self, FlatHandle};
+@@ -234,6 +236,16 @@
+     /// at its upper end, less than 0 at its lower, and 0 where neither holds it.
+     pub fn jointLimitImpulse(&self, handle: FlatHandle, axis: RawJointAxis) -> f32 {
+         self.map(handle, |j| j.data.limits[axis as usize].impulse)
++    }
++
++    /// BaseHalf (0018): the impulse the motor of a degree of freedom gave it in the last substep of the last step.
++    pub fn jointMotorImpulse(&self, handle: FlatHandle, axis: RawJointAxis) -> f32 {
++        self.map(handle, |j| j.data.motors[axis as usize].impulse)
++    }
++
++    /// BaseHalf (0018): the impulse the friction of a degree of freedom gave it in the last substep of the last step.
++    pub fn jointFrictionImpulse(&self, handle: FlatHandle, axis: RawJointAxis) -> f32 {
++        self.map(handle, |j| j.data.friction_impulses[axis as usize])
+     }
+ 
+     /*
+diff -ru a/typescript/src.ts/dynamics/impulse_joint.ts b/typescript/src.ts/dynamics/impulse_joint.ts
+--- a/typescript/src.ts/dynamics/impulse_joint.ts	2026-12-13 01:58:14
++++ b/typescript/src.ts/dynamics/impulse_joint.ts	2026-12-13 01:58:14
+@@ -2,6 +2,8 @@
+ // armature and friction.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0017-the-force-of-a-joints-end.diff: what a unit
+ // joint's end gave it.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0018-the-force-a-joints-motor-and-friction-gave.diff: what
++// a unit joint's motor and friction gave it.
+ import {Rotation, Vector, VectorOps, RotationOps, scratchBuffer} from "../math";
+ import {
+     RawGenericJoint,
+@@ -398,6 +400,22 @@
+      */
+     public limitImpulse(): number {
+         return this.rawSet.jointLimitImpulse(this.handle, this.rawAxis());
++    }
++
++    /**
++     * BaseHalf (0018): the impulse the motor of the joint's degree of freedom gave it in the last substep of the last step,
++     * in the world's units.
++     */
++    public motorImpulse(): number {
++        return this.rawSet.jointMotorImpulse(this.handle, this.rawAxis());
++    }
++
++    /**
++     * BaseHalf (0018): the impulse the friction of the joint's degree of freedom gave it in the last substep of the last
++     * step, in the world's units.
++     */
++    public frictionImpulse(): number {
++        return this.rawSet.jointFrictionImpulse(this.handle, this.rawAxis());
+     }
+ 
+     public configureMotorVelocity(targetVel: number, factor: number) {

@@ -14982,3 +14982,100 @@ past a turn: within a half turn of the solver's angle, which it measures from by
 
 **Checked.** Criterion 92's disc on 24 V turns its six and a quarter turns with every step, where it ran four turns
 ahead.
+
+## D252 — A lead screw's thread holds its nut or lets it go by its lead, its flank, and the friction of its two surfaces (NEW, 2026-12-13)
+
+**Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A drive's `per` was a screw of no friction: whatever its lead, a load turned it back, and only a joint's
+`friction` or a stepper's detent, a friction of the rotor, held a carriage up. D196's audit listed it as a shortcut, a
+stepper's detent standing for the screw's own friction. The real-failure trial of 2026-12-12 (its summary's fourth
+missing ability) met it twice: a Z axis on a four-start Tr8x8 that falls when its driver idles off was found only
+because its builder wrote the thread's law of self-locking into a joint's friction by hand, and a bed on two Tr8x8
+screws that drops when switched off was missed. Without that hand-made law a single-start screw, the usual cure, fell
+too. A thread's law is two forces at its flank: the normal force N that the flank presses the nut with, and its
+friction, up to μ N against the slip along the helix. Shigley's power screw (Mechanical Engineering Design, 10th
+edition, section 8-2) follows from it: the torque to raise and to lower a load, and a screw that locks itself where
+μ' > tan λ. N is a force inside the drive: in the solver the rotor and the nut are one motion, and their screw has no
+row of its own. So a Coulomb friction of the joint whose bound is μ' N / sin λ needs N from the forces of the step, and
+N follows from the friction itself: a bound taken from the step before alone made a loop that grew where the screw
+locks itself, since there the friction a load raises is more than the load (μ' / (sin λ (cos λ + μ' sin λ)) > 1). And
+lowering a load by a screw that locks itself has two flanks either of which the law allows, chosen by the load. And a
+screw that locks itself, turned down by a rotor heavier through the thread than its nut, J k² tan λ (1 + μ' tan λ) /
+(μ' − tan λ) > m, has no motion of rigid parts: the push of the screw, and the friction with it, fall as the rotor
+speeds up, and the joint's inertia comes out less than none. A stepper's rotor on a Tr8x2 is so beside any carriage of
+less than 76 kg; there a motor's spring that lowered the carriage went and stood by turns, a step each, at 1.3 times
+Shigley's torque to lower it.
+
+**Decision.**
+- A drive may have a `thread`: its `size` by its standard (a trapezoidal one of ISO 2904, `Tr8x2`; a metric one of ISO
+  68-1, `M8x1`, or one of the table of holes by its coarse pitch, metric or inch), and its `screw` and `nut`, objects
+  of the file. Its pitch diameter and flank are the standard's (ISO 2904's d − 0.5 P and 15 degrees; ISO 724's
+  d − 0.649519 P and 30); its lead is the drive's `per`, a whole number of pitches.
+- Its friction is the pair of its screw and nut, or the mean of their own, as a contact of the two takes it; the
+  typical 0.5 where neither gives one, said in the notes (D227).
+- In each step, the run takes what pushed the joint from outside in the step before (its inertia times its change of
+  speed, less what its motor, a given torque, and its friction gave it), the actuator's push and its rotor's friction,
+  and works out the step's motion, the screw's push, the flank's force, and the thread's friction together, for each
+  way the joint may go and each flank, taking the one that agrees; where none from rest does, the joint stands, held
+  by as much friction as is needed. The solver holds that friction in the joint's row beside the joint's own and its
+  actuator's (D209).
+- Where rigid parts have no motion, the step takes the friction of the steady motion: the screw's push that holds the
+  nut steady against what pushes it. The joint starts where its rotor's push goes beyond that push.
+- `0018-the-force-a-joints-motor-and-friction-gave.diff`: the bindings give JavaScript the impulses of a joint's
+  motor and friction rows in the last substep, as 0017 gave its end's. The solver is not changed.
+- A stepper's detent stays a friction of its rotor while its coils are off: through the thread it holds a load where it
+  is at least the torque the load turns the screw back with, F l η' / 2π.
+
+**Checked.** `basehalfWorldLeadScrew.test.ts`, criteria 94 to 96, a carriage of 3.5 kg on an upright Tr8 of μ 0.15 and
+a rotor of 54 g·cm²: on a Tr8x2, which locks itself (tan λ 0.091 against μ' 0.155), it stands within 0.001 mm for 1 s;
+on a Tr8x8 (tan λ 0.364) it falls as (m + J k² / η') a = −F within 1%; a rotor's friction of 1.03 times F d2/2 (l −
+π μ' d2) / (π d2 + μ' l) holds it, and 0.9 times lets it fall as the law gives; on both, 0.98 times Shigley's torque to
+raise the load leaves it standing and 1.1 times raises it as (m + η J k²) a = η k T − F within 1%; on the Tr8x2, 0.95
+times the torque to lower it leaves it standing and 1.2 times lowers it. A motor's spring of 14 N·m a radian, critically
+damped, that carries the carriage at 10 mm/s gives 0.030010 N·m up the Tr8x2 against Shigley's 0.030010 and 0.066020 up
+the Tr8x8 against 0.066020; down, 0.007609 N·m on the Tr8x2 against the 0.007620 to lower it, and on the Tr8x8 it holds
+back with 0.023789 against the 0.023789 its load turns the screw back with. The Node tests of the laws, the joints'
+friction, the hand, and the world's runs pass as before.
+
+## D253 — A stepper's detent is its magnets' pull, periodic in its rotor's angle with a full step's period (NEW, 2026-12-13)
+
+**Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** With its coils off a stepper's `detent` held its shaft as a friction does (D193, D209): up to `detent` wherever
+the rotor stood, against its motion. A hybrid stepper's detent is its magnets' pull through its teeth. Its rotor's
+teeth face the stator's, whose poles of its two phases, both ways, stand a quarter of a tooth's pitch apart, so the
+pull comes back after each quarter of a tooth's pitch, a full step (P. Acarnley, Stepping Motors: A Guide to Theory and
+Practice, on the hybrid motor: 50 teeth make 200 full steps). A data sheet's detent torque is the most a shaft with no
+current takes without turning on. So the friction got three things wrong. A rotor stood where its coils left it,
+where a disabled stepper jumps to its nearest place. A load less than `detent` held its rotor where it stood, where it
+turns it to where the pull meets the load. And a rotor turning on lost `detent` times its angle, where the magnets
+give back over each full step what they take in it: a carriage of 2 kg that falls 17.5 mm through a stepper of 0.022 N·m
+on 8 mm a turn gives up 0.34 J, of which such a friction takes 0.30 J and the magnets nothing.
+
+**Decision.**
+- With its coils off a stepper's magnets pull its rotor by −detent sin(steps x), x its angle from the nearest of their
+  places, a full step apart, its places its full steps from where the run started it: the first term of the series of
+  a pull of a full step's period, and `detent` its most. With its coils on they are not added.
+- Each step the run gives its shaft their work over the way it goes in the step, over that way: from its angle as the
+  step begins, at its speed then and its change of speed in the step before. So a rotor at rest is pulled by
+  −detent sin(steps x), and one that passes several places in a step meets what they do over them, nothing over a whole
+  full step. A torque given at the step's start, taken over the way at its speed alone, grew a rotor's ringing until it
+  turned on; with the change of speed of the step before it rings out.
+- Near a place they are a spring of `detent` times `steps` a radian. Where that rings on its rotor and what it moves
+  faster than once in 2π steps of 1 ms, they are taken that strong, and the notes say so.
+- The physics layer holds the law (`detent` of a shaft); a stepper's actuator has no friction of its own.
+
+**Checked.** `basehalfWorldStepperDetent.test.ts`, criteria 97 and 98, the typical stepper: with its coils off on an
+upright slide of 8 mm a turn, a carriage of 1 kg sinks 3.88 µm, where the law puts it at 3.84 and the slide's 0.1 N
+holds it between 3.80 and 3.89; one of 2 kg falls 17.5 mm in 0.1 s, and its rotor and carriage keep 0.34057 J of the
+0.34064 it gives up less the slide's friction, the magnets holding the other 0.00007 within their 0.00022 between
+places. A disc on a hinge its coils leave at 3 eighths of a full step goes back to 0.007 degrees from its place, and at 5
+eighths on to 1.791, the next place at 1.8, both within the 0.026 degrees its bearing's 0.002 N·m holds; a rotor of
+0.5 g·cm² that moves nothing is taken with 0.00025 N·m, which the notes say, and rings out about its place. With the
+thread of D252, a Tr8x8 of μ 0.15 whose driver is disabled: 2 kg, which turns it back with 0.62 of the detent, sinks
+9.1 µm and stands, between where the magnets meet the load (4.3 µm) and where they took all it gave (9.6 µm), since
+raising it back takes 0.038 N·m; 5 kg falls to the slide's end within 0.3 s; on a Tr8x2, which locks itself, 5 kg stands.
+The stepper's coils (criterion 92), the runs, the lead screw, and the trials' printer pass as before.

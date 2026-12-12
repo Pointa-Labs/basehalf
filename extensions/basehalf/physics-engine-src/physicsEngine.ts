@@ -351,6 +351,17 @@ class World implements IBaseHalfPhysicsWorld {
 		return this.joints[joint].limitImpulse() !== 0;
 	}
 
+	jointForces(joint: number): { readonly motor: number; readonly friction: number } {
+		// The impulses of the motor's and the friction's rows in the last half substep of the last step, of the solver's patch
+		// 0018 (D252): a row is solved for half its substep (patch 0009), the substeps its island's. A row's impulse is more than 0
+		// where it pushes the joint's body back along the axis, as its end's is at its upper end. A slide's force times `SCALE`,
+		// a hinge's torque times its square.
+		const made = this.joints[joint];
+		const substeps = Math.max(this.islandSubsteps.get(made.body1().handle) ?? this.options.substeps, this.islandSubsteps.get(made.body2().handle) ?? this.options.substeps);
+		const per = -0.5 * this.options.step / substeps * (this.slides[joint] ? SCALE : SCALE * SCALE);
+		return { motor: made.motorImpulse() / per, friction: made.frictionImpulse() / per };
+	}
+
 	armatureTorque(joint: number, torque: number): void {
 		// A slide's force times `SCALE`, a hinge's torque times its square, as its armature's units are (D209).
 		this.joints[joint].setArmatureTorque(torque * (this.slides[joint] ? SCALE : SCALE * SCALE));

@@ -663,6 +663,10 @@ export class RawImpulseJointSet {
      */
     jointFrameX2(handle: number, scratch_buffer: Float64Array): void;
     /**
+     * BaseHalf (0018): the impulse the friction of a degree of freedom gave it in the last substep of the last step.
+     */
+    jointFrictionImpulse(handle: number, axis: RawJointAxis): number;
+    /**
      * BaseHalf (0017): the impulse the end of a degree of freedom gave it in the last substep of the last step: more than 0
      * at its upper end, less than 0 at its lower, and 0 where neither holds it.
      */
@@ -679,6 +683,10 @@ export class RawImpulseJointSet {
      * Return the lower limit along the given joint axis.
      */
     jointLimitsMin(handle: number, axis: RawJointAxis): number;
+    /**
+     * BaseHalf (0018): the impulse the motor of a degree of freedom gave it in the last substep of the last step.
+     */
+    jointMotorImpulse(handle: number, axis: RawJointAxis): number;
     /**
      * Sets the position of the first local anchor
      */
@@ -1954,10 +1962,12 @@ export interface InitOutput {
     readonly rawimpulsejointset_jointContactsEnabled: (a: number, b: number) => number;
     readonly rawimpulsejointset_jointFrameX1: (a: number, b: number, c: number) => void;
     readonly rawimpulsejointset_jointFrameX2: (a: number, b: number, c: number) => void;
+    readonly rawimpulsejointset_jointFrictionImpulse: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointLimitImpulse: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointLimitsEnabled: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointLimitsMax: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointLimitsMin: (a: number, b: number, c: number) => number;
+    readonly rawimpulsejointset_jointMotorImpulse: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointSetAnchor1: (a: number, b: number, c: number) => void;
     readonly rawimpulsejointset_jointSetAnchor2: (a: number, b: number, c: number) => void;
     readonly rawimpulsejointset_jointSetArmature: (a: number, b: number, c: number, d: number) => void;

@@ -215,6 +215,16 @@ export declare class UnitImpulseJoint extends ImpulseJoint {
      * in the world's units: more than 0 at its upper end, less than 0 at its lower, and 0 where neither end holds it.
      */
     limitImpulse(): number;
+    /**
+     * BaseHalf (0018): the impulse the motor of the joint's degree of freedom gave it in the last substep of the last step,
+     * in the world's units.
+     */
+    motorImpulse(): number;
+    /**
+     * BaseHalf (0018): the impulse the friction of the joint's degree of freedom gave it in the last substep of the last
+     * step, in the world's units.
+     */
+    frictionImpulse(): number;
     configureMotorVelocity(targetVel: number, factor: number): void;
     configureMotorPosition(targetPos: number, stiffness: number, damping: number): void;
     configureMotor(targetPos: number, targetVel: number, stiffness: number, damping: number): void;

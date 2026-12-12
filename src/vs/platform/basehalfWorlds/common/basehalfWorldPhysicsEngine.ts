@@ -214,6 +214,13 @@ export interface IBaseHalfPhysicsWorld {
 	 */
 	endHeld(joint: number): boolean;
 	/**
+	 * The force (N) along a slide, or the torque (N·m) about a hinge, that a
+	 * joint's motor and its friction gave it in the last substep of the last
+	 * step (D252): what the solver's rows of them held, more than 0 where they
+	 * pushed the joint's body along its axis, against the body it hangs from.
+	 */
+	jointForces(joint: number): { readonly motor: number; readonly friction: number };
+	/**
 	 * Sets the torque (N·m) of a hinge, or the force (N) of a slide, that a
 	 * motor gives the rotor of a joint's armature, from the next step on until
 	 * it is set again (D209): it turns the rotor, and through the armature's

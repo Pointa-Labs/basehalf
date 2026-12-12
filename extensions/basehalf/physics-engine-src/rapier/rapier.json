@@ -20,13 +20,13 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2384307,
-		"sha256": "78370b55efc3f940d28030a20801ddd5241fa2ab5c9a313dc32eac4585e39e78"
+		"bytes": 2384888,
+		"sha256": "82b7e5a748e504d0d5805e1c0204d7fb310d30cacb63fbe5f366e5c836bea788"
 	},
 	"javascript": {
 		"file": "rapier.js",
-		"bytes": 541857,
-		"sha256": "5afa3db9be449581df84c6fa65f2ff8cc126cfbb5306922829a6ed2f951cfa61"
+		"bytes": 543093,
+		"sha256": "dc4e9211ed01f28d488ea9bc58e6961bf616ac24c7bc1254f1987c6d6f2f32a6"
 	},
 	"patches": {
 		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052",
@@ -46,6 +46,7 @@
 		"0015-friction-against-the-slip.diff": "01a5c345e9e9ffeb05e043d57adfe552b706a4632dcf9b24fd305232a59a25f6",
 		"0016-no-contact-by-what-another-gives.diff": "a6cebe138bf8339f65c0e2178c5ddd17c429bbfac96dfe405108bac53375bee2",
 		"0017-the-force-of-a-joints-end.diff": "afd50feada098ad7e21432b13783d8fe5e53a66dfb19375ab331beefd4a51aab",
+		"0018-the-force-a-joints-motor-and-friction-gave.diff": "2071cf548f280be108641db9a3f0281c182dd384889c05468c51ba303a429fb7",
 		"doubles/0001-bindings-in-doubles.diff": "fe01cd7e61ede9bdb7cb3e2d8e233f6b511b319822dfcd9d06527c53f7f3ad31"
 	},
 	"sources": {

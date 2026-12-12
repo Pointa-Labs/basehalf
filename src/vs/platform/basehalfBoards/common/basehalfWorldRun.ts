@@ -1729,14 +1729,15 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		if (actuator.is === 'stepper') {
 			const shaft = physics.shaft(actuator.index);
 			if (!runner.holds(actuator.part)) {
-				// Its coils carry nothing: its detent torque holds its shaft, as a friction, up to what turns it (D209).
+				// Its coils carry nothing: its magnets pull its rotor toward the nearest of their places of rest, a full step apart, by its
+				// detent torque times the sine of how far it is from it in the period of a full step (D253).
 				physics.motor(actuator.index, undefined);
-				physics.shaftFriction(actuator.index, actuator.detent);
+				physics.detent(actuator.index, { torque: actuator.detent, steps: actuator.fullSteps });
 				actuator.held = false;
 				actuator.toldBefore = actuator.told;
 				return 0;
 			}
-			physics.shaftFriction(actuator.index, 0);
+			physics.detent(actuator.index, undefined);
 			if (!actuator.held) {
 				// Its coils hold it again where its driver's phase is: at the place of the phase nearest its rotor, four full steps apart,
 				// to which its rotor goes. Its steps count on from there; none of them are lost.
