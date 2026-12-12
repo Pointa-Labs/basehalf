@@ -16,8 +16,7 @@ import { runBaseHalfWorldCommand } from '../../node/basehalfWorldCommand.js';
  * the smallest world that shows it, through the command: what a belt
  * carries, how deep a stack of blocks sinks, a wheel on a gentle slope, an
  * object fixed to a moving body by `on`, the friction of a pair, a slide's
- * joint pushed aside, what the report says of each body, and what it says of
- * shapes that lie in each other where their solids do not.
+ * joint pushed aside, and what the report says of each body.
  */
 suite('BaseHalf worlds: the bodies of a running world (D195)', function () {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -210,21 +209,5 @@ suite('BaseHalf worlds: the bodies of a running world (D195)', function () {
 		assert.deepStrictEqual([box.samples.length, box.samples.every(sample => sample.length === 6), box.samples[0], box.mass], [201, true, [0, 0, 30, 0, 0, 0], 50]);
 		const refused = await runBaseHalfWorldCommand(JSON.stringify({ run: 'samples.world.json', for: 3, every: 0.001 }), folder);
 		assert.deepStrictEqual(refused.output, { ok: false, error: '"every" of 0.001 s asks 3001 samples of a run of 3 s, and a report holds 2001 at most: an "every" of 0.002 s or more, or a shorter run, keeps within them.' });
-	});
-
-	test('shapes of the solver that lie in each other where their solids do not are said so, as check finds them', async () => {
-		// A tray of a wall of 3 mm and a weight on its floor: their solids touch, and share no space, but the convex pieces the run
-		// gives the tray hold some of the space within it.
-		const report = await run('tray.world.json', {
-			world: 1,
-			objects: [
-				plate,
-				{ name: 'tray', moves: 'free', mass: 50, steps: [{ name: 'box', do: 'box', from: [-50, -30, 0], to: [50, 30, 30] }, { name: 'hollow', do: 'shell', wall: 3, open: ['box.+z'] }] },
-				{ name: 'weight', moves: 'free', mass: 100, steps: [{ name: 'cube', do: 'box', from: [-20, -10, 3], to: [20, 10, 23] }] }
-			]
-		}, { for: 0.1 });
-		// After it, the note of the friction that those which touched did not give (D227).
-		assert.deepStrictEqual(report.notes?.slice(1), ['plate, tray, and weight touched with no "friction" given: each surface took a typical 0.5.']);
-		assert.match(report.notes![0], /^The shapes the run gives tray and weight lie [0-9.]+ mm deep in each other at the start, where their solids do not share space \(`check` finds none\): tray's convex pieces hold space its solid leaves open, as the inside of a hollow body\. The two do not touch each other in the run\./);
 	});
 });

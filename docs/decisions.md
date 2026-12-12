@@ -14465,3 +14465,87 @@ objects. The skill's test holds version 28 and the new sentences.
 **Not done here:** BaseHalf holds no library of figures of its own, and checks no figure's source. The note of the
 typical friction names objects and not pairs. A print's weight by its infill is the agent's to give: the build does not
 work it out.
+
+## D228 — A moving solid touches by convex pieces cut by its own faces, and the report says a body that touched by a shape near it (NEW, 2026-12-12)
+
+**What was found.** On 2026-12-08 an agent that had only the skill built the twin of a keypad of nine keys from one
+sentence, on the engine of D227. In its first run every key stayed down after it was pressed and let go, and the report
+said `ok`, with no finding and no note of a shape. Each keycap was one solid, a box of 18.5 by 18.5 by 7.4 mm shelled
+open below with walls of 1.2, on a slide over a switch's housing that stands 0.25 mm within its skirt. The agent took
+the cause to be the cap's convex hull, and made each cap of five boxes.
+
+The cause was another. The cap fills 0.37 of its hull, so it touched by convex pieces, and those were found by Rapier in
+a grid of 64 cells along the cap's longest side (V-HACD, with the values it comes with): cells of 0.29 mm, and pieces
+that lay off the cap's faces by more than its gap. Measured on that engine with the agent's files, the cap one solid
+again and its wall's thickness changed to set the gap: with the skirt 0.25 mm from the housing, the first four keys took
+1.05 to 1.41 s to come back and the other five were still down when the run ended at 2.4 s; with 0.5 mm all nine were
+still down at its end; with 0.75 mm and with 1 mm each came back in 0.102 s, as a key that nothing holds does. `check`
+found the solids 0.25 mm apart at their nearest, as they are. A test of D195 held the same fault as a thing to be said:
+a weight that lay on a tray's floor lay in the tray's pieces, and the two were kept apart with a note.
+
+The owner, on the trial's report: "继续迭代。还是那个很重要的一句话：我们只做引擎相关的建设，并不修具体的项目。" (2026-12-12). The trial's files stay as its
+agent left them. What is changed is the engine: the shape a moving solid touches by.
+
+**Decision.** ([world physics, "The shape that touches"](specs/world-physics.md#the-shape-that-touches))
+
+- **A moving solid touches by its solid.** A convex solid touches by its convex hull, which is the solid. One that is
+  not convex touches by convex pieces cut by its own faces: the planes of its triangles cut the box of its corners into
+  convex cells until no cell holds a triangle within it, and the cells that lie in the solid are its pieces. Every face
+  of a piece lies in a plane of one of the solid's faces, so the pieces hold the solid's space and no other, to the last
+  places of its corners' numbers. This is for every moving solid that is not convex, also one that fills more than 0.8
+  of its hull, which touched by its hull before: a block with a pocket now has its pocket.
+- **How it is cut.** Of the planes of the twelve largest pieces of surface in a cell, the one that cuts the fewest
+  others in two is taken, so a face of the solid is used whole before one that would cut others. A cell that no triangle
+  passes through lies in the solid or outside it as a whole, by how many times the surface winds about its middle (the
+  solid angles of its triangles, van Oosterom and Strackee, 1983). The pieces' volume together is held to the solid's
+  within a thousandth; a surface that fails that, as one that is not closed, is not cut.
+- **Which solids are not cut.** One of more than 4,000 triangles, or of more than 64 pieces. A round hole drawn with 32
+  flats is 32 pieces, since each flat of a hollow needs a piece of its own: a plate of two such holes is cut, and one of
+  three is not. It touches as before D228: by its hull, or by pieces found in a grid where it fills less than 0.8 of its
+  hull. One note of the report now names each such body that touched something, and says which shape it touched by and
+  that what stood close to it may have touched it where its solid would not. The note of two shapes that lie in each
+  other at the start where their solids do not (D195) stays, for these bodies.
+- **The bodies that weigh as water are said in one note** in place of one each: one alone with its grams, as before;
+  several each with its grams, eight named at most, and their sum. The keypad's run had 45 such notes.
+- **What stays.** A fixed body touches by its triangles. An object of one ball, box, or cylinder touches as that shape.
+  A gear touches by its teeth and its hub (D198).
+- **The skill**, version 29, says that a moving solid touches by its solid, with the cap and the tray as its examples;
+  which solids do not; and to make such a body of several objects of fewer faces, fixed to one by `on`, where what
+  stands close to it matters. It no longer says to give a hollow body pieces by hand.
+
+**Why 64 pieces.** Each piece that touches is a pair for the solver. Measured with a plate of 80 by 80 by 2 mm that lies
+on a floor for 5 s: the command takes 0.6 s by the plate's hull; 2.2 s with one round hole, 32 pieces; 3.7 s with two,
+63 pieces; 7.1 s with four, 125 pieces; 15.5 s with nine, 280 pieces: a hundredth of the time run for each piece. So a
+body of 64 pieces that lies flat runs in two thirds of its time, and a world in the window keeps up with its clock; one
+of 512 would take five times its time. A body that touches by few of its pieces costs by those few.
+
+**Why its own faces, and not a finer grid.** A finer grid makes the pieces lie nearer the solid and never on it, and its
+cost grows with the cube of its fineness; a gap smaller than its cells is closed whatever they are. A piece whose faces
+are the solid's own lies where the solid lies, with nothing to choose.
+
+**Checked**, on 2026-12-12. The agent's nine caps as one solid each, on this engine: every key comes back in 0.103 s or
+less with the skirt 0.25 mm from the housing, and with 0.5, 0.75, and 1 mm, with no contact and no note of a shape. A
+cap is cut into its top and four walls in 1 ms; a tube of 32 flat sides, 256 triangles, into 32 pieces in 9 ms; one of
+96 sides, 768 triangles, into 96 pieces in 41 ms. A die let go 1 mm above a pocket of 8 mm in a block that lies free
+stopped on the block's hull before, 1 mm down, and comes to rest on the pocket's floor now, 9 mm down. A tyre with a hub
+is three pieces, and on a level floor comes to rest where it did by its hull, to the last figure the report gives. The
+trial printer's gantry, whose beam its file draws flush on the frame's posts, now touches them from the start with a
+force under a thousandth of a newton, where the shape near it had kept the two apart: its test says so now. The Node
+tests of worlds and boards: 469 passing and none failing with 512 pieces as the bound, and the tests of the shapes and
+of the printer again with 64, in the nine minutes they took before. The Electron tests of boards, worlds, and the Agent
+Area: 502 passing; of the platform: 509.
+
+**Tests.** `basehalfWorldConvexPieces.test.ts`: a box is one piece; the cap is five, each a box, also where it stands
+far from the origin; a tube of 32 sides is 32 pieces, none in its bore; a solid of more pieces than asked, and a surface
+that is not closed, are not cut. `basehalfWorldTouchShapes.test.ts` (criterion 80): a cap falls over a block 0.25 mm
+within its skirt and rests with its top on it; a tray holds a weight; a plate of two round holes is cut, and a pin in
+one of them touches nothing; a plate of nine holes touches by its hull, which a note says once it touched something, and
+a peg in one of its holes is kept apart from it with the note of D195. `basehalfWorldOwnFigures.test.ts`: two and ten
+bodies that weigh as water, in one note. `basehalfWorldBodies.test.ts` loses the tray whose weight lay in its pieces.
+The skill's test holds version 29 and the new sentences.
+
+**Not done here:** The pieces are not joined again where two would make one convex piece. Whether a corner catches on
+the seam of two pieces was not measured. How far a shape near its solid lies from it is not measured or said. Of what
+else the keypad's agent stalled on: the files an assembly service takes (each service has its own columns and its own
+turn of each part, so the export stays the board's own lists), and where to move a part that a check finds no room for.
+The hand pressed each key to its end in a millisecond: left as it is.

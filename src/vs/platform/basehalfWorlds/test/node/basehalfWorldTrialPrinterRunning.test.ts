@@ -101,8 +101,12 @@ suite('BaseHalf worlds: the trial\'s printer prints its square on its moving bed
 		assert.deepStrictEqual(tip.map(layer => layer.z), [-999.8, -999.6]);
 		assert.ok(Math.abs(tip[0].length - 79.838) <= 0.1 && Math.abs(tip[1].length - 80) <= 0.1, JSON.stringify(tip));
 		tip.forEach(layer => assertBox(layer.box, [[100, 100], [120, 120]]));
-		// Its nozzle touches the bed where Z is homed, at 0, as its file says: slowly, at the speed it homes at.
-		assert.ok(report.contacts!.every(contact => contact.a === 'bed' && contact.b === 'hotend' && contact.speed < 10), JSON.stringify(report.contacts));
+		// Its nozzle touches the bed where Z is homed, at 0, as its file says: slowly, at the speed it homes at. The gantry's beam lies
+		// flush on the frame's posts, as its file draws it, and so touches them from the start, pressing with nothing (D228: the gantry
+		// touches by its solid, where a shape near it kept the two apart).
+		const [slide, ...nozzle] = report.contacts!;
+		assert.deepStrictEqual([slide.a, slide.b, slide.from, slide.to, slide.speed, slide.force < 1e-3], ['frame', 'gantry', [0], [20], 0, true], JSON.stringify(report.contacts));
+		assert.ok(nozzle.length > 0 && nozzle.every(contact => contact.a === 'bed' && contact.b === 'hotend' && contact.speed < 10), JSON.stringify(report.contacts));
 		// Its firmware drives the gates of its heaters and its fan low from its start: nothing is said beside them.
 		assert.deepStrictEqual(['QHE', 'QBED', 'QFAN'].map(part => pcb.currents?.parts?.[part].note), [undefined, undefined, undefined]);
 	});

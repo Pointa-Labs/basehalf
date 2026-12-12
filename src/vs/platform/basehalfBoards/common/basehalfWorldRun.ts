@@ -1593,9 +1593,14 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 	const standIns = (): string[] => {
 		const objects = new Map(world.objects.map(object => [object.name, object]));
 		const ownPair = (a: string, b: string) => (world.pairs ?? []).some(pair => (pair.objects[0] === a && pair.objects[1] === b) || (pair.objects[0] === b && pair.objects[1] === a));
-		const typical = new Set<string>(), unresisted = new Set<string>();
+		const typical = new Set<string>(), unresisted = new Set<string>(), near = new Set<string>();
 		for (const key of touched) {
 			const [a, b] = key.split('\n');
+			for (const name of [a, b]) {
+				if (physics.near.has(name)) {
+					near.add(name);
+				}
+			}
 			const one = objects.get(a), other = objects.get(b);
 			if (!one || !other) {
 				continue;
@@ -1616,13 +1621,30 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				}
 			}
 		}
-		const listed = (names: ReadonlySet<string>) => {
+		const listed = (names: ReadonlySet<string>, each: (name: string) => string = name => name) => {
 			const all = world.objects.filter(object => names.has(object.name)).map(object => object.name);
-			const said = all.slice(0, STAND_IN_NAMES_MOST), more = all.length - said.length;
+			const said = all.slice(0, STAND_IN_NAMES_MOST).map(each), more = all.length - said.length;
 			const parts = more > 0 ? [...said, `${more} more`] : said;
 			return parts.length <= 2 ? parts.join(' and ') : `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`;
 		};
 		const notes: string[] = [];
+		// What weighs as water, in one note (D228): one object as it is, several each with its grams and their sum.
+		const water = physics.asWater;
+		const grams = (value: number) => Number(value.toPrecision(4));
+		if (water.size === 1) {
+			const [[name, weight]] = water;
+			notes.push(`${name} has no "density" or "mass", and weighs as water: ${grams(weight)} g.`);
+		} else if (water.size > 1) {
+			const sum = [...water.values()].reduce((total, weight) => total + weight, 0);
+			notes.push(`${listed(new Set(water.keys()), name => `${name} (${grams(water.get(name)!)} g)`)} have no "density" or "mass", and weigh as water: ${grams(sum)} g together.`);
+		}
+		if (near.size > 0) {
+			// A shape that is not the solid's own is said of what touched by it (D228).
+			const kinds = new Set([...near].map(name => physics.near.get(name)!));
+			const shape = kinds.size > 1 ? 'its convex hull or pieces found in a grid' : kinds.has('hull') ? 'its convex hull' : 'convex pieces found in a grid';
+			const one = near.size === 1;
+			notes.push(`${listed(near)} touched by ${one ? 'a shape that is not its solid\'s' : 'shapes that are not their solids\''} own: a moving solid of too many faces to be cut into convex pieces by them touches by ${shape}, which ${kinds.size === 1 && kinds.has('convex pieces') ? 'hold' : 'holds'} some of the space its solid leaves open, so what stood close to it may have touched it where the solid would not.`);
+		}
 		if (typical.size > 0) {
 			notes.push(`${listed(typical)} touched with no "friction" given: ${typical.size === 1 ? 'its surface' : 'each surface'} took a typical ${BASEHALF_WORLD_FRICTION}.`);
 		}

@@ -106,7 +106,9 @@ resists rolling, the two materials that have its figures, and what rolls on
 with nothing against it; version 28, 2026-12-07, D227: no `material`: where
 an object's `mass`, `density`, `friction`, and `elastic` come from, what
 stands in for one left out, and that a note of it asks for no made-up
-figure)
+figure; version 29, 2026-12-12, D228: a moving solid touches by its solid,
+cut into convex pieces by its own faces, which solids do not, and the one
+note of the bodies that weigh as water)
 
 ## Problem
 

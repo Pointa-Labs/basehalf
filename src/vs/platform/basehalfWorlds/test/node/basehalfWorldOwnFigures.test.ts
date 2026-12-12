@@ -63,6 +63,13 @@ suite('BaseHalf worlds: an object\'s own figures, what stands in for them, and t
 		const water = await run('water.world.json', { world: 1, objects: [plate(0, { friction: 0.4 }), cube({ friction: 0.4 })] });
 		assert.deepStrictEqual([dense.objects!['cube'].mass, own.objects!['cube'].mass, water.objects!['cube'].mass], [337.5, 50, 125]);
 		assert.deepStrictEqual([dense.notes, own.notes, water.notes], [undefined, undefined, ['cube has no "density" or "mass", and weighs as water: 125 g.']]);
+		// Several that weigh as water are said in one note (D228): each with its grams, in the file's order, and their sum; of ten, eight
+		// are named and two counted.
+		const block = (index: number) => ({ name: `block${index}`, moves: 'free', friction: 0.4, at: [-90 + index * 20, 0, 0.01], steps: [{ name: 'body', do: 'box', from: [-5, -5, 0], to: [5, 5, 10 + index] }] });
+		const two = await run('two-water.world.json', { world: 1, objects: [plate(0, { friction: 0.4 }), block(0), block(5)] });
+		assert.deepStrictEqual(two.notes, ['block0 (1 g) and block5 (1.5 g) have no "density" or "mass", and weigh as water: 2.5 g together.']);
+		const ten = await run('ten-water.world.json', { world: 1, objects: [plate(0, { friction: 0.4 }), ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(block)] });
+		assert.deepStrictEqual(ten.notes, ['block0 (1 g), block1 (1.1 g), block2 (1.2 g), block3 (1.3 g), block4 (1.4 g), block5 (1.5 g), block6 (1.6 g), block7 (1.7 g), and 2 more have no "density" or "mass", and weigh as water: 14.5 g together.']);
 		// The engine holds no table of materials: the field is an error at its place, which says what an object gives.
 		const material = await run('material.world.json', { world: 1, objects: [plate(), cube({ material: 'aluminium' })] });
 		assert.deepStrictEqual(material.errors?.map(error => error.path), ['objects[1].material']);

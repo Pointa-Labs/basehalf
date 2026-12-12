@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { baseHalfWorldConvexPieces } from './basehalfWorldConvexPieces.js';
 import { baseHalfWorldExpressionNames } from './basehalfWorldExpressions.js';
 import { BaseHalfWorldVec3, BaseHalfWorldWritten, IBaseHalfWorld, IBaseHalfWorldObject, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldMaker } from './basehalfWorldFormat.js';
 import { baseHalfWorldGearPieces, baseHalfWorldGearPassing } from './basehalfWorldGears.js';
@@ -60,6 +61,11 @@ const OVERLAP = 5e-5;
 const CONVEX_SHARE = 0.8;
 /** The most triangles of a moving body that are cut into convex pieces; one of more touches by its hull. */
 const PIECES_MOST = 20_000;
+/** A solid that fills this share of its convex hull is convex: the rest is the rounding of its corners' numbers. */
+const CONVEX_WHOLE = 1 - 1e-6;
+/** The most triangles of a moving body that is cut by its own faces, and the most pieces it is cut into (D228). */
+const EXACT_TRIANGLES_MOST = 4000;
+const EXACT_PIECES_MOST = 64;
 /** The mass of a body that holds a joint's place and no object of its own, in kilograms, beside its actuator's rotor. */
 const LINK_LEAST = 1e-3;
 /** Millimetres in a metre. */
@@ -593,6 +599,15 @@ export class BaseHalfWorldPhysics {
 	 * says those that touched where one gave none (D227).
 	 */
 	readonly round = new Set<string>();
+	/** The objects that give no `density` or `mass` and weigh as water, each with its grams: the report says them in one note (D228). */
+	readonly asWater = new Map<string, number>();
+	/**
+	 * The moving objects that touch by a shape near their solid and not their
+	 * solid's own (D228): one of too many faces to be cut by them into convex
+	 * pieces, which touches by its hull or by pieces found in a grid. The
+	 * report says those that touched something.
+	 */
+	readonly near = new Map<string, 'hull' | 'convex pieces'>();
 	/** The pairs of objects that shared space at the start, which do not touch each other in the run. */
 	readonly overlaps: (readonly [string, string, number])[] = [];
 	/** The joints of the world whose values the run keeps, in the order of the file. */
@@ -921,8 +936,19 @@ export class BaseHalfWorldPhysics {
 			} else {
 				const volume = Math.abs(baseHalfWorldMassOfTriangles(mesh.positions, mesh.triangles).volume) * 1e-9;
 				const hull = engine.hullVolume(vertices);
+				if (hull > 0 && volume >= CONVEX_WHOLE * hull) {
+					// A convex solid is its hull.
+					return [{ shape: { kind: 'hull' as const, points: vertices }, friction, sliding, bounce, elastic, object: info.object.name }];
+				}
+				// A solid that is not convex touches by its convex pieces, cut by its own faces: they hold its space and no other (D228).
+				const pieces = mesh.triangles.length / 3 <= EXACT_TRIANGLES_MOST ? baseHalfWorldConvexPieces(vertices, mesh.triangles, EXACT_PIECES_MOST) : undefined;
+				if (pieces) {
+					return pieces.map(points => ({ shape: { kind: 'hull' as const, points }, friction, sliding, bounce, elastic, object: info.object.name }));
+				}
+				// One of too many faces for that touches by a shape that is near its solid: pieces found in a grid, or its hull.
 				shape = hull > 0 && volume < CONVEX_SHARE * hull && mesh.triangles.length / 3 <= PIECES_MOST ? { kind: 'pieces', vertices, triangles: mesh.triangles } : { kind: 'hull', points: vertices };
 				this.shapeKinds.set(info.object.name, shape.kind === 'pieces' ? 'convex pieces' : 'hull');
+				this.near.set(info.object.name, shape.kind === 'pieces' ? 'convex pieces' : 'hull');
 			}
 			return [{ shape, friction, sliding, bounce, elastic, object: info.object.name }];
 		};
@@ -954,7 +980,7 @@ export class BaseHalfWorldPhysics {
 			if (info.object.mass === undefined && ofPart?.typical !== undefined) {
 				this.notes.push({ object: info.object.name, message: `${info.object.name} weighs ${Number(grams.toPrecision(4))} g, ${ofPart.typical}: give its part's "mass" from its data sheet.` });
 			} else if (info.object.mass === undefined && ofPart === undefined && density === undefined) {
-				this.notes.push({ object: info.object.name, message: `${info.object.name} has no "density" or "mass", and weighs as water: ${Number((grams).toPrecision(4))} g.` });
+				this.asWater.set(info.object.name, grams);
 			}
 			if (own) {
 				// In kilograms and metres already.

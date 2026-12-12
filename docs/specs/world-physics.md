@@ -63,7 +63,10 @@ were not all read; D226: the normal of two curved shapes that just touch,
 found with the two drawn a little apart; D227: no table of materials and no
 `material`: an object gives its own `mass` or `density`, `friction`, and
 `elastic`, and the notes say the surfaces that took the typical friction
-and the round bodies that nothing held back)
+and the round bodies that nothing held back; D228: a moving solid that is
+not convex touches by convex pieces cut by its own faces, which hold its
+space and no other, and the notes say a body of too many faces for that
+which touched by a shape near it)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
@@ -86,6 +89,7 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D225](../decisions.md#d225--a-body-that-rolls-is-resisted-by-law-hertzs-contact-and-its-materials-loss-with-figures-only-where-they-were-read-new-2026-12-07),
 [D226](../decisions.md#d226--the-normal-of-two-curved-shapes-that-just-touch-is-found-with-the-two-drawn-a-little-apart-new-2026-12-07),
 [D227](../decisions.md#d227--the-engine-has-no-table-of-materials-an-object-gives-its-own-figures-and-the-report-says-what-stood-in-for-those-it-left-out-new-2026-12-07)
+[D228](../decisions.md#d228--a-moving-solid-touches-by-convex-pieces-cut-by-its-own-faces-and-the-report-says-a-body-that-touched-by-a-shape-near-it-new-2026-12-12)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -316,11 +320,30 @@ millimetres taken to metres:
 - **A fixed body** touches by its triangles as they are: a fixed body needs
   no volume of its shape, so a bin, a frame with pockets, or a rail keeps
   its hollows.
-- **A moving body** (moved by its joints, free, or placed) touches by the
-  convex hull of its triangles' corners, or, where its solid fills less than
-  0.8 of that hull, by the convex pieces of its solid (a decomposition of its
-  triangles into convex pieces): a bracket of an L, a tray, a gripper's
-  finger.
+- **A moving body** (moved by its joints, free, or placed) touches by its
+  solid (D228). A convex solid touches by the convex hull of its triangles'
+  corners, which is the solid. One that is not convex touches by its convex
+  pieces, cut by its own faces: the planes of its triangles cut the box of
+  its corners into convex cells until no cell holds a triangle within it,
+  and the cells that lie in the solid are its pieces. Each piece is bounded
+  by planes of the solid's faces alone, so the pieces hold the solid's space
+  and no other, to the last places of its corners' numbers. A tray, or a
+  cap that is open below, is its floor and its four walls, each as thin as
+  it is; a tube of 32 flat sides is 32 pieces. What stands 0.25 mm from the
+  solid stands 0.25 mm from its pieces.
+- **A moving solid of more than 4,000 triangles, or of more than 64 such
+  pieces,** is not cut by its faces: a round hole drawn with 32 flats is 32
+  pieces, so a plate of two such holes is cut and one of three is not. The
+  bound is what a run costs: each piece that lies on a floor adds a
+  hundredth of the time it runs for, on the machine it was measured on, so
+  a body of 64 pieces that lies flat still runs faster than its time. It
+  touches by a shape near its solid:
+  its convex hull, or, where it fills less than 0.8 of that hull, convex
+  pieces found in a grid of 64 cells along its longest side. Such pieces
+  do not lie on the solid's faces: those of a cap of 18.5 mm, in cells of
+  0.29 mm, caught on what stood 0.5 mm inside its skirt and not on what
+  stood 0.75 mm. The report's `notes` name each such body that touched
+  something ([what the report says](#what-the-report-says)).
 - **A gear or a rack** (worlds.md, "Gears", D198) that moves touches by its
   teeth: each tooth a convex piece of its own, from a tenth of a module
   inside its root circle to its tip, and its hub (the polygon of its root
@@ -1447,9 +1470,14 @@ beside what it had:
   `unphysical`, a run that left physics ([a run that leaves
   physics](#a-run-that-leaves-physics), D209).
 - `notes`: what the model of the run made of the files that is not a
-  finding: an object placed because its joint is no slide and no hinge, a
-  body weighed as water, an object that is no body, and two objects that
-  share space at the start. One note names the objects that touched
+  finding: an object placed because its joint is no slide and no hinge, an
+  object that is no body, and two objects that share space at the start.
+  One note names the bodies that weigh as water (D228): one alone with its
+  grams, several each with its grams and their sum. One names the moving
+  bodies of too many faces to be cut by them that touched something, and
+  says the shape near its solid that each touched by, its convex hull or
+  pieces found in a grid ([the shape that touches](#the-shape-that-touches),
+  D228). One note names the objects that touched
   something in the run with no `friction` given, and says the 0.5 their
   surfaces took; one names the bodies that touch as a ball or a cylinder and
   touched something where one of the two gave no `elastic`, and says that
@@ -2022,9 +2050,15 @@ a scene that breaks one of them is added to it.
 
 ## Limits
 
-- A body is rigid; its shape that touches is its convex hull or its convex
-  pieces where it moves, so a moving body of a hollow it should hold
-  something in holds it only by its pieces.
+- A body is rigid. A moving solid of more than 4,000 triangles, or of more
+  than 64 convex pieces by its faces, touches by a shape near it, its hull
+  or pieces found in a grid, which holds some of the space it leaves open
+  ([the shape that touches](#the-shape-that-touches), D228): what stands
+  close to such a body may touch it where its solid would not, which a note
+  says of each that touched. A body of fewer faces touches by its solid.
+- **The seams of a body's pieces** (D228, not measured): two pieces of one
+  solid that share a face lie flush, and a corner that slides over their
+  seam may catch on it, as on the seam between two fixed objects below.
 - **A seam between two fixed objects** (D195, not fixed): a block that
   slides from one fixed object onto another catches on the edge of the
   second, though the two are flush. A body rests some micrometres into what
@@ -2188,9 +2222,9 @@ a scene that breaks one of them is added to it.
 - **What settles as a body is put down**: a box put on a level floor goes
   0.00033 mm sideways in its first steps and a cylinder on its end
   0.00011 mm, and then stay; a cylinder lying on a floor that touches by
-  its triangles goes 0.00002 mm in 5 s; a wheel that touches by a hull of
-  its triangles (a tyre with a hub) rolls 0.22 mm onto a flat of its
-  polygon and stays.
+  its triangles goes 0.00002 mm in 5 s; a wheel whose side is drawn as
+  flats (a tyre with a hub, which touches by its pieces) rolls 0.22 mm onto
+  a flat of its polygon and stays.
 - **The inertia of a solid whose face curves both ways** (D220, D224) is its
   closed form's within a ten-thousandth, not a millionth. A solid's inertia
   is its triangles' and what lies between them and its faces
@@ -2639,6 +2673,20 @@ a scene that breaks one of them is added to it.
     that touched something where one of the two gave no `elastic`. A run
     whose touching objects all give theirs has neither note, and an object
     that touches nothing is in neither.
+80. (D228) A moving solid that is not convex touches by convex pieces cut
+    by its own faces. A cap of 18.5 by 18.5 by 7.4 mm with walls of 1.2,
+    open below, is five pieces, its top and its four walls; let go 1 mm
+    above a block that stands 0.25 mm within its skirt on every side, it
+    falls 7.2 mm, within 0.02, until its top lies on the block. A tray
+    holds a weight that lies on its floor, the two touch, and no note says
+    that their shapes lie in each other. A tube of 32 flat sides is 32
+    pieces, none of which reaches into its bore. A moving plate of two
+    round holes is cut, and a pin that stands in one of them touches
+    nothing. One of nine holes, of more than 64 pieces, touches by its
+    hull: a note names it once it touched something, and not where it
+    touched nothing; a peg that stands in one of its holes is kept apart
+    from it, which a note says. Several bodies that weigh as water are said in one note,
+    each with its grams, eight named at most, and their sum.
 
 ## Verification
 
@@ -2722,6 +2770,14 @@ a scene that breaks one of them is added to it.
   `basehalfWorldAtRest.test.ts`. The figures before each patch were measured
   by the round's probes, the same scenes on a bundle of the solver before
   it.
+- The shape a moving solid touches by (D228): criterion 80 in
+  `basehalfWorldConvexPieces.test.ts`, the pieces of solids given as
+  triangles, and in `basehalfWorldTouchShapes.test.ts`, each scene a world
+  run through the command; the note of several that weigh as water in
+  `basehalfWorldOwnFigures.test.ts`. What the grid's pieces did before was
+  measured on the engine before it: nine caps on slides over housings 0.25
+  and 0.5 mm within their skirts stayed down after a press, and came back
+  with 0.75 mm.
 - A person's hand (D210): criterion 42 in `basehalfWorldHand.test.ts`, each
   scene a world run through the physics of a run, its figures worked by
   hand in the test; criterion 43 in `basehalfWorldHandRunning.test.ts`,
