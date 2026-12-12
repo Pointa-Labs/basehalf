@@ -383,6 +383,29 @@ export const BASEHALF_BOARD_PACKAGE_THERMAL: readonly (readonly [string, number]
 ];
 
 /**
+ * How a chip resistor's film follows its heat over time (D242), by the size
+ * of its footprint: Vishay's D/CRCW e3, standard thick-film chip resistors,
+ * document 20035, revision 14-Apr-2026, p. 5, "Single Pulse", the most
+ * power of a single rectangular pulse of each time, P(t), that keeps it
+ * within what its rating at 70 degrees keeps it at (its film at 155, p. 1).
+ * Its film's rise after a time over its rise for good is then its rated
+ * power over P(t): written as terms of a time in seconds and a share, which
+ * sum to 1, fitted to the curve's points at each decade from 1 us to 100 s
+ * within 1.3 percent of each. The other sizes have none.
+ */
+export const BASEHALF_BOARD_RESISTOR_NETWORKS: readonly (readonly [string, readonly (readonly [number, number])[]])[] = [
+	['0402', [[1e-7, 0.0024], [1e-5, 0.0026], [3e-5, 0.0087], [0.001, 0.0169], [0.003, 0.0796], [0.1, 0.2203], [0.3, 0.3373], [3, 0.0668], [10, 0.2654]]],
+	['0603', [[1e-7, 0.0018], [1e-5, 0.0034], [3e-5, 0.0023], [0.001, 0.018], [0.003, 0.0583], [0.1, 0.2385], [0.3, 0.1691], [3, 0.2896], [10, 0.219]]],
+	['0805', [[1e-7, 0.0015], [1e-5, 0.0019], [3e-5, 0.004], [0.001, 0.0201], [0.003, 0.029], [0.1, 0.2558], [0.3, 0.0598], [3, 0.3727], [10, 0.2552]]],
+	['1206', [[1e-7, 0.0018], [1e-5, 0.001], [3e-5, 0.0055], [0.001, 0.0198], [0.003, 0.0338], [0.1, 0.1876], [0.3, 0.3154], [3, 0.1594], [10, 0.2757]]],
+	['2512', [[1e-7, 0.0019], [1e-5, 0.0004], [3e-5, 0.0069], [0.001, 0.008], [0.003, 0.0575], [0.1, 0.2266], [0.3, 0.1371], [3, 0.3483], [10, 0.2133]]]
+];
+
+/** The air a chip resistor's rating is given in, and the most temperature of its film, in degrees Celsius (Vishay 20035, p. 1). */
+export const BASEHALF_BOARD_RESISTOR_AIR = 70;
+export const BASEHALF_BOARD_RESISTOR_FILM = 155;
+
+/**
  * How a package's junction follows its heat over time (D241): the shape of
  * its transient thermal impedance from the junction to the air, a single
  * pulse on a small board in still air, as terms of a time in seconds and a

@@ -191,11 +191,13 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 	});
 
 	test('a resistor above its heat, a supply above its current, and a chip whose supply is above its absolute maximum', () => {
-		// 47 ohms across 5 V turn 0.532 W into heat, more than the 0.1 W of a 0603; the 1210 takes 0.5 W and the 2010 0.75.
+		// 47 ohms across 5 V turn 0.532 W into heat, more than the 0.1 W of a 0603; the 1210 takes 0.5 W and the 2010 0.75. Its film
+		// follows its heat by the 0603's curve of a single pulse (D242), which lets it 0.532 W for some 40 ms: where its network reaches
+		// 0.1 / 0.532 = 0.188, worked by hand at 0.0399 s.
 		const hot = run(board(text => text.replace('["R2.2", "R3.1", "U1.PC0"]', '["R2.2", "U1.PC0"]').replace('["J1.VCC", "U1.VCC", "R2.1"]', '["J1.VCC", "U1.VCC", "R2.1", "R3.1"]')
 			.replace('"at": [9, -4], "value": "10k"', '"at": [9, -4], "value": "47"')), [{ at: 0, pins: { PB5: 'low' } }]);
 		assert.deepStrictEqual(hot.findings.map(finding => [finding.kind, finding.where, finding.message]), [
-			['over rating', 'R3', 'R3 turns 0.532 W into heat, above the 0.1 W of a resistor in a 0603. One in a 2010, which takes 0.75 W, or another made for 0.532 W or more, keeps it in its rating.']
+			['over rating', 'R3', 'R3 turns 0.532 W into heat, above the 0.1 W of a resistor in a 0603, and passes what that lets it at 0.039888 s: by its size\'s curve of a single pulse, a resistor takes more than its rating only for a time. One in a 2010, which takes 0.75 W, or another made for 0.532 W or more, keeps it in its rating.']
 		]);
 		const limited = run(board(text => text.replace('"capacity": 100', '"amps": 0.01')));
 		assert.deepStrictEqual(limited.findings.map(finding => [finding.kind, finding.where, finding.at, finding.message]), [

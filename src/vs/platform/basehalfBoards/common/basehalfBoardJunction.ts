@@ -64,8 +64,9 @@ interface IFollowed {
 	most: { readonly celsius: number; readonly at: number; readonly watts: number } | undefined;
 	/** When it first passed its most temperature. */
 	passed: number | undefined;
-	/** Its heat over the last second it was followed, each span's from, to, and mean watts. */
+	/** Its heat over the last second it was followed, each span's from, to, and mean watts, from `first` on. */
 	last: { readonly from: number; readonly to: number; readonly watts: number }[];
+	first: number;
 }
 
 /**
@@ -95,7 +96,7 @@ export class BaseHalfBoardJunctions {
 	private of(part: string): IFollowed {
 		let followed = this.followed.get(part);
 		if (!followed) {
-			followed = { rises: this.figures.get(part)!.network.map(() => 0), at: 0, most: undefined, passed: undefined, last: [] };
+			followed = { rises: this.figures.get(part)!.network.map(() => 0), at: 0, most: undefined, passed: undefined, last: [], first: 0 };
 			this.followed.set(part, followed);
 		}
 		return followed;
@@ -114,9 +115,11 @@ export class BaseHalfBoardJunctions {
 	/**
 	 * Follows a part's junction to a time, with its heat in watts held from
 	 * where it was followed to: the time it first passes its most temperature
-	 * on the way, if it does.
+	 * on the way, if it does. `lasting` is the heat the span's state comes to
+	 * rest at, which what lasts past the end is the mean of (its heat unless
+	 * given).
 	 */
-	follow(part: string, watts: number, to: number): number | undefined {
+	follow(part: string, watts: number, to: number, lasting = watts): number | undefined {
 		const figures = this.figures.get(part);
 		if (!figures) {
 			return undefined;
@@ -145,9 +148,13 @@ export class BaseHalfBoardJunctions {
 			followed.passed = passed;
 		}
 		followed.rises = after;
-		followed.last.push({ from: followed.at, to, watts });
-		while (followed.last.length > 1 && followed.last[0].to <= to - LAST) {
-			followed.last.shift();
+		followed.last.push({ from: followed.at, to, watts: lasting });
+		while (followed.first < followed.last.length - 1 && followed.last[followed.first].to <= to - LAST) {
+			followed.first++;
+		}
+		if (followed.first > 1024 && followed.first * 2 > followed.last.length) {
+			followed.last = followed.last.slice(followed.first);
+			followed.first = 0;
 		}
 		followed.at = to;
 		const celsius = this.ambient + baseHalfBoardRise(after);
@@ -160,10 +167,10 @@ export class BaseHalfBoardJunctions {
 
 	/**
 	 * Where a part's junction goes from where it was followed to, if the heat
-	 * of its last second, its mean over the second (or over all it was
-	 * followed, if less), lasts (D241): the heat, and how long after it
-	 * passes its most temperature, if it does; nothing where it already did
-	 * or was not followed.
+	 * of its last second lasts, the mean over the second (or over all it was
+	 * followed, if less) of the heat each state comes to rest at (D241): the
+	 * heat, and how long after it passes its most temperature, if it does;
+	 * nothing where it already did or was not followed.
 	 */
 	lasting(part: string): { readonly watts: number; readonly after: number | undefined } | undefined {
 		const figures = this.figures.get(part);
@@ -173,7 +180,8 @@ export class BaseHalfBoardJunctions {
 		}
 		const from = Math.max(0, followed.at - LAST);
 		let joules = 0;
-		for (const span of followed.last) {
+		for (let index = followed.first; index < followed.last.length; index++) {
+			const span = followed.last[index];
 			const begin = Math.max(span.from, from);
 			if (span.to > begin) {
 				joules += span.watts * (span.to - begin);

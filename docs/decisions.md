@@ -15010,8 +15010,9 @@ lumped model of a junction over time was there to take.
   the span, and the smallest package of the table that takes its heat for good as a fix; said beside it where its
   current already is. The report gives its hottest junction, and its `figures` the curve it follows, said as assumed.
 - A run is a stretch of what the board does. At its end, a junction that did not pass its most is followed on with the
-  mean heat of the run's last second (of the whole run where it is shorter, as a diode's mean is held over each second,
-  D211), and is `over rating` at the end where that heat, lasting, takes it past its most, with how long after. A heat
+  mean over the run's last second (over the whole run where it is shorter, as a diode's mean is held over each second,
+  D211) of the heat each state comes to rest at, its capacitors and windings at what lasts, and is `over rating` at the
+  end where that heat, lasting, takes it past its most, with how long after. A heat
   that lasts beyond what the package takes for good is found whatever the run's length; one of a start that ends
   within the run is not.
 - Not run, in the Limits: the thermal shutdown (the AMS1117 at 165 °C, p. 4; the LM7805 above 150 °C, SNOSBT0L p. 4;
@@ -15029,3 +15030,37 @@ and at its end `over rating` 2.510919 s later; into 47 ohms at 66.4 °C after 10
 now find the sot23_5 of 1.71 W at 0.150336 s rather than at 0, and its 0.38 W for 0.1 s at 60 °C around it, 77.6 °C
 inside, `over rating` at the end of the run, 60.5 s later if it lasts, where before it was found at 0, with the same
 fix of a sot89.
+
+## D242 — A chip resistor's film follows its heat over time by its size's curve of a single pulse (NEW, 2026-12-13)
+
+**Asked.** The round of engine work: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A resistor was held at each state by its heat against its rating for good, from the first moment of a state
+in which it turned more into heat: a 0603 of 0.1 W that turns 2 W into heat for a millisecond was `over rating` at once.
+A resistor takes more than its rating for a time, and its maker says how much: Vishay's D/CRCW e3, standard thick-film
+chip resistors (document 20035, revision 14-Apr-2026, p. 5, "Single Pulse") gives for each size the most power of a
+single rectangular pulse of each time that keeps it within what its rating at 70 °C keeps it at (its film at 155 °C,
+p. 1), a limit of the drift of its resistance: for a 0603, 45 W for 1 µs, 2.6 W for 1 ms, 0.34 W for 100 ms, and its
+0.1 W from some 100 s. Its points at each decade were taken from the drawing's own coordinates. Between 10 µs and
+10 ms it falls as about the power −0.44 of the time, near the −0.5 of heat into a thick body. No maker read gives a
+resistor's heat capacity or time constant.
+
+**Decision.**
+- A chip resistor of a size the curve gives (`0402`, `0603`, `0805`, `1206`, `2512`) follows its heat over time by
+  it: its film's rise after a time over its rise for good is its rating over the curve's power for that time, written
+  as terms of a time and a share fitted to the rating over the curve's power at each decade within 1.5 %, with the
+  air of its rating, 70 °C, and its film's 155 °C, so that it is held to what the curve allows whatever the air of the
+  run, as its rating is.
+- Its film follows the heat of each span between the run's moments, held at its mean, the integral of its voltage's
+  square over its resistance in the state's closed form; past what its rating keeps it at, it is `over rating` from the
+  time it passed it, with the fix of a larger size as before. At the end of a run, the heat of its last second, the
+  mean of what each state comes to rest at, is followed on as a regulator's is (D241).
+- A resistor of another size, through the board, or of a footprint that names none is held in each state as before. A
+  train of pulses is held by the same film, not by the maker's curve of continuous pulses, and its pulse voltage is not
+  held: both in the Limits.
+
+**Checked.** `basehalfBoardResistorHeat.test.ts`, criterion 165: each size's terms are within 1.5 % of the curve at each
+decade; a 0603 at 2 W for 1 ms, within the curve's 2.6 W, is at 135 °C and no finding, 108.7 °C 10 s on at 0.05 W;
+3 W passes at 0.79 ms; a 0603 at 0.532 W passes at 0.039888 s (0.0399 by hand) and a 2512 at 3.3 W at 0.127863 s, both
+worked by hand from the terms, where both were found at 0 before.

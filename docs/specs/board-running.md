@@ -133,7 +133,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
 [D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
 [D240](../decisions.md#d240--a-diodes-surge-is-held-by-the-heat-of-its-pulse-over-the-width-its-data-sheet-gives-it-for-not-by-its-peak-new-2026-12-13),
-[D241](../decisions.md#d241--a-regulators-junction-follows-its-heat-over-time-through-its-package-and-is-over-its-rating-when-it-passes-its-most-new-2026-12-13)
+[D241](../decisions.md#d241--a-regulators-junction-follows-its-heat-over-time-through-its-package-and-is-over-its-rating-when-it-passes-its-most-new-2026-12-13),
+[D242](../decisions.md#d242--a-chip-resistors-film-follows-its-heat-over-time-by-its-sizes-curve-of-a-single-pulse-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -2706,6 +2707,7 @@ own data sheets'. The documents, by the letters the places below use:
 | Z3 | Diodes Incorporated DS33055 Rev. 6-2, the data sheet of the FCX491A, a transistor in a SOT-89, read on 2026-12-13 (D241) |
 | Z4 | Zetex ZXMN6A25K, Issue 3 (November 2006), a MOSFET in a DPAK, read on 2026-12-13 (D241) |
 | Z5 | STMicroelectronics DS2114 Rev 11, the data sheet of the BTA16, a triac in a TO-220, read on 2026-12-13 (D241) |
+| V2 | Vishay document 20035, revision 14-Apr-2026, D/CRCW e3, standard thick-film chip resistors, read on 2026-12-13 (D242) |
 | R | Raspberry Pi Ltd, RP2040 Datasheet, release 13, build date 19/11/2026, build version 4c5ccacb2c2f, read on 2026-12-01 (D208); its pages are those it prints |
 
 - `supply`: each pin is held at its `volts` over its pin at 0 V, which
@@ -3142,6 +3144,55 @@ the supply a key opens fades and goes dark when its current falls below
   (`sot23_5` is a `sot23` of five pads); a package that is not here holds
   the regulator to no heat, and the report says so beside the part.
 
+### A resistor's heat over time
+
+A chip resistor's rating is the heat it takes for good, at 70 °C around it
+(V2 p. 1: its film at 155 °C at most); its film, its body, and the board
+under it hold heat, so it takes more for a time. Its data sheet says how
+much by its curve of a single pulse: the most power of a single
+rectangular pulse of each time, P(t), that keeps it within what its rating
+keeps it at (V2 p. 5, "Single Pulse": fewer than 1000 pulses, the mean
+power near nothing; a limit of the drift of its resistance, that of 8000 h
+at its rating). So its film's rise after a time t over its rise for good is
+its rating over P(t), and the run follows its film by it (D242), as a
+regulator's junction by its package's curve.
+
+- **Its size's curve.** The sizes the curve gives, from V2 p. 5, in watts,
+  with the rating the table above gives each (V2 p. 1, its standard mode):
+
+| Size | Rating | 1 µs | 10 µs | 100 µs | 1 ms | 10 ms | 100 ms | 1 s | 10 s | 100 s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `0402` | 0.063 | 21 | 9 | 3.5 | 1.25 | 0.45 | 0.18 | 0.09 | 0.07 | 0.06 |
+| `0603` | 0.1 | 45 | 20 | 8.8 | 2.6 | 0.9 | 0.34 | 0.17 | 0.11 | 0.1 |
+| `0805` | 0.125 | 68 | 30 | 12 | 4 | 1.5 | 0.5 | 0.25 | 0.14 | 0.125 |
+| `1206` | 0.25 | 120 | 58 | 22 | 7.5 | 2.79 | 0.9 | 0.4 | 0.28 | 0.25 |
+| `2512` | 1 | 457 | 228 | 84.5 | 30 | 10 | 3.7 | 1.81 | 1.1 | 1 |
+
+- Each is written as terms of a time and a share, as a package's curve
+  ([a regulator's heat over time](#a-regulators-heat-over-time)), fitted
+  to the rating over P(t) at each decade within 1.5 % of it. A resistor
+  of another size, through the board, or of a footprint that names none is
+  held in each state by its heat for good, as before. A resistor's own
+  `watts` keeps its size's shape: its film's rise for good is its `watts`'.
+- **Its film** starts at the air of its rating and follows the heat of
+  each span between the run's moments, the integral of its voltage's
+  square over its resistance in the state's closed form, held at its mean.
+  Its film past what its rating keeps it at is `over rating`, from the time
+  it passed it: "R7 turns 3.3 W into heat, above the 1 W of a resistor in a
+  2512, and passes what that lets it at 0.127863 s: by its size's curve of a
+  single pulse, a resistor takes more than its rating only for a time. It
+  needs a resistor made for 3.3 W or more, more than the sizes of the
+  table take." So a 0603 that turns 2 W into heat for 1 ms, within the
+  curve's 2.6 W, is no finding; one that turns 0.532 W into heat for good
+  passes at 0.04 s.
+- **What lasts past the end of the run**, as for a regulator: the mean over
+  the run's last second (or the whole run, where it is shorter) of the heat
+  each state comes to rest at, followed on from the film's state at the
+  end, is `over rating` at the end where it takes the film past what its
+  rating keeps it at: "R3 turns 0.275 W into heat on average over the run,
+  above the 0.1 W of a resistor in a 0603, and passes what that lets it
+  0.160165 s after the end of the run, 0.001 s, if it lasts."
+
 ### A regulator's heat over time
 
 A regulator turns its drop and its own current into heat, (Vin − Vout) × I
@@ -3200,9 +3251,11 @@ not the heat of one state against what its package takes for good.
 - **What lasts past the end of the run.** A run is a stretch of what the
   board does, and the heat of its last second is what the board goes on
   turning into heat. At the end of the run, a regulator whose junction did
-  not pass its most in the run is followed on with its mean heat over the
-  last second (over the whole run where it is shorter, as a diode's mean
-  over each second is, D211), and is `over rating` at the end where that
+  not pass its most in the run is followed on with the mean over the last
+  second (over the whole run where it is shorter, as a diode's mean over
+  each second is, D211) of the heat each state comes to rest at, its
+  capacitors and windings at what lasts, so that a start's charge that
+  ends within the run is not, and is `over rating` at the end where that
   heat, lasting, takes it past its `junction`, with how long after: "U1's
   junction is at 77.6 °C at the end of the run, 0.1 s, and passes the
   125 °C it takes 60.542174 s later if the 0.38 W it turned into heat on
@@ -3916,7 +3969,10 @@ rating, and ends with the plain fix where there is one.
   for a pin that drops less than its typical figure.
 - A resistor above its `watts`, with the smallest size on the board's side
   in the table that takes the heat, or that it needs a resistor made for
-  more than the table's sizes take.
+  more than the table's sizes take: of a size whose curve of a single pulse
+  was read, from the time its film passes what its rating keeps it at
+  ([a resistor's heat over time](#a-resistors-heat-over-time), D242), and
+  otherwise in each state.
 - A pin of a microcontroller above its absolute maximum: a current above
   40 mA, with the fix of keeping it at its recommended current or less by
   more resistance in what it drives; or a voltage beyond its supply and
@@ -5610,6 +5666,13 @@ A row not yet kept is the next round's work, before any new part model
   junction's state at the end; a board whose heat changes after the run
   ends is not foreseen. The `to92` and the `to263` have no curve and are
   held in each state.
+- A resistor's film follows its size's curve of a single pulse (D242),
+  which its maker gives for rectangular pulses whose mean power is near
+  nothing and as a limit of its drift, not of its failing: a train of
+  pulses is held by the same film, not by the curve of continuous pulses
+  (V2 p. 5), and its pulse voltage (V2 p. 5, "Pulse Voltage") is not held.
+  The curves are one maker's, for every chip resistor of a size. A
+  resistor of another size, or of none, is held in each state.
 - A regulator keeps giving when its junction is past its most: its
   thermal shutdown is not run (D241). The AMS1117 turns off at 165 °C
   (its data sheet, p. 4), TI's LM7805 above 150 °C (SNOSBT0L, p. 4),
@@ -6640,6 +6703,14 @@ A row not yet kept is the next round's work, before any new part model
      that turns 0.38 W into heat for 0.1 s is at 42.6 °C and no finding,
      and with 60 °C around it at 77.6 °C and `over rating` at the end of
      the run, passing 125 °C 60.542174 s later if that heat lasts.
+165. (D242) A 0603 of 0.1 W that turns 0.532 W into heat for good is
+     `over rating` when its film passes what its rating keeps it at,
+     0.039888 s (0.0399 by hand), and a 2512 of 1 W that turns 3.3 W into
+     heat at 0.127863 s, not at 0 s; a 0603 that turns 2 W into heat for
+     1 ms, within the curve's 2.6 W, is at 135 °C and no finding, and with
+     0.05 W after at 108.7 °C 10 s on; 3 W passes at 0.79 ms. Each size's
+     terms are within 1.5 % of the rating over the curve's power at each
+     decade from 1 µs to 100 s.
 
 ## Verification
 

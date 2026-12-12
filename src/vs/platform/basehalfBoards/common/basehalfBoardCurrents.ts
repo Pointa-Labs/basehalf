@@ -15,7 +15,7 @@ import { BaseHalfBoardMosfetHeat, IBaseHalfBoardMosfetFigures, IBaseHalfBoardMos
 import { BaseHalfBoardJunctions, IBaseHalfBoardJunctionFigures } from './basehalfBoardJunction.js';
 import { BaseHalfBoardSurges, IBaseHalfBoardSurgePulse, IBaseHalfBoardSurgeRating, baseHalfBoardHalfSineSquare, baseHalfBoardIntegral } from './basehalfBoardSurge.js';
 import { BaseHalfBoardCopperHold, IBaseHalfBoardCopperAt, baseHalfBoardCopperCarriesMore } from './basehalfBoardCopperCurrent.js';
-import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_AIR, BASEHALF_BOARD_RESISTOR_FILM, BASEHALF_BOARD_RESISTOR_NETWORKS, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 import { baseHalfBoardSensorVolts } from './basehalfBoardSensors.js';
 
 /**
@@ -632,6 +632,10 @@ export class BaseHalfBoardCurrents {
 	private readonly surges: BaseHalfBoardSurges;
 	/** The regulators whose junction follows their heat over time by their package's network (D241). */
 	private readonly junctions: BaseHalfBoardJunctions;
+	/** The chip resistors whose film follows their heat over time by their size's curve of a single pulse (D242). */
+	private readonly films: BaseHalfBoardJunctions;
+	/** Where each resistor and regulator is among a state's elements. */
+	private readonly indices = new WeakMap<IState, Map<string, number>>();
 
 	constructor(
 		private readonly circuit: IBaseHalfBoardCircuit,
@@ -876,6 +880,15 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		this.junctions = new BaseHalfBoardJunctions(junctionFigures, this.ambient);
+		// A chip resistor's film follows its heat over time where its size's curve is known, in the air its rating is given in (D242).
+		const filmFigures = new Map<string, IBaseHalfBoardJunctionFigures>();
+		for (const [name, figures] of electrical.parts) {
+			const network = figures.is === 'resistor' && figures.watts !== undefined ? BASEHALF_BOARD_RESISTOR_NETWORKS.find(([size]) => size === figures.size)?.[1] : undefined;
+			if (figures.is === 'resistor' && figures.watts !== undefined && network) {
+				filmFigures.set(name, { thermal: (BASEHALF_BOARD_RESISTOR_FILM - BASEHALF_BOARD_RESISTOR_AIR) / figures.watts, network, junction: BASEHALF_BOARD_RESISTOR_FILM });
+			}
+		}
+		this.films = new BaseHalfBoardJunctions(filmFigures, BASEHALF_BOARD_RESISTOR_AIR);
 		// Each part's pin on each net, the first the part names there, by which a current into the net is said at its pin.
 		this.copperHold = setup.copper ? new BaseHalfBoardCopperHold(setup.copper) : undefined;
 		for (const part of circuit.parts) {
@@ -2088,7 +2101,7 @@ export class BaseHalfBoardCurrents {
 				continue;
 			}
 			const watts = this.regulatorHeat(state, part, from, at) / (at - from);
-			const passed = this.junctions.follow(part, watts, at);
+			const passed = this.junctions.follow(part, watts, at, this.regulatorHeat(state, part, from, at, true) / (at - from));
 			if (passed === undefined) {
 				continue;
 			}
@@ -2137,27 +2150,99 @@ export class BaseHalfBoardCurrents {
 	}
 
 	/**
+	 * Follows each chip resistor's film to a time by its heat over the span in
+	 * the state the run is in (D242): its film past what its rating keeps it
+	 * at is `over rating`, from the time it passed it.
+	 */
+	private filmsTo(state: IState | undefined, at: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		for (const part of this.films.parts) {
+			const from = this.films.at(part);
+			if (!(at > from)) {
+				continue;
+			}
+			const watts = this.resistorHeat(state, part, from, at) / (at - from);
+			const passed = this.films.follow(part, watts, at, this.resistorHeat(state, part, from, at, true) / (at - from));
+			const figures = this.electrical.parts.get(part);
+			if (passed === undefined || figures?.is !== 'resistor' || figures.watts === undefined || this.said.has(`over|${part}`) || state?.fought) {
+				continue;
+			}
+			this.find(findings, 'over rating', part, [], `${part} turns ${wattsText(watts)} into heat, above the ${wattsText(figures.watts)} ${figures.size === undefined ? 'of its "watts"' : `of a resistor in a ${figures.size}`}, and passes what that lets it at ${seconds(passed)} s: by its size's curve of a single pulse, a resistor takes more than its rating only for a time. ${resistorFix(watts)}`);
+		}
+	}
+
+	/** At the end of a run, each chip resistor whose film did not pass in the run but would with the heat of its last second, if it lasts (D242). */
+	private filmsLast(ran: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		for (const part of this.films.parts) {
+			const lasting = this.films.lasting(part);
+			const figures = this.electrical.parts.get(part);
+			if (lasting?.after === undefined || figures?.is !== 'resistor' || figures.watts === undefined || this.said.has(`over|${part}`) || this.current?.fought) {
+				continue;
+			}
+			const second = ran >= 1 ? 'its last second' : 'the run';
+			this.find(findings, 'over rating', part, [], `${part} turns ${wattsText(lasting.watts)} into heat on average over ${second}, above the ${wattsText(figures.watts)} ${figures.size === undefined ? 'of its "watts"' : `of a resistor in a ${figures.size}`}, and passes what that lets it ${seconds(lasting.after)} s after the end of the run, ${seconds(ran)} s, if it lasts. ${resistorFix(lasting.watts)}`);
+		}
+	}
+
+	/** Where a part of a role is among a state's elements, kept for each state: its heat is asked at each moment (D241, D242). */
+	private placedIndex(state: IState, role: string, part: string): number {
+		let indices = this.indices.get(state);
+		if (!indices) {
+			indices = new Map();
+			state.placed!.forEach(({ tag }, index) => {
+				if ((tag.role === 'resistor' || tag.role === 'regulator') && !indices!.has(`${tag.role}|${tag.part}`)) {
+					indices!.set(`${tag.role}|${tag.part}`, index);
+				}
+			});
+			this.indices.set(state, indices);
+		}
+		return indices.get(`${role}|${part}`) ?? -1;
+	}
+
+	/** The heat a resistor turns its current into between two times of the state the run is in, in joules, by the state's closed form, or at its rest with `rest` (D242). */
+	private resistorHeat(state: IState | undefined, part: string, begin: number, end: number, rest = false): number {
+		if (!state?.supplies || !state.placed || !state.amps) {
+			return 0;
+		}
+		const index = this.placedIndex(state, 'resistor', part);
+		const element = index >= 0 ? state.placed[index].element : undefined;
+		if (!element || element.is !== 'resistor' || !(element.ohms > 0)) {
+			return 0;
+		}
+		const watts = (t: number) => {
+			const volt = rest ? (node: string) => state.volts.get(node) : this.voltOf(state, t);
+			const across = (volt(element.a) ?? 0) - (volt(element.b) ?? 0);
+			return across * across / element.ohms;
+		};
+		if (!state.dynamics || rest) {
+			return watts(begin) * (end - begin);
+		}
+		return baseHalfBoardIntegral(watts, begin, end, Math.abs(watts(begin)) * (end - begin) * 1e-6 + 1e-15, baseHalfBoardStateShortest(state.dynamics.ways), 1);
+	}
+
+	/**
 	 * The heat a regulator turns its drop and its own current into between two
 	 * times of the state the run is in, in joules: what comes in at its input
 	 * less what goes out at its output, by the state's closed form where its
-	 * capacitors and windings move it (D241); none where it gives nothing.
+	 * capacitors and windings move it (D241); none where it gives nothing. With
+	 * `rest`, the heat of the state at rest, its capacitors and windings come
+	 * to what lasts.
 	 */
-	private regulatorHeat(state: IState | undefined, part: string, begin: number, end: number): number {
+	private regulatorHeat(state: IState | undefined, part: string, begin: number, end: number, rest = false): number {
 		if (!state?.supplies || !state.placed || !state.amps || !state.modes) {
 			return 0;
 		}
-		const index = state.placed.findIndex(({ tag }) => tag.role === 'regulator' && tag.part === part);
+		const index = this.placedIndex(state, 'regulator', part);
 		const element = index >= 0 ? state.placed[index].element : undefined;
 		if (!element || element.is !== 'regulator' || state.modes[index] === 'off') {
 			return 0;
 		}
 		const watts = (t: number) => {
-			const volt = this.voltOf(state, t);
-			const amps = state.dynamics ? this.currentsAt(state, t)[index] : state.amps![index];
+			const volt = rest ? (node: string) => state.volts.get(node) : this.voltOf(state, t);
+			const amps = state.dynamics && !rest ? this.currentsAt(state, t)[index] : state.amps![index];
 			const vin = volt(element.vin) ?? 0, vout = volt(element.vout) ?? 0, ground = volt(element.gnd) ?? 0;
 			return (vin - vout) * amps + (vin - ground) * element.quiescent;
 		};
-		if (!state.dynamics) {
+		if (!state.dynamics || rest) {
 			return watts(begin) * (end - begin);
 		}
 		const shortest = baseHalfBoardStateShortest(state.dynamics.ways);
@@ -2231,6 +2316,9 @@ export class BaseHalfBoardCurrents {
 		// A regulator's junction, to the end of the run, and where the heat of its last second takes it (D241).
 		this.junctionsTo(this.current, ran, findings);
 		this.junctionsLast(ran, findings);
+		// A resistor's film, to the end of the run, and where the heat of its last second takes it (D242).
+		this.filmsTo(this.current, ran, findings);
+		this.filmsLast(ran, findings);
 		if (this.rippled.length === 0 && this.diodeMeans.size === 0) {
 			return findings;
 		}
@@ -2594,6 +2682,7 @@ export class BaseHalfBoardCurrents {
 		if (natural) {
 			this.surgeTo(state, at, findings);
 			this.junctionsTo(state, at, findings);
+			this.filmsTo(state, at, findings);
 		}
 		const dynamics = state?.dynamics;
 		if (dynamics && state.placed) {
@@ -3078,6 +3167,7 @@ export class BaseHalfBoardCurrents {
 		// holds, from which the next state carries them (D204, D206).
 		this.surgeTo(state, at, findings);
 		this.junctionsTo(state, at, findings);
+		this.filmsTo(state, at, findings);
 		if (state.dynamics) {
 			this.rippleTo(state, at, findings);
 			if (at > this.statesAt) {
@@ -4013,7 +4103,7 @@ export class BaseHalfBoardCurrents {
 			const over = plan.overs[index];
 			if (tag.role === 'light' && element.is === 'light' && figures?.is === 'led' && figures.amps !== undefined && now.amps > figures.amps * OVER && !this.said.has(over)) {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}. ${this.lightFix(placed, index, element, figures.amps)}`);
-			} else if (tag.role === 'resistor' && figures?.is === 'resistor' && figures.watts !== undefined && (now.watts ?? 0) > figures.watts * OVER && !this.said.has(over)) {
+			} else if (tag.role === 'resistor' && figures?.is === 'resistor' && figures.watts !== undefined && !this.films.figuresOf(tag.part) && (now.watts ?? 0) > figures.watts * OVER && !this.said.has(over)) {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} turns ${wattsText(now.watts!)} into heat, above the ${wattsText(figures.watts)} ${figures.size === undefined ? 'of its "watts"' : `of a resistor in ${figures.size === 'axial' ? 'a through-hole footprint' : `a ${figures.size}`}`}. ${resistorFix(now.watts!)}`);
 			} else if (tag.role === 'regulator' && element.is === 'regulator' && figures?.is === 'regulator' && !this.said.has(over)) {
 				const overs: string[] = [];

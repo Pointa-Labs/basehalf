@@ -237,19 +237,21 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		// 100 / 315 = 0.317, at 0.15 s; at 1 s it is at 218 degrees.
 		const heat = 'junction passes the 125 °C it takes at 0.150336 s: it turns 1.71 W into heat, which in time puts it at 339 °C with 25 °C around it, through the 184 °C/W of a sot23_5 to the air';
 		const cool = 'A lower input, less current, a package that takes the heat (a d2pak takes 2 W), or a regulator that switches keeps it cool.';
-		const resistor = { kind: 'over rating', where: 'R7', message: 'R7 turns 3.3 W into heat, above the 1 W of a resistor in a 2512. It needs a resistor made for 3.3 W or more, more than the sizes of the table take.', at: 0 };
+		// The resistor's film follows its heat by the 2512's curve of a single pulse (D242), which lets it 3.3 W until its network reaches
+		// 1 / 3.3 = 0.303, worked by hand at 0.127863 s; found at the moment of the run's own that follows it there.
+		const resistor = { kind: 'over rating', where: 'R7', message: 'R7 turns 3.3 W into heat, above the 1 W of a resistor in a 2512, and passes what that lets it at 0.127863 s: by its size\'s curve of a single pulse, a resistor takes more than its rating only for a time. It needs a resistor made for 3.3 W or more, more than the sizes of the table take.', at: 0.127994 };
 		// Its 1 A is in nets of 0.2 mm, which carry 0.745 A: each is too narrow at its pin of most current, which 1 A needs 0.302 mm at (D191).
 		const narrow = (net: string, pin: string) => ({ kind: 'over rating', where: pin, message: `The copper of the net "${net}" at ${pin} carries 1 A, which needs 0.302 mm of copper 0.035 mm thick to warm no more than 10 \u00b0C above the air (IPC-2221, outer layers); its traces are 0.2 mm wide. A "width" of 0.31 mm or more for the net, thicker copper ("copper": 0.07 in the rules), or a larger "rise" keeps it in its rating.`, at: 0 });
 		const copper = [narrow('VBUS', 'J1.VBUS'), narrow('GND', 'J1.GND'), narrow('3V3', 'U1.VOUT')];
 		const amp = await run({ run: 'one-amp.board.json', for: 1 });
 		assert.deepStrictEqual([amp.exitCode, amp.report.findings, amp.report.currents?.parts?.U1, amp.report.currents?.supplies], [1, [
-			{ kind: 'over rating', where: 'U1', message: 'U1 gives 1 A, above its most current of 600 mA. A regulator made for 1 A or more, or less on its output, keeps it in its rating.', at: 0 }, resistor, ...copper
+			{ kind: 'over rating', where: 'U1', message: 'U1 gives 1 A, above its most current of 600 mA. A regulator made for 1 A or more, or less on its output, keeps it in its rating.', at: 0 }, ...copper, resistor
 		], { amps: 1.01, watts: 1.71, junction: 218, at: 0.250994, note: `Its ${heat}.` }, { J1: { amps: 1.01, at: 0.250994, average: 1.01 } }]);
 		// Given a current of 1.5 A it is over its heat alone.
 		const rated = await run({ run: 'one-amp-rated.board.json', for: 1 });
 		assert.deepStrictEqual([rated.exitCode, rated.report.findings], [1, [
 			// Found at the moment of the run's own that follows it there, the time it passed it said.
-			resistor, ...copper, { kind: 'over rating', where: 'U1', message: `U1's ${heat}. ${cool}`, at: 0.150994 }
+			...copper, resistor, { kind: 'over rating', where: 'U1', message: `U1's ${heat}. ${cool}`, at: 0.150994 }
 		]]);
 		// The ATtiny85's light with 10 ohms, on the red curve from 20 mA (2 V) to 30 mA (2.08761 V), 8.7609 ohms: 3.3 - (33.5 + 10) i =
 		// 2 + 8.7609 (i - 20 mA), so i = 1.47522 / 52.2609 = 28.2279 mA: the light is over its 20 mA, and the pin is above its recommended
