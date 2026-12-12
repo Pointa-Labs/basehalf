@@ -7,7 +7,7 @@ import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO_TURN
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc, baseHalfBoardDcOver } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve, baseHalfBoardSaturationCurve } from './basehalfBoardDiode.js';
-import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateBound, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateMemberWeights, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
+import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateBound, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateMean, baseHalfBoardStateMemberWeights, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
 import { IBaseHalfBoardFreewheel, IBaseHalfBoardFreewheelCarrier, IBaseHalfBoardFreewheelWay, baseHalfBoardFreewheelAfter, baseHalfBoardFreewheelVolts, baseHalfBoardFreewheelWay } from './basehalfBoardWinding.js';
 import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
@@ -76,9 +76,24 @@ export interface IBaseHalfBoardPartPower {
 }
 
 /** The currents of a run in its report: of its supplies and of its other parts, or a note of why they are not worked out. */
+/**
+ * The voltage of a net over a run (D247): `volts` where it stood at one
+ * voltage, to three figures; otherwise its least and its most, each with the
+ * time it first came to it.
+ */
+export interface IBaseHalfBoardRunNetVolts {
+	readonly volts?: number;
+	readonly least?: number;
+	readonly leastAt?: number;
+	readonly most?: number;
+	readonly mostAt?: number;
+}
+
 export interface IBaseHalfBoardRunCurrents {
 	readonly supplies?: Readonly<Record<string, IBaseHalfBoardRunSupplyCurrent>>;
 	readonly parts?: Readonly<Record<string, IBaseHalfBoardRunPartCurrent>>;
+	/** Each net a part's pin is on, by its name, that a source reached (D247). */
+	readonly nets?: Readonly<Record<string, IBaseHalfBoardRunNetVolts>>;
 	readonly note?: string;
 }
 
@@ -218,6 +233,8 @@ interface IState {
 	 * winding whose way is open goes on through its diodes, where one does.
 	 */
 	readonly dynamics?: IDynamics;
+	/** Its solve, by which a sample-and-hold joined to one of its nodes is carried with its members (D246). */
+	readonly solution?: IBaseHalfBoardDcSolution;
 	/** What each stepper and servo draws in it. */
 	readonly drawn?: ReadonlyMap<string, number>;
 	/** Each regulator that its enable holds off in it, with its enable's pin and voltage over its ground, and the voltage from which it gives (D187). */
@@ -557,13 +574,12 @@ export class BaseHalfBoardCurrents {
 	 * What each part that carries carried over the time of the states that are
 	 * worked out, in ampere-seconds, and that time, by which the schematic
 	 * reads a part's mean current over a frame, as a meter reads it (D194).
-	 * Each stretch is taken at what its parts carry at its start: a state's
-	 * currents stand still, and a winding's are followed at every moment of
-	 * the run's own, which starts a stretch of its own.
+	 * Each stretch is taken at its parts' mean over it, by the state's own
+	 * exponential where capacitors and windings move its currents (D248).
 	 */
 	private readonly carried = new Map<string, number>();
 	private carriedTime = 0;
-	/** What each part carries from `carriedAt` on: nothing while the state the run is in is not worked out. */
+	/** What each part carries from `carriedAt` on, where capacitors and windings move nothing of it: nothing while the state the run is in is not worked out. */
 	private carrying: ReadonlyMap<string, number> | undefined;
 	private carriedAt = 0;
 	/** Whether the charges are asked for: from the first time they are, they are added up; a run that no view watches costs nothing for them. */
@@ -1533,7 +1549,7 @@ export class BaseHalfBoardCurrents {
 			}
 		});
 		const dynamics = this.dynamicsOf(placed, solution, own.structure!);
-		const phase: IState = { ...own, supplies: supplied, volts: solution.volts, amps: solution.amps, modes: solution.modes, usable: solution.usable, dynamics };
+		const phase: IState = { ...own, supplies: supplied, volts: solution.volts, amps: solution.amps, modes: solution.modes, usable: solution.usable, dynamics, solution };
 		this.phaseOf.set(phase, own);
 		kept.set(key, phase);
 		return phase;
@@ -2469,17 +2485,19 @@ export class BaseHalfBoardCurrents {
 		}
 		if (time > 0) {
 			this.windingAt = at;
-			if (dynamics && this.carriedAsked) {
-				this.carrying = this.ampsNow();
-			}
 		}
 	}
 
-	/** Adds what each part carried from the start of the stretch to a time, at what it carried at the stretch's start; a new stretch starts there. */
+	/**
+	 * Adds what each part carried from the start of the stretch to a time: in
+	 * a state whose capacitors and windings move its currents, its mean over
+	 * the stretch by the state's own exponential, and otherwise what it
+	 * carries in the state (D248). A new stretch starts there.
+	 */
 	private carryTo(at: number): void {
 		const time = at - this.carriedAt;
 		if (this.carrying && time > 0) {
-			for (const [part, amps] of this.carrying) {
+			for (const [part, amps] of this.ampsOver(this.carriedAt, at) ?? this.carrying) {
 				this.carried.set(part, (this.carried.get(part) ?? 0) + amps * time);
 			}
 			this.carriedTime += time;
@@ -2717,6 +2735,62 @@ export class BaseHalfBoardCurrents {
 		return rest === undefined || !state.dynamics ? rest : Math.round((rest + this.movedVolts(state, node, at ?? this.windingAt)) * 1e9) / 1e9;
 	}
 
+	/**
+	 * What a capacitor of the chip's own, its ADC's sample-and-hold, holds after
+	 * it was joined to `node` through its series resistance for `time` seconds
+	 * from `from`, its voltage over `ground` (D246): one more member of the
+	 * state the run is in, carried with the board's capacitors and windings as
+	 * they stand at `at`, by their one exponential (D204, D206); with the
+	 * resistance of the source it charged from, the node's way at rest with
+	 * every source at 0 and the capacitors carrying nothing. Nothing where no
+	 * source reaches the node or the ground, or the state is not worked out.
+	 * What it takes from the board's capacitors stays with them.
+	 */
+	sampled(node: string, ground: string, hold: { readonly farads: number; readonly ohms: number }, from: number, time: number, at: number): { readonly volts: number; readonly ohms: number } | undefined {
+		const state = this.current;
+		const solution = state?.solution;
+		if (!state?.supplies || !state.placed || !solution || solution.volts.get(node) === undefined || solution.volts.get(ground) === undefined) {
+			return undefined;
+		}
+		const dynamics = state.dynamics;
+		const units = dynamics ? this.units : [];
+		const windings = dynamics?.windings ?? [];
+		const all: IBaseHalfBoardCapacitorUnit[] = [...units, { a: node, b: ground, farads: hold.farads, ohms: hold.ohms, members: [] }];
+		// Its ways depend on the structure of the solve and its pieces, and on where it is joined, not on the values of the sources.
+		const plan = solution.plan ?? solution;
+		let kept = this.samplingWays.get(plan);
+		if (!kept) {
+			kept = new Map();
+			this.samplingWays.set(plan, kept);
+		}
+		const key = `${node}\u0000${ground}\u0000${hold.farads}\u0000${hold.ohms}`;
+		let ways = kept.get(key);
+		if (ways === undefined) {
+			ways = baseHalfBoardStateWays(all, windings, state.placed.map(each => each.element), solution) ?? null;
+			kept.set(key, ways);
+		}
+		if (!ways) {
+			return undefined;
+		}
+		const nu = units.length;
+		const rest = baseHalfBoardStateRest(all, windings, solution);
+		const start = new Float64Array(rest.length);
+		if (dynamics) {
+			const { x } = this.stateAt(state, Math.max(at, this.statesAt));
+			for (let k = 0; k < nu; k++) {
+				start[k] = x[k];
+			}
+			for (let m = 0; m < windings.length; m++) {
+				start[nu + 1 + m] = x[nu + m];
+			}
+		}
+		start[nu] = from;
+		const after = baseHalfBoardStateAfter(ways, rest, start, time);
+		const impedance = baseHalfBoardStateImpedance(ways, nu);
+		return { volts: Math.round(after.x[nu] * 1e9) / 1e9, ohms: impedance === undefined ? 0 : Math.max(0, impedance - hold.ohms) };
+	}
+	private readonly samplingWays = new WeakMap<object, Map<string, IBaseHalfBoardStateWays | null>>();
+
 	/** Whether two nodes are in one island of the state the run is in, over one reference (D234). */
 	joined(one: string, other: string): boolean {
 		return this.current?.volts.same(one, other) ?? false;
@@ -2770,19 +2844,60 @@ export class BaseHalfBoardCurrents {
 		if (!state?.supplies || !state.structure || !state.placed || !state.amps || !state.modes) {
 			return undefined;
 		}
-		const plan = this.recordPlanOf(state.structure);
-		const currents = state.dynamics ? this.currentsAt(state, this.windingAt) : state.amps;
-		this.carry(plan, state.placed, currents, this.voltOf(state, this.windingAt), state.modes);
+		const carried = state.dynamics ? this.stateAt(state, this.windingAt) : undefined;
+		return this.ampsWith(state, carried ? this.currentsWith(state, carried, 'all') : state.amps, carried, this.windingAt);
+	}
+
+	/**
+	 * The mean current of each part that carries from one time to another
+	 * within the state the run is in, where its capacitors and windings move
+	 * its currents (D248): each element's current is its rest and its answer
+	 * to the members' drives, a winding's own on its way, so its mean is its
+	 * rest and its answer to their means over the span; a winding on its
+	 * diodes carries its own charge over the span. Each part's is the size of
+	 * its mean, as a meter in its way reads it. Nothing where the state has
+	 * no capacitors or windings, whose currents stand still.
+	 */
+	private ampsOver(from: number, to: number): ReadonlyMap<string, number> | undefined {
+		const state = this.current;
+		const dynamics = state?.dynamics;
+		if (!dynamics || !state.supplies || !state.structure || !state.placed || !state.amps || !state.modes) {
+			return undefined;
+		}
+		const begin = Math.max(0, from - this.statesAt), end = to - this.statesAt;
+		const mean = baseHalfBoardStateMean(dynamics.ways, dynamics.rest, this.stateFrom, begin, end);
+		const nu = this.units.length;
+		dynamics.freewheels.forEach((freewheel, m) => {
+			if (freewheel && end > begin) {
+				const start = this.stateFrom[nu + m];
+				mean.x[nu + m] = (baseHalfBoardFreewheelAfter(start, freewheel, end).charge - baseHalfBoardFreewheelAfter(start, freewheel, begin).charge) / (end - begin);
+			}
+		});
+		return this.ampsWith(state, this.currentsWith(state, mean, 'all'), mean, from);
+	}
+
+	/**
+	 * The current of each part that carries with its elements' currents as
+	 * given, and its capacitors' members and drives: each capacitor's own with
+	 * its leakage (D204), and a supply's less what a winding on a bridge's
+	 * diodes gives back into its rail, or with what it gives through a
+	 * clamp whose way closes through it, as its charge has them (D211).
+	 */
+	private ampsWith(state: IState, currents: readonly number[], carried: { readonly x: Float64Array; readonly drive: Float64Array } | undefined, at: number): Map<string, number> {
+		const plan = this.recordPlanOf(state.structure!);
+		this.carry(plan, state.placed!, currents, this.voltOf(state, at), state.modes!);
 		const amps = new Map<string, number>();
 		for (let slot = 0; slot < plan.parts.length; slot++) {
 			if (plan.set[slot]) {
 				amps.set(plan.parts[slot], plan.amps[slot]);
 			}
 		}
-		// Each capacitor, with its leakage (D204).
-		if (state.dynamics && this.units.length > 0) {
-			const carried = this.stateAt(state, this.windingAt);
-			const leaks = this.leaksOf(state.structure, state.placed);
+		const dynamics = state.dynamics;
+		if (!dynamics || !carried) {
+			return amps;
+		}
+		if (this.units.length > 0) {
+			const leaks = this.leaksOf(state.structure!, state.placed!);
 			this.units.forEach((unit, place) => {
 				for (const member of unit.members) {
 					const part = this.capacitors[member.index].part;
@@ -2791,6 +2906,20 @@ export class BaseHalfBoardCurrents {
 				}
 			});
 		}
+		const nu = this.units.length;
+		dynamics.freewheels.forEach((freewheel, m) => {
+			const way = freewheel ? this.freewheelWayNow(freewheel, m) : undefined;
+			const size = Math.abs(carried.x[nu + m]);
+			if (!way || size === 0) {
+				return;
+			}
+			if (way.returns !== undefined && amps.has(way.returns)) {
+				amps.set(way.returns, amps.get(way.returns)! - size);
+			}
+			if (way.draws !== undefined && amps.has(way.draws)) {
+				amps.set(way.draws, amps.get(way.draws)! + size);
+			}
+		});
 		return amps;
 	}
 
@@ -3309,7 +3438,7 @@ export class BaseHalfBoardCurrents {
 		// The voltage of every node a source reaches: what the run says of a net that both levels reach is by it (D187).
 		const kept: IState = {
 			supplies: supplied, volts: solution.volts, lit, ...motors.size > 0 ? { motors } : {}, ...heaters.size > 0 ? { heaters } : {},
-			placed, structure, amps: solution.amps, modes: solution.modes, ...solution.usable ? { usable: solution.usable } : {}, fought, conducting, ...drawn.size > 0 ? { drawn } : {},
+			placed, structure, solution, amps: solution.amps, modes: solution.modes, ...solution.usable ? { usable: solution.usable } : {}, fought, conducting, ...drawn.size > 0 ? { drawn } : {},
 			...enableOff.size > 0 ? { enableOff } : {}, ...mosfetMoments.length > 0 ? { mosfets: mosfetMoments } : {}, ...dynamics ? { dynamics } : {}
 		};
 		if (!dynamics) {
@@ -3557,6 +3686,7 @@ export class BaseHalfBoardCurrents {
 	private record(state: IState, currents: readonly number[], at: number, findings: IBaseHalfBoardCurrentsFinding[], wound: boolean): void {
 		const placed = state.placed!;
 		const plan = this.recordPlanOf(state.structure!);
+		this.recordNets(state, at, wound);
 
 		// The most of each part, with what the capacitors carry at this moment (D204).
 		this.carry(plan, placed, currents, this.voltOf(state, at), state.modes!);
@@ -4257,6 +4387,44 @@ export class BaseHalfBoardCurrents {
 	}
 
 	/** Ends the count at the end of the run, and says what the currents were. */
+	/**
+	 * The least and the most voltage of each net a part's pin is on, with what
+	 * the capacitors and windings carry at this moment (D247), each at the
+	 * first time it came to it: where the voltages change within a state, where
+	 * it is beyond them to the three figures a report gives, as a part's most.
+	 */
+	private recordNets(state: IState, at: number, wound: boolean): void {
+		const volt = this.voltOf(state, at);
+		const below = (volts: number, than: number) => wound ? volts < than && figure(volts) < figure(than) : volts < than;
+		for (const net of this.netsOfPins) {
+			const raw = volt(net);
+			if (raw === undefined) {
+				continue;
+			}
+			// To a thousand-millionth of a volt, as the solve works a voltage out.
+			const volts = Math.round(raw * 1e9) / 1e9;
+			const kept = this.netVolts.get(net);
+			if (!kept) {
+				this.netVolts.set(net, { least: volts, leastAt: at, most: volts, mostAt: at });
+				continue;
+			}
+			if (below(volts, kept.least)) {
+				kept.least = volts;
+				kept.leastAt = at;
+			}
+			if (below(-volts, -kept.most)) {
+				kept.most = volts;
+				kept.mostAt = at;
+			}
+		}
+	}
+	private readonly netVolts = new Map<string, { least: number; leastAt: number; most: number; mostAt: number }>();
+	/** The nets a part's pin is on, in the order of the file. */
+	private get netsOfPins(): readonly string[] {
+		return this.netsOfPinsKept ??= this.circuit.nets.filter(net => this.circuit.parts.some(part => [...part.nodes.values()].includes(net)));
+	}
+	private netsOfPinsKept: readonly string[] | undefined;
+
 	report(ran: number): IBaseHalfBoardRunCurrents {
 		if (!this.worked) {
 			const unknown = this.electrical.unknown;
@@ -4344,8 +4512,18 @@ export class BaseHalfBoardCurrents {
 		if (unmeasured.length > 0) {
 			said.push(`The copper of a net with a pour at ${listed(unmeasured)} was not measured against ${unmeasured.length === 1 ? 'its' : 'their'} current: the board's copper was not drawn for the run.`);
 		}
+		// The voltage of each net a part's pin is on that a source reached, over the 0 V its island's voltages are over (D247).
+		const nets: Record<string, IBaseHalfBoardRunNetVolts> = {};
+		for (const net of this.netsOfPins) {
+			const kept = this.netVolts.get(net);
+			if (kept) {
+				nets[net] = figure(kept.least) === figure(kept.most) ? { volts: figure(kept.most) }
+					: { least: figure(kept.least), leastAt: seconds(kept.leastAt), most: figure(kept.most), mostAt: seconds(kept.mostAt) };
+			}
+		}
 		return {
 			supplies, parts,
+			...Object.keys(nets).length > 0 ? { nets } : {},
 			...said.length > 0 ? { note: said.join(' ') } : {}
 		};
 	}

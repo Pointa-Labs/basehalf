@@ -124,13 +124,16 @@ suite('BaseHalf boards: a board runs an ATmega2560 (D183)', function () {
 			],
 			serialIn: [{ pin: 'U1.PJ0', at: 1.2, text: 'hello\n', taken: 6 }, { pin: 'U1.PE0', at: 1.3, text: 'zero\n', taken: 5 }],
 			lights: {
-				// Timer 3 is started 0.284 thousandths of a second after the reset, and compares every quarter of a second.
-				D1: { times: 4, on: [[0.250284, 0.500284], [0.750284, 1.000284], [1.250284, 1.500284], [1.750284, 2]] },
+				// Timer 3 is started 0.284 thousandths of a second after the reset, and compares every quarter of a second. At 1 s
+				// its interrupt toggles PL1 off between the loop's read of PORTL and its write of PL0, three instructions, which puts
+				// PL1 back on a cycle later, as the chip does at those cycles: from there the light is on where it was off. Where
+				// the loop's cycles fall is set by the ADC's conversion in setup, which waits for its clock's edge (D246).
+				D1: { times: 4, on: [[0.250284, 0.500284], [0.750284, 1.000284], [1.000285, 1.250284], [1.500284, 1.750284]] },
 				// The loop mirrors PK0 to PL0 within 9 millionths of a second of the press.
 				D2: { times: 1, on: [[0.500009, 0.600009]] }
 			},
 			nets: {
-				BLINK: { rises: 4, frequency: 2, duty: 0.5, from: 0.250284, to: 1.750284 },
+				BLINK: { rises: 4 },
 				HELD: { rises: 1 },
 				TX0: { rises: 0, note: `U1.PE1 sent 5 bytes of the serial port, which are in "serial": ${bitByBit}` },
 				TX1: { rises: 0, note: `U1.PD3 sent 49 bytes of the serial port, which are in "serial": ${bitByBit}` },
@@ -159,7 +162,9 @@ suite('BaseHalf boards: a board runs an ATmega2560 (D183)', function () {
 					D2: { amps: 0.00823, watts: 0.0171, at: 0.500009 },
 					SW1: { amps: 0.000139, at: 0.5 },
 					SW2: { amps: 0.000139, at: 1 }
-				}
+				},
+				// The voltage of each net a part's pin is on (D247).
+				nets: { '5V': { volts: 5 }, BLINK: { least: 0, leastAt: 0.000311, most: 4.78, mostAt: 0.250284 }, BLINK_A: { least: 0, leastAt: 0.000311, most: 1.88, mostAt: 0.250284 }, BUTTON: { least: 0.0000139, leastAt: 0.5, most: 5, mostAt: 0.000312 }, FALL: { least: 0.0000139, leastAt: 1, most: 5, mostAt: 0.000312 }, GND: { volts: 0 }, HALF: { volts: 0 }, HELD: { least: 0, leastAt: 0.000311, most: 4.79, mostAt: 0.500009 }, HELD_A: { least: 0, leastAt: 0.000311, most: 2.08, mostAt: 0.500009 }, QUARTER: { volts: 0 }, THREE_QUARTERS: { least: 0, leastAt: 0.000312, most: 5, mostAt: 0.5 }, TX0: { volts: 5 }, TX1: { volts: 5 }, TX2: { volts: 5 }, TX3: { volts: 5 }, WAVE: { least: 0, leastAt: 0.000311, most: 5, mostAt: 0.250284 } }
 			},
 			// The lights' forward voltages, typical of their colours, and no most current of their own (D196).
 			figures: {

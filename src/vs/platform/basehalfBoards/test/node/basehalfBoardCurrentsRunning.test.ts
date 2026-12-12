@@ -170,6 +170,13 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 				R2: { amps: 0.00877, watts: 0.0254, at: 0.5 },
 				D2: { amps: 0.00877, watts: 0.0165, at: 0.5, note: unnamed },
 				SW1: { amps: 0.000143, at: 0.5 }
+			},
+			// The voltage of each net (D247): the pressed button's net at the pull-up's 0.0143 mV over the contact's 0.1 ohm.
+			nets: {
+				'5V': { volts: 5 }, BUTTON: { least: 0.0000143, leastAt: 0.5, most: 5, mostAt: 0.000001 }, GND: { volts: 0 },
+				LED: { least: 0, leastAt: 0.000001, most: 4.78, mostAt: 0.264569 }, LED_A: { least: 0, leastAt: 0.000001, most: 1.88, mostAt: 0.264569 },
+				PRESSED: { least: 0, leastAt: 0.000001, most: 4.78, mostAt: 0.5 }, PRESSED_A: { least: 0, leastAt: 0.000001, most: 1.88, mostAt: 0.5 },
+				TX: { volts: 5 }, WAVE: { volts: 0 }
 			}
 		}]);
 		// The same request says the same, byte for byte. A battery of 220 mAh lasts 220 / 14.4 = 15.3 hours at the average.
@@ -196,6 +203,13 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 				D2: { amps: 0.00355, watts: 0.00713, at: 0.5 },
 				R6: { amps: 0.000329, watts: 0.00108, at: 0.000994 },
 				SW1: { amps: 0.0000943, at: 0.5 }
+			},
+			// The voltage of each net (D247): the regulator's 3.3 V from its 5 V.
+			nets: {
+				'3V3': { volts: 3.3 }, BUTTON: { least: 0.00000943, leastAt: 0.5, most: 3.3, mostAt: 0.000001 }, GND: { volts: 0 },
+				LED: { least: 0, leastAt: 0.000001, most: 3.16, mostAt: 0.249995 }, LED_A: { least: 0, leastAt: 0.000001, most: 1.82, mostAt: 0.249995 },
+				PRESSED: { least: 0, leastAt: 0.000001, most: 3.18, mostAt: 0.5 }, PRESSED_A: { least: 0, leastAt: 0.000001, most: 2.01, mostAt: 0.5 },
+				VBUS: { volts: 5 }, WAVE: { least: 0, leastAt: 0, most: 3.29, mostAt: 0.000994 }
 			}
 		}]);
 		// A runner advanced in step, as the window advances it, works out the same currents.

@@ -15134,3 +15134,111 @@ every step of the run, and the plate first at the moment the report's contact wi
 and its report is the one without `expect` but for `expected`. On the belt with ends, the stall is present at its
 finding's moment with its message, exit 1; expected absent, exit 2. A spring of 100 N/mm on a block of 1 g leaves physics at
 0.001 s: exit 1, what it did not reach `undecided`, what failed at 0 failed.
+
+## D246 — An ADC reads what its sample-and-hold took (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A chip's ADC read its pin's net at rest, as if its input took nothing. A real AVR's conversion reads a
+capacitor of its own, 14 pF behind 1 to 100 kΩ (the figure of the analog input circuitry: Atmel 7810D Figure 23-8,
+p. 212; 2586Q Figure 17-8, p. 129; DS40002211A Figure 26-8, p. 276), which the multiplexer joins to the channel it
+chooses until the conversion holds, 1.5 ADC clocks after it starts (Table 23-1). In the real-failure trial (e10), a
+divider of 820 kΩ over 270 kΩ read after a channel near 4 V printed 1.43 V for 1.266 V; the twin read 1.264 V on every
+pass and said nothing, and its `notModelled` did not name it. The data sheet's own advice, a source of 10 kΩ or less,
+is that capacitor's charge through the source's resistance, not a rule. A review of the first version found two
+faults: it held 1.5 ADC clocks after ADSC, where the conversion starts at the next rising edge of the ADC's clock,
+which the prescaler gives counting from the moment ADEN was set ("Prescaling and Conversion Timing"), so the hold is 1.5
+to 2.5 clocks after ADSC, 12.3 to 20.3 µs at 16 MHz over 128; and it charged the capacitor from the channel before the
+last choice over the whole time since the conversion before, where a choice of two writes, as `analogRead` on an
+ATmega2560 writes ADCSRB's MUX5 before ADMUX, passes through a third channel for 3 cycles: A3, then A10 by way of A11
+on the ground, charged from A11's 0 V.
+
+**Decision.**
+- The ATmega328P, the ATtiny85, and the ATmega2560 have a sample-and-hold of 14 pF behind 100 kΩ, the slowest the
+  figure allows, as it gives no typical: of its range the slowest makes a reading err the most, so a source that reads
+  its net in the run reads it on every chip within the figure; and with it the data sheet's advice of 10 kΩ or less
+  leaves a third of a step at the Arduino core's ADC clock, so the figure and the advice agree. The real print of e10
+  takes a resistance near the slowest; the run is not fitted to it.
+- The adapter tells each measurement when it holds: at the next rising edge of the ADC's clock after ADSC, by the
+  cycles since ADEN was set, and 1.5 of its cycles after, 13.5 after the first; and the conversion ends 13 cycles
+  after that edge, or 25. It tells how long it had the channel, from the moment the multiplexer chose it (ADMUX's MUX
+  bits, ADCSRB's MUX5) or from the end of the conversion before, and each channel it had before that in turn, from
+  that conversion's end; a choice written during a conversion comes into effect as it ends. Of more than 16 choices
+  between two conversions the first are left out.
+- The run carries it as one more capacitor of the state, from the pin's net to the chip's `GND` with its 100 kΩ, with
+  the board's capacitors and windings by their one exponential (D204, D206), from what it held: no rule of thumb, and a
+  capacitor at the pin gives it its charge. A voltage inside the chip, a pin on `GND`, and a given voltage charge it
+  through its own resistance alone. The reading is its voltage at the hold.
+- `analog`'s `volts` is what it held; a pin that read a step or more from its net has a note with the most it was so,
+  the time constant, and the source's resistance. It is no finding.
+- An RP2040 reads its pin at the moment: its data sheet gives about 1 pF but neither the resistance before it nor how
+  long it samples.
+- What it takes from the board's capacitors stays with them, which the Limits say.
+
+**Checked.** `basehalfBoardSampleHold.test.ts`, criteria 173 to 175: 820 kΩ over 270 kΩ on 5 V, read 12 µs after the
+ground and after 5 V, reads 238 and 299 where its net is 253, as one RC of 203 + 100 kΩ and 14 pF gives by hand (1.1653
+and 1.4610 V), and 253 after 1 ms; 10 kΩ over 3.3 kΩ reads 254 either way; 100 nF at the pin makes it read 253 after
+5 V. `basehalfBoardSampleHoldRunning.test.ts`, criterion 177: a sketch the Arduino command line built, reading A0 on
+5 V and then A1 as `analogRead` does, reads 263 and 262 on the 820 kΩ divider, 18.5 µs and a little more on it from
+5 V by where the ADC's clock stood (263.5 by hand, below 263 past 18.72 µs), 254 on the 10 kΩ one, and 253 with 100 nF
+at the pin; and an ATmega2560 whose hand-assembled firmware reads A3 on 5 V and then chooses A10 by MUX5 and ADMUX
+three cycles apart reads 260, from the 4.3733 V A11 on the ground left in its 187.5 ns (260.4 by hand), where A11 over
+the whole time would give 250. The Node tests of real firmware that measures (the chip figures, given voltages,
+currents, the ATmega2560, the night light, heat, the buses) read as before.
+
+## D247 — The report gives the voltage of each net a part's pin is on (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** The run works out the voltage of every net in each state, and the report gave the currents of the parts and not
+one voltage. In the real-failure trial (e13), a builder who fed a radio from a 3.3 V pin could not see the voltage of
+the net it fed from, and said it could not tell; net voltages in the report are part of the fifth missing ability of
+that trial's summary. The schematic shows each net's voltage in the board view, which an agent does not see.
+
+**Decision.**
+- `currents.nets` has each net a part's pin is on, by its name in the file and in the file's order, where a source
+  reached it: over the 0 V its island's voltages are over (D234), on a board of one supply that supply's 0 V.
+- A net that stood at one voltage, to three figures, is `{ "volts": 5 }`; any other has its `least` and its `most`,
+  with `leastAt` and `mostAt`, the time it first came to each, taken as a part's most current is: in each state as it
+  is first worked out, and at the run's moments where capacitors and windings move it.
+- A net that no source reached is not listed, nor a pin in no net: the report stays as small as the board's named
+  nets.
+
+**Checked.** `basehalfBoardNetVolts.test.ts`, criterion 176: a supply of 5 V and 1 ohm under a load of 50 ohms that a
+pin switches on at 0.2 s gives its rail 5 V at 0 s and 4.9 V at least from 0.2 s, 5 × 49.72 / 50.72 by hand with the
+chip's own 7692 ohms beside the load; the drain 4.7 mV; the gate 0 to 4.9 V; the ground 0 V alone. The whole reports of
+the currents test and of the firmware runs of the measured board, the ATmega2560, and the buses hold their nets.
+
+## D248 — A part's mean current is what it carried, by the state's own exponential (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** The meter of a run (D194), by which the schematic gives each part's mean current over a frame, took each
+stretch of a state at its parts' currents at its start. Within a state a winding's current follows its exponential
+(D204, D206), so under a wave it moves within every state, and each stretch, a millisecond at most, was read at one end.
+A held motor of 6 ohms and 3 mH on a bridge's switches of 0.18 ohm, driven and braked at 490 Hz, read 0.304 A where it
+carried 0.236 A at a quarter on (+29%), 0.640 A for 0.708 A at three quarters (−9.6%), and within 0.02% at a half only
+because the two ends cancel there; at 980 Hz +29%, −1.3%, and −11%; turning against 2 V at 980 Hz and three quarters,
+−19%; coasting on the bridge's diodes between the pulses, +64% at a quarter; its supply read a quarter of what it gave;
+and asked every 0.7 ms it read 0.37% from what it read asked at the ends. A motor on a MOSFET of 0.05 ohm with a diode
+of 0.7 V across it, worked by hand at 490 Hz and 980 Hz from a tenth to nine tenths on, read from −54% to +161%. What a supply gave, a supply's average,
+and a motor's mean current that turns it were exact already, by the charges of D206.
+
+**Decision.**
+- Each stretch adds what each part carried over it: each element's current is its rest and its answer to the members'
+  drives, so its mean over the stretch is its rest and its answer to their means, which the exponential gives exactly,
+  H D^-1 times how far a group moved, as a winding's mean current is. A winding on its diodes carries its own charge,
+  and what it gives back into a bridge's rail, or takes through a clamp from a supply's, is that supply's, as the
+  supply's charge has it. Not by sampling finer: the same answer at any span.
+- Each stretch's mean is taken as a size, as a part's current is at a moment.
+- No heat is taken from the meter, so its mean square is not worked out.
+
+**Checked.** `basehalfBoardMeter.test.ts`, criteria 178 to 180: the held motor under 490.196 Hz and 976.5625 Hz at a
+quarter, a half, and three quarters reads its duty times 6 V over 6.36 ohms within a nanoampere, the closed form of a
+winding under a wave over whole periods, and with a turning of 2 V (4.5 − 2) / 6.36 A; its supply reads what the
+supply gave; the meter asked every 0.7 ms reads what it reads asked at the ends within a picocoulomb; and coasting on
+the bridge's diodes it reads the winding's charge, and the supply what it gave less what came back. The other tests of
+the boards read as before.
