@@ -6483,6 +6483,12 @@ A row not yet kept is the next round's work, before any new part model
      from 0.2 s (5 × 49.72 / 50.72 by hand, the load beside the chip's own
      7692 ohms), the drain at 4.7 mV at least, the gate from 0 to 4.9 V, and
      the ground at 0 V alone.
+177. (D246) A sketch the Arduino command line built reads A0, on 5 V, and
+     then A1 every 10 ms, at 16 MHz: A1 on 820 kΩ over 270 kΩ reads 295,
+     where its net is 253, as 12.3 µs on it from 5 V give by hand (296.6 to
+     295.3 for 12.25 to 12.375 µs), and its note says so; on 10 kΩ over 3.3
+     kΩ it reads 254, and with 100 nF at the 820 kΩ divider's pin 253, its
+     nets'.
 
 ## Verification
 
@@ -6495,7 +6501,8 @@ A row not yet kept is the next round's work, before any new part model
 - A bridge as its data sheet has it (D235): criterion 162 in
   `basehalfBoardBipolarBridge.test.ts`.
 - An ADC's sample-and-hold (D246): criteria 173 to 175 in
-  `basehalfBoardSampleHold.test.ts`.
+  `basehalfBoardSampleHold.test.ts`, 177 in
+  `basehalfBoardSampleHoldRunning.test.ts`.
 - The voltage of each net (D247): criterion 176 in
   `basehalfBoardNetVolts.test.ts`.
 - A test of the command with the adapter and the measured firmware, which

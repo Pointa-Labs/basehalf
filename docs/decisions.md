@@ -14957,8 +14957,11 @@ is that capacitor's charge through the source's resistance, not a rule.
 **Checked.** `basehalfBoardSampleHold.test.ts`, criteria 173 to 175: 820 kΩ over 270 kΩ on 5 V, read 12 µs after the
 ground and after 5 V, reads 238 and 299 where its net is 253, as one RC of 203 + 100 kΩ and 14 pF gives by hand (1.1653
 and 1.4610 V), and 253 after 1 ms; 10 kΩ over 3.3 kΩ reads 254 either way; 100 nF at the pin makes it read 253 after
-5 V. The Node tests of real firmware that measures (the chip figures, given voltages, currents, the ATmega2560, the
-night light, heat, the buses) read as before.
+5 V. `basehalfBoardSampleHoldRunning.test.ts`, criterion 177: a sketch the Arduino command line built, reading A0 on
+5 V and then A1 as `analogRead` does, reads 295 on the 820 kΩ divider, 12.3 µs on it from 5 V (296.6 to 295.3 by hand
+for 12.25 to 12.375 µs), 254 on the 10 kΩ one, and 253 with 100 nF at the pin. The Node tests of real firmware that
+measures (the chip figures, given voltages, currents, the ATmega2560, the night light, heat, the buses) read as
+before.
 
 ## D247 — The report gives the voltage of each net a part's pin is on (NEW, 2026-12-13)
 
