@@ -1537,6 +1537,11 @@ The run is a runner, as a board's is
   asking for it at each frame costs what it grew by: 0.35 ms a look of a
   dense zigzag, measured in Node, where working it all out again took 4.3 ms.
   What is kept for good is worked out as before.
+- At any moment it says where each loose body stands and how it is turned,
+  each motor's mean current over the last step of the physics, the one its
+  torque was of, and whether the bodies of two objects touch (D249): what a
+  request's `expect` looks at, with the joints, the senses, and the boards'
+  nets and currents.
 - `report()` ends it and says what the run did.
 
 ## A run in the world view
@@ -2748,6 +2753,17 @@ after its key and START were pressed with the pointer:
   points, and a serial line its newest 100,000 characters, with `sent`,
   how many it sent, where it sent more
   ([running a board, "The command for agents"](board-running.md#the-command-for-agents)).
+- (D249) A request's `expect` looks at its quantities on the run's
+  milliseconds, so what lasts less than a millisecond between two of them,
+  a contact that parts and closes within a step, or a pulse of a wave, is
+  seen as the step ends, and a current as its mean over the step. The
+  current of a part other than a motor of the world is what its board's run
+  counts it carried (D194), which holds a part's current from the start of
+  each state and of each millisecond to the next: where a winding's current
+  changes within a state, as a bridge's on the way of a motor under a wave,
+  a millisecond's mean is that of the current at the start of each piece.
+  A supply's own current is not looked at: a board's runner gives no
+  supply's charge, and its most is in its board's `currents.supplies`.
 - The limits of the physics are [world physics](world-physics.md), "Limits"
   (D193).
 - A joint's move ends where it stands still for 10 ms, and pushes of a stall
@@ -3426,6 +3442,9 @@ after its key and START were pressed with the pointer:
 
 ## Unresolved
 
+- (D249) An expectation of a count, as how many of sixty beads passed a
+  throat by a time, which is now one expectation of each bead's place; and
+  one of a supply's current (see [limits](#limits)).
 - (D196) The typical figures of a small DC gear motor (but its mass), a step
   driver's draw and a stepper's speed of no torque, a micro servo's travel,
   draw, and rotor, and a small MOSFET are round figures read from no data
