@@ -14939,29 +14939,42 @@ gives that surge for a single half sine of 8.3 ms superimposed on its rated load
 whose heat, the integral of its current's square, is 30² × 0.0083 / 2 = 3.735 A²s; Vishay's data sheet of the same
 diode (document 88503, revision 29-Apr-2020, p. 1) gives 3.7 A²s as its rating for fusing below 8.3 ms. The pulse of
 22 µs took some 0.02 A²s, a two-hundredth of it: the finding was false, and the board's fix looked like a fault.
+A review of the first build, which held a pulse by its I²t over the width, found two faults in it: a pulse that began
+while another was held was never held by its own width (the charge of 0.1 F switched in 6 ms after another took
+6.40 A²s and was no finding), and a pulse much shorter than the width was held to the same I²t, where the data sheet's
+square pulse takes less (88503, p. 1, Fig. 3: 45 A for 1 ms, 2.0 A²s), so 50 A for 1 ms, 2.5 A²s, was no finding.
 
 **Decision.**
-- A diode's `surge` with its `surgeSeconds` is the I²t of a single half sine of that width at that peak,
-  `surge`² × `surgeSeconds` / 2, and a pulse of up to that width is held by its own I²t, not by its peak.
-- A pulse begins at a moment of the run's own at which the diode carries forward more than `surge` / √2, the current
-  whose square over the width is the I²t (no pulse below it throughout reaches it), and is held over the width from
-  there. Its I²t is the integral of its forward current's square, worked out from the closed form of each state it
-  passes through, span by span between the run's moments, to a millionth of the I²t, on pieces of a quarter of the
-  state's shortest time constant or ringing period.
-- A pulse whose I²t passes the rating is `over rating` at the diode, with the time it passed, found by halving. A peak
-  above `surge` within it is said beside the diode, and the report says its largest pulse's I²t.
+- A diode's `surge` with its `surgeSeconds` is a single half sine of that width at that peak, and a pulse of up to that
+  width is held by the heat it puts into the junction, against the hottest that half sine makes it, not by its peak.
+- Within a few milliseconds the junction's heat has not reached the far side of the die: the die is to it a body without
+  end, whose face a flux q(s) raises by the integral of q(s) / √(π k ρ c (t − s)) (Carslaw and Jaeger, Conduction of
+  Heat in Solids, 2nd ed., chapter II, with Duhamel's theorem). With the current's square as the flux, a pulse makes
+  the junction the integral of i(s)² / √(t − s) from where it begins; the half sine makes it hottest after 0.668 of its
+  width, at 1.1681 × `surge`² × √`surgeSeconds`. A flat pulse of a time t then takes an I²t that grows as √t: a short
+  pulse heats a thin layer at the junction and takes less I²t than the half sine, not the same. For the 1N4001 that is
+  38.9 A for 1 ms and 32.7 A for 2 ms, below the 45 A and 35 A of its Vishay data sheet's square pulse (88503, p. 1,
+  Fig. 3): the run holds every diode by this law, the stricter, and reads no part's own points of a square pulse.
+- A pulse begins at each moment of the run's own at which the diode carries forward more than `surge` / √2, though
+  another is held, and is held over the width from there. The first pulse held holds all the heat of the later ones and
+  more, so it is the one held while it lasts, and a later one holds the diode once the first's width ends. The current's
+  square is worked out from the closed form of each state, span by span between the run's moments, in pieces each held
+  at its mean square.
+- A pulse whose heat passes the half sine's hottest is `over rating` at the diode, with the time it passed, found by
+  halving, and its I²t by then. A peak above `surge` within it is said beside the diode, and the report says its
+  largest pulse's I²t and how hot it made the junction against the half sine.
 - A diode that gives `surge` without its width is held by its peak, as before. What lasts beyond the width is held by
   the diode's mean over each second (D211) and said beside it as before (D206).
-- What the run does not read, in the Limits: a part's own curve of its surge against the width of a square pulse (the
-  1N4001's Vishay data sheet gives 45 A for 1 ms, an I²t of 2.0 A²s, below the 3.7 it gives for fusing) and against
-  the number of cycles.
 
-**Checked.** `basehalfBoardSurge.test.ts`, criterion 163: a 1N4001 from 12 V behind 0.235 ohms into 12 ohms and an
-empty 68 µF carries 31 A falling by 23.8 µs, 0.0189 A²s over 8.3 ms by the closed form worked by hand, no finding;
-into 0.1 F the same peak passes 3.735 A²s at 4.375 ms, by the closed form solved by hand, whether the run's moments are
-two or eleven; a flat 25 A passes it at 3.735 / 625 = 5.976 ms; a half sine of 29.9 A over 8.3 ms is within and of
-30.1 A over; the integral meets the closed forms of a half sine, an exponential, and a ringing of 63 µs under a decay
-of 1 ms. The test of D206 whose 63.6 A charge of 0.17 ms was over its rating takes 0.368 A²s, now within it.
+**Checked.** `basehalfBoardSurge.test.ts`, criterion 163, each figure worked by hand: the half sine's hottest is 1.16810
+of its peak squared times the root of its width, 95.777 for 30 A over 8.3 ms; a 1N4001 from 12 V behind 0.235 ohms into
+12 ohms and an empty 68 µF carries 31 A falling by 23.8 µs, at most 3.82 % of that by hand and 3.86 % in the run's
+pieces, no finding; into 0.1 F the same peak passes it at 3.1156 ms by hand, 3.116 ms in the run, with 2.75 A²s, below
+the half sine's 3.735; the 0.1 F charge switched in at 6 ms while the 68 µF one's pulse is held passes at 9.1156 ms by a
+pulse of its own, and a flat 25 A from 6 to 14 ms after it at 11.8709 ms, where before this a pulse begun while another
+was held was never held; a flat 25 A passes 5.8709 ms after it begins; a flat 50 A for 1 ms, 2.5 A²s, at 0.367 ms, and
+45 A at 0.559 ms; a half sine of 29.9 A is within, of 30.1 A over. The test of D206 whose 63.6 A charge of 0.17 ms
+was over its rating makes the junction 42.9 % as hot as the half sine, within it.
 
 ## D241 — A regulator's junction follows its heat over time through its package, and is over its rating when it passes its most (NEW, 2026-12-13)
 

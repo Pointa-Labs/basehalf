@@ -3281,7 +3281,9 @@ point, and nothing backward.
   I²t, `surge`² × `surgeSeconds` / 2: 30² × 0.0083 / 2 = 3.735 A²s for the
   1N4001, the 3.7 A²s that Vishay's data sheet of it gives as its rating
   for fusing below 8.3 ms (N2 p. 1, maximum ratings). A pulse is held by
-  its own I²t over that width, not by its peak (D240).
+  the heat it puts into its junction over that width, against the hottest
+  that half sine makes it, not by its peak
+  ([a diode's surge by its heat](#a-pulse), D240).
 - It is no light: it is never lit, and its current and its power, its
   forward voltage times its current, are in `currents` as a light's are.
 - **Its uses.** In series with a supply it keeps a supply put in the wrong
@@ -3291,7 +3293,7 @@ point, and nothing backward.
   opens, when the winding's current flows on through it, along its curve,
   and falls to nothing ([a winding's freewheel](#a-windings-freewheel),
   D195, D206). That current is the diode's (D211): each pulse of it is
-  held to its `surge` by its I²t over `surgeSeconds` (D240), and its mean
+  held to its `surge` by its heat over `surgeSeconds` (D240), and its mean
   over each second of the run to its `amps`, its average forward current. Without it, the winding's
   current goes on through what else conducts on its way, a MOSFET's
   avalanche that takes the winding's energy at each turn-off among them,
@@ -3974,9 +3976,9 @@ rating, and ends with the plain fix where there is one.
 - A part whose current at a moment, with what the capacitors and the
   windings carry then, is above the most it takes in a pulse: a pin of the
   chip above its absolute maximum, a diode above a `surge` given without
-  its width, a MOSFET above its `pulse`; a diode whose pulse takes more
-  heat, its I²t, than the half sine of its `surge` over `surgeSeconds`
-  (D240); and a capacitor whose ripple current is above its `ripple`
+  its width, a MOSFET above its `pulse`; a diode whose pulse makes its
+  junction hotter than the half sine of its `surge` over `surgeSeconds`
+  does (D240); and a capacitor whose ripple current is above its `ripple`
   ([a pulse](#a-pulse), D206).
 
 What is not a finding:
@@ -4002,9 +4004,10 @@ What is not a finding:
 - A pulse that a part's own figure of a pulse does not cover, as a current
   above a diode's `amps` that lasts longer than its `surgeSeconds`: the
   report says it beside the part ([a pulse](#a-pulse)).
-- A diode's peak above its `surge` in a pulse whose I²t over its
-  `surgeSeconds` is within the half sine's: its data sheet gives that peak
-  for the half sine alone. The report says it beside the diode (D240).
+- A diode's peak above its `surge` in a pulse whose heat at its junction
+  stays below the hottest of the half sine of its `surge` over its
+  `surgeSeconds`: its data sheet gives that peak for the half sine alone.
+  The report says it beside the diode (D240).
 
 ### A pulse
 
@@ -4016,7 +4019,7 @@ may give the most current it takes in a pulse:
 | Part | The figure | Its field | Where it is from |
 | --- | --- | --- | --- |
 | A pin of the chip | its absolute maximum, 40 mA (ATmega328P, ATtiny85, ATmega2560) | the engine's own | A §29.1, T, M §31: DC current per I/O pin |
-| `diode` | its non-repetitive peak forward surge current, and the width of the single half sine it is given for, held by its I²t where the width is given (D240) | `surge`, `surgeSeconds` | its data sheet: the 1N4001's 30 A for a single half sine of 8.3 ms (N p. 2), 3.735 A²s, against its 3.7 A²s for fusing (N2 p. 1) |
+| `diode` | its non-repetitive peak forward surge current, and the width of the single half sine it is given for, held by the heat of a pulse at its junction where the width is given (D240) | `surge`, `surgeSeconds` | its data sheet: the 1N4001's 30 A for a single half sine of 8.3 ms (N p. 2), 3.735 A²s, against its 3.7 A²s for fusing (N2 p. 1) |
 | `mosfet` | its pulsed drain current, and the width of the pulse it is given for where its data sheet gives one | `pulse`, `pulseSeconds` | its data sheet: the AO3400A's 30 A, a width limited by its junction's temperature (Alpha and Omega's AO3400A, Rev. 3.1, July 2023, p. 1 and note C, p. 2) |
 | `capacitor` | its ripple current, in amperes rms | `ripple` | its data sheet, at the frequency it gives it for |
 | `diode` (D211) | its mean forward current over each second of the run, against its average rectified forward current | `amps` | its data sheet: the 1N4001's 1.0 A (N p. 2) |
@@ -4038,34 +4041,74 @@ may give the most current it takes in a pulse:
 - **A diode's surge by its heat** (D240). A data sheet gives a diode's
   surge current for one shape and width of pulse, a single half sine of
   8.3 ms (a half period of 60 Hz) or 10 ms (of 50 Hz), and what the diode
-  takes is that pulse's heat, the integral of its current's square over
-  it, its I²t: `surge`² × `surgeSeconds` / 2. A pulse much shorter than
-  the width leaves its heat in the die before it can flow out, so the same
-  I²t holds it: so the data sheets give an I²t "for fusing" for any pulse
-  below 8.3 ms, the 1N4001's 3.7 A²s (N2 p. 1), its half sine's 3.735.
-  Where a diode gives `surge` with `surgeSeconds`, a pulse begins at a
-  moment of the run's own at which it carries forward more than the
-  current whose square over the width is the I²t, `surge` / √2 (21.2 A for
-  the 1N4001: at or below it throughout, no pulse of the width reaches the
-  I²t), and is held over the width from there: the integral of its
-  forward current's square, worked out from the closed form of each state
-  it passes through, span by span between the run's moments, to a
-  millionth of the I²t. Where it passes the I²t, it is `over rating`, with
-  the time it passed, found by halving the span: "D1 carries a pulse from
-  0 s, 31 A at its peak, whose I²t, the integral of its forward current's
-  square, passes 3.73 A²s at 0.004375 s: the I²t of a single half sine of
-  8.3 ms at its surge current of 30 A, the most heat it takes in a pulse of
-  up to that width. A diode of a larger surge current, or more resistance
-  in the pulse's way, keeps it within it." A peak above `surge` within the
-  I²t is said beside the diode, and the report says beside it its largest
-  pulse's I²t: "Its largest pulse, from 0 s, took 0.0189 A²s over its
-  8.3 ms (31 A at its peak), within the 3.73 A²s of its surge's half sine."
-  So a capacitor of 68 µF charging through a 1N4001 from 12 V behind
-  0.235 ohms, 31 A falling by 23.8 µs, takes 0.0189 A²s and is no finding,
-  where before D240 its peak of 31 A was `over rating` against the 30 A of
-  a pulse of 8.3 ms; into 0.1 F, falling by 35 ms, the same peak takes
-  3.735 A²s by 4.375 ms and is. A flat pulse of 25 A over 8.3 ms takes
-  5.19 A²s and is over its rating, though its peak is below 30 A.
+  takes is the heat of that pulse at its junction. Its I²t,
+  `surge`² × `surgeSeconds` / 2, is 3.735 A²s for the 1N4001, the 3.7 A²s
+  "for fusing" of its Vishay data sheet (N2 p. 1).
+  - **The law.** Within a few milliseconds the heat of the junction has
+    not reached the far side of the die, which is to it a body without end.
+    A heat flux q into the face of such a body raises the face by
+    2 q √(t / (π k ρ c)) after a time t, and a flux that varies by
+    ∫ q(s) / √(π k ρ c (t − s)) ds, by superposing its steps (Carslaw and
+    Jaeger, Conduction of Heat in Solids, 2nd ed., 1959, chapter II: the
+    semi-infinite solid with a flux prescribed at its surface, and
+    Duhamel's theorem). The heat is taken as the current's square, so a
+    pulse makes its junction the integral of i(s)² / √(t − s) from where it
+    begins, in A²√s over what its die and its package make of it, which
+    the half sine and the pulse share. The half sine of `surge` and
+    `surgeSeconds` makes it hottest after 0.668 of its width, at 1.1681 ×
+    `surge`² × √`surgeSeconds`: 95.777 for the 1N4001. A pulse is over its
+    rating where it makes it hotter.
+  - **What it gives a flat pulse.** A flat current I for a time t makes
+    the face 2 I² √t, so a flat pulse takes an I²t of 1.1681 × `surge`² ×
+    √(`surgeSeconds` × t) / 2, which grows as the square root of its time:
+    a pulse shorter than the width heats the junction before its heat
+    spreads into the die, and takes less I²t than the half sine, not the
+    same. For the 1N4001, a flat pulse of 1 ms takes 1.514 A²s, 38.9 A, and
+    one of 2 ms 2.142 A²s, 32.7 A, where its Vishay data sheet gives a
+    square pulse of 45 A for 1 ms and 35 A for 2 ms (N2 p. 1, Fig. 3), an
+    I²t of 2.0 and 2.45 A²s: the law is the stricter of the two, by 14 % of
+    the current at 1 ms and 7 % at 2 ms. A flat pulse of the whole width
+    takes 4.36 A²s, 22.9 A, more than the half sine's I²t, as a flat pulse
+    puts less of its heat at the middle; no data sheet's figure of one was
+    read. A part's own points of a square pulse are not read: the run holds
+    every diode by the law.
+  - **The run.** Where a diode gives `surge` with `surgeSeconds`, a pulse
+    begins at each moment of the run's own at which it carries forward
+    more than `surge` / √2, 21.2 A for the 1N4001 (at or below it
+    throughout, no pulse makes the junction hotter than the half sine
+    does), though another pulse is held, and is held over the width from
+    there. Of the pulses held at a time, the first holds all the heat the
+    later ones hold and more, so it is the one held then, and a later one
+    holds the diode once the first's width ends. The square of the forward
+    current is worked out from the closed form of each state the pulse
+    passes through, span by span between the run's moments, in pieces each
+    held at its mean square: 16 to a span long beside the width where the
+    current is steady, and where capacitors and windings move it 256, and
+    pieces of a sixty-fourth of the state's shortest time constant or
+    ringing period, to 4096. Where the heat passes the half sine's hottest,
+    it is `over rating`, with the time it passed, found by halving the
+    piece: "D1 carries a pulse from 0 s, 31 A at its peak, whose heat at
+    its junction passes at 0.003116 s the hottest that a single half sine
+    of 8.3 ms at its surge current of 30 A, 3.73 A²s, makes it: its I²t
+    over its first 3.12 ms is 2.75 A²s, and a pulse that short heats the
+    junction before its heat spreads into the die, so it takes less than
+    the half sine's. A diode of a larger surge current, or more resistance
+    in the pulse's way, keeps it within it." A peak above `surge` within it
+    is said beside the diode, and the report says beside it its largest
+    pulse, by its heat: "Its largest pulse, from 0 s, took 0.0189 A²s over
+    its 8.3 ms (31 A at its peak), and made its junction at most 3.86% as
+    hot as its surge's half sine of 3.73 A²s does."
+  - **So.** A capacitor of 68 µF charging through a 1N4001 from 12 V
+    behind 0.235 ohms, 31 A falling by 23.8 µs, makes its junction at most
+    3.82 % as hot as the half sine (10.6 µs after it begins, by hand) and
+    is no finding, where before D240 its peak of 31 A was `over rating`
+    against the 30 A of a pulse of 8.3 ms; into 0.1 F, falling by 35 ms,
+    the same peak passes the half sine's hottest at 3.116 ms, with 2.75 A²s.
+    The same charge of 0.1 F switched in 6 ms after the 68 µF one, while
+    the first pulse is held, passes it at 9.116 ms, held by a pulse of its
+    own. A flat pulse of 25 A passes it 5.871 ms after it begins, though its
+    peak is below 30 A, and one of 50 A for 1 ms, 2.5 A²s, below the half
+    sine's I²t, at 0.367 ms.
 - **A width.** A diode's `surge` and a MOSFET's `pulse` hold a pulse of up
   to their width: a current above the part's own `amps` that lasts longer
   than `surgeSeconds` or `pulseSeconds`, by the run's moments, is beyond
@@ -4104,7 +4147,7 @@ may give the most current it takes in a pulse:
   it in its rating." What lasts is held to its `amps` too, as before.
 - **Not held:** the peak of a part between two of the run's moments; a
   pulse's energy against the curve of a part's surge against its width,
-  beyond a diode's I²t over its width (D240); and the peaks of the copper,
+  beyond a diode's heat over its width (D240); and the peaks of the copper,
   a resistor's heat, a regulator's current, a light, and a bridge, which
   are held to what lasts as before. A regulator's heat is held by its
   junction over time where its package's curve was read (D241).
@@ -5535,23 +5578,24 @@ A row not yet kept is the next round's work, before any new part model
   `amps`, and so do a bridge's diodes, from its `diodeVolts` at its
   `diodeAmps` (D206); its reverse current, its heat, and the time it takes
   to recover are not modelled.
-- A diode's surge is held by the I²t of a single half sine of its
-  `surgeSeconds` at its `surge` (D240), for every pulse up to that width,
-  however short. Its data sheet may give more for a short pulse: the
-  1N4001's Vishay data sheet gives a square pulse of 45 A for 1 ms and
-  35 A for 2 ms (N2 p. 1, Fig. 3), an I²t of 2.0 and 2.5 A²s, below the
-  3.7 it gives for fusing; a part's own curve of its surge against the
-  width of a square pulse is not read, and a square pulse of 1 ms is held
-  to the half sine's I²t, which lets it 61 A. A pulse begins only at a
-  moment of the run's own, so a current that rises above `surge` / √2
-  between two moments and falls again is not held, as a peak between two
-  moments is not. The integral of a pulse's square is worked out to a
-  millionth of the I²t, on pieces of a quarter of the shortest time
-  constant or ringing period of the state, from 64 to 4096 of them over a
-  span: a ringing faster than 4096 pieces of a span may be stepped over.
-  A pulse longer than the width is held by its I²t over its first width
-  and by its mean over each second (D211), not by the data sheet's curve of
-  its surge against the number of cycles.
+- A diode's surge is held by the heat of a pulse at a face of a body
+  without end (D240), as long as the width: its die is thick and its
+  heat does not reach its package within it, which a data sheet does not
+  say. The heat of a pulse is its current's square, not its forward
+  voltage times its current; a part's own points of a square pulse (the
+  1N4001's 45 A for 1 ms and 35 A for 2 ms, N2 p. 1, Fig. 3) are not read,
+  and the law holds a flat pulse of 1 ms to 38.9 A, below them. A pulse
+  begins only at a moment of the run's own, so a current that rises above
+  `surge` / √2 between two moments and falls again is not held, as a peak
+  between two moments is not. Each piece of a span is held at its mean
+  square, which makes a pulse whose current moves pass a little early:
+  the 0.1 F charge passes within a microsecond of the 3.1156 ms worked by
+  hand, and the 68 µF one is held at 3.86 % of the hottest against 3.82 %.
+  The integral of a piece is worked out to a millionth of the I²t over its
+  share of the span. A pulse longer than the width is held by its heat
+  over the width from each moment it begins, and by its mean over each
+  second (D211), not by the data sheet's curve of its surge against the
+  number of cycles.
 - A regulator's junction follows the curve of another part in its package
   (D241): a transistor's or a triac's, on the board its data sheet names,
   in still air, from a single pulse. Its own die, its copper, the other
@@ -6566,14 +6610,21 @@ A row not yet kept is the next round's work, before any new part model
      that grows less than a junction's.
 163. (D240) A 1N4001 given `surge` 30 A with `surgeSeconds` 0.0083, from
      12 V behind 0.235 ohms into 12 ohms and an empty capacitor of 68 µF,
-     carries 31 A at 0 s falling by 23.8 µs, whose I²t over 8.3 ms,
-     0.0189 A²s, is within the 3.735 A²s of its surge's half sine: no
-     finding, its peak above 30 A said beside it with its largest pulse.
-     Into 0.1 F the same peak, falling by 35 ms, passes 3.735 A²s at
-     4.375 ms and is `over rating`, whether the run's moments are at 0 and
-     10 ms or every millisecond. A flat 25 A from a moment takes 3.735 A²s
-     by 5.976 ms; 21 A never begins a pulse. Given `surge` without its
-     width, the 31 A peak is `over rating` by its peak, as before D240.
+     carries 31 A at 0 s falling by 23.8 µs, which makes its junction at
+     most 3.86 % as hot as the half sine of its surge does (3.82 % by hand):
+     no finding, its peak above 30 A said beside it with its largest
+     pulse. Into 0.1 F the same peak, falling by 35 ms, passes the half
+     sine's hottest at 3.116 ms with 2.75 A²s, within a microsecond of the
+     3.1156 ms worked by hand, and is `over rating`, whether the run's
+     moments are at 0 and 10 ms or every millisecond. That charge switched
+     in at 6 ms, after the 68 µF one at 0 s, with moments at 0, 6, and
+     100 ms, passes at 9.116 ms by a pulse of its own; a flat 25 A from
+     6 ms to 14 ms after it, moments every millisecond, at 11.871 ms. A
+     flat 25 A passes 5.871 ms after it begins; 21 A never begins a pulse;
+     a flat 50 A for 1 ms passes at 0.367 ms, and 45 A, the data sheet's for
+     1 ms, at 0.559 ms; a half sine of 29.9 A over 8.3 ms is within, and of
+     30.1 A over. Given `surge` without its width, the 31 A peak is
+     `over rating` by its peak, as before D240.
 164. (D241) A regulator of 5 V from 12 V into 15 ohms, in a sot223 of
      90 °C/W, turns (12 − 5) × 333 mA + 12 V × 5 mA = 2.39 W into heat,
      which would put its junction at 240 °C; run for 10 s it is

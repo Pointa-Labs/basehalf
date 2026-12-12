@@ -424,7 +424,7 @@ function squareText(value: number): string {
 /** What is said of a diode's largest pulse held by its I2t that kept within it (D240). */
 function surgeNote(pulse: IBaseHalfBoardSurgePulse, rating: IBaseHalfBoardSurgeRating): string {
 	const over = pulse.to - pulse.from;
-	return `Its largest pulse, from ${seconds(pulse.from)} s, took ${squareText(pulse.square)} over ${over < rating.width * (1 - 1e-9) ? `the ${microseconds(over)} the run held it` : `its ${microseconds(rating.width)}`} (${ampsText(pulse.peak)} at its peak), within the ${squareText(rating.square)} of its surge's half sine.`;
+	return `Its largest pulse, from ${seconds(pulse.from)} s, took ${squareText(pulse.square)} over ${over < rating.width * (1 - 1e-9) ? `the ${microseconds(over)} the run held it` : `its ${microseconds(rating.width)}`} (${ampsText(pulse.peak)} at its peak), and made its junction at most ${figure(pulse.hottest * 100)}% as hot as its surge's half sine of ${squareText(rating.square)} does.`;
 }
 
 /** A voltage that may be small, as a drop: in millivolts below a tenth of a volt. */
@@ -2058,12 +2058,19 @@ export class BaseHalfBoardCurrents {
 		if (!this.surges.holding) {
 			return;
 		}
-		const passed = this.surges.to(at, (part, begin, end, tolerance) => this.forwardSquare(state, part, begin, end, tolerance));
+		// A span is followed in pieces, each held at its mean square: where its current is steady, 16 where the span is long beside the
+		// width, so that a heat that turns within it is seen; where its capacitors and windings move it, 256 where it is long, and
+		// pieces of a sixty-fourth of the state's shortest time, to 4096.
+		const shortest = state?.dynamics ? baseHalfBoardStateShortest(state.dynamics.ways) : Infinity;
+		const passed = this.surges.to(at, (part, begin, end, tolerance) => this.forwardSquare(state, part, begin, end, tolerance), (part, begin, end) => {
+			const long = end - begin > this.surges.rating(part)!.width / 64;
+			return !Number.isFinite(shortest) ? (long ? 16 : 1) : Math.min(4096, Math.max(long ? 256 : 1, Math.ceil((end - begin) * 64 / shortest)));
+		});
 		for (const { part, pulse } of passed) {
 			const rating = this.surges.rating(part)!;
 			const surge = this.diodes.get(part)!.surge!;
 			if (!state?.fought) {
-				this.find(findings, 'over rating', part, [], `${part} carries a pulse from ${seconds(pulse.from)} s, ${ampsText(pulse.peak)} at its peak, whose I\u00b2t, the integral of its forward current's square, passes ${squareText(rating.square)} at ${seconds(pulse.passed!)} s: the I\u00b2t of a single half sine of ${microseconds(rating.width)} at its surge current of ${ampsText(surge)}, the most heat it takes in a pulse of up to that width. A diode of a larger surge current, or more resistance in the pulse's way, keeps it within it.`);
+				this.find(findings, 'over rating', part, [], `${part} carries a pulse from ${seconds(pulse.from)} s, ${ampsText(pulse.peak)} at its peak, whose heat at its junction passes at ${seconds(pulse.passed!)} s the hottest that a single half sine of ${microseconds(rating.width)} at its surge current of ${ampsText(surge)}, ${squareText(rating.square)}, makes it: its I\u00b2t over its first ${microseconds(pulse.passed! - pulse.from)} is ${squareText(pulse.passedSquare!)}, and a pulse that short heats the junction before its heat spreads into the die, so it takes less than the half sine's. A diode of a larger surge current, or more resistance in the pulse's way, keeps it within it.`);
 			}
 		}
 	}
@@ -2173,7 +2180,7 @@ export class BaseHalfBoardCurrents {
 		return baseHalfBoardIntegral(t => {
 			const amps = Math.max(0, this.currentsAt(state, t)[index]);
 			return amps * amps;
-		}, begin, end, tolerance, baseHalfBoardStateShortest(state.dynamics.ways));
+		}, begin, end, tolerance, baseHalfBoardStateShortest(state.dynamics.ways), 1);
 	}
 
 	/** Holds the second from a time to each diode's average forward current, its `amps`, by its mean over it, and begins the next (D211). */
