@@ -282,7 +282,8 @@ export abstract class BaseHalfWorldFileReader {
 			const friction = this.number(frictionNode, `${path}.friction`);
 			if (friction !== undefined && !(friction >= 0)) {
 				this.fail(`${path}.friction`, frictionNode, `"friction" is the force of a slide in newtons, or the torque of a hinge in newton-metres, that holds the joint still and slows it: 0 or more.`);
-			} else if (friction !== undefined && friction > 0) {
+			} else if (friction !== undefined) {
+				// A friction of 0 is a joint's too, one that nothing holds (D233).
 				this.frictions.set(name, friction);
 			}
 		}

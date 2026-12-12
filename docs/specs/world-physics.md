@@ -100,6 +100,7 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D229](../decisions.md#d229--a-solid-stands-on-the-whole-of-a-face-of-more-than-four-corners-and-two-shapes-that-meet-for-the-first-time-touch-by-the-normal-that-parts-them-most-new-2026-12-12)
 [D230](../decisions.md#d230--one-scene-said-in-several-ways-does-one-thing-and-three-faults-that-six-hundred-scenes-showed-are-mended-new-2026-12-12)
 [D231](../decisions.md#d231--a-body-is-not-where-the-depth-of-its-contacts-puts-it-it-slides-over-the-line-where-two-tables-meet-new-2026-12-12)
+[D233](../decisions.md#d233--a-joint-without-ends-whose-friction-is-0-is-a-joint-that-nothing-holds-new-2026-12-12)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -854,7 +855,11 @@ against each other: a **slide** along a line, or a **hinge** about a line.
   motor, a servo's, a stepper's, or a person's grip (D210), pulls against it
   as the weight does.
   - **A joint without ends** takes one too, written without `range`:
-    `"roller": { "value": 0, "friction": 0.01 }`. A bearing rubs whether its
+    `"roller": { "value": 0, "friction": 0.01 }`. A friction of 0 makes it
+    a joint as any other does, one that nothing holds (D233): before D233 it
+    was dropped as it was read, so the parameter was no joint and its object
+    stood where its value put it, welded, and a four-bar on such pins
+    stalled its motor. A bearing rubs whether its
     joint has ends or not, and `range` says where the ends are, where there
     are some; such a parameter is a joint without ends of the run.
   - **A driven joint's friction** loads its actuator: a DC motor carries it
@@ -2974,6 +2979,10 @@ limits.
     than its own, at a wall that stands on its table, and at a curb of 0.1
     mm: it went 45 mm within 0.01, and the report gives its contact with
     what stopped it.
+89. (D233) An arm level on a hinge without ends and of no friction falls
+    under its weight in 0.1 s by some tens of degrees, as one of a friction
+    of a thousand-millionth of a newton-metre does; and the reader keeps the
+    friction of 0 as the joint's.
 
 ## Verification
 
@@ -3070,6 +3079,8 @@ limits.
 - The line where two tables meet (D231): criteria 86 to 88 in
   `basehalfWorldSeams.test.ts`; the table as two objects is one of the ways
   of criterion 82.
+- A joint without ends and of no friction (D233): criterion 89 in
+  `basehalfWorldJointFriction.test.ts` and `basehalfWorldRunFile.test.ts`.
 - The shape a moving solid touches by (D228): criterion 80 in
   `basehalfWorldConvexPieces.test.ts`, the pieces of solids given as
   triangles, and in `basehalfWorldTouchShapes.test.ts`, each scene a world

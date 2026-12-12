@@ -14788,3 +14788,18 @@ cannot light them or they face each other (criterion 158). `basehalfBoardCurrent
 pin are lit by their levels and their current, and two blue ones are `dim` (159).
 
 **Not done here.** What else the blind builds found is the subject of their report, not of this decision.
+
+## D233 — A joint without ends whose friction is 0 is a joint that nothing holds (NEW, 2026-12-12)
+
+**Found** by a blind build of a real failure (D232's trials): an agent who built a four-bar stirrer gave its free pins
+`"friction": 0`, as the specification allows ("0 or more"), and wrote them without `range`, as a joint without ends is
+written (D209). The coupler stood welded to the crank and the motor was `stalled` from 0 s; a friction of 0.0001 N·m
+ran. The reader kept a friction only above 0, so a parameter with a friction of 0 and no range was no joint at all, and
+its object stood where its value put it.
+
+**Decision.** A friction of 0 is kept as the joint's, as any other is: the parameter is a joint without ends that
+nothing holds. The solver is given no friction for it, as before for 0.
+
+**Checked.** The stirrer's four-bar with friction 0 turns its crank 620 degrees in 3 s with no finding, where it was
+stalled. `basehalfWorldJointFriction.test.ts`: an arm level on such a hinge falls by tens of degrees in 0.1 s, as with a
+friction of a thousand-millionth (criterion 89); `basehalfWorldRunFile.test.ts`: the reader keeps the 0.
