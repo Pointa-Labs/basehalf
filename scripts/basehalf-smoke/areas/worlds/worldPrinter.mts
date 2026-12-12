@@ -611,10 +611,11 @@ export async function assertWorldPrinterHeatsAndItsTrailGrows(page) {
 	}
 	console.log(`[basehalf-smoke] the hot end stood at ${warm.hotend} degrees at ${warm.time}, its block ${hotShare(warm)} of the way to the colour of heat`);
 	// At its temperature the firmware prints the square at two heights: the trail grows to its two layers of five points each, a
-	// point more where a layer begins as its rotors ring, its box the square's within 0.02 mm, which they ring by (D193).
+	// point more where a layer begins as its rotors ring, its box the square's within 0.03 mm: a rotor passes a stop by the steps'
+	// speed over e times its frequency on its coils' spring, 0.0284 mm at these 125 mm/s and 40 mm a turn (D193, D238).
 	const squareDrawn = (trails: string | null) => {
 		const [name, points, polylines, least, most] = (trails ?? '').split(' ');
-		const near = (corner: string | undefined, expected: readonly number[]) => (corner ?? '').split(',').map(Number).every((value, axis) => Math.abs(value - expected[axis]) <= 0.02);
+		const near = (corner: string | undefined, expected: readonly number[]) => (corner ?? '').split(',').map(Number).every((value, axis) => Math.abs(value - expected[axis]) <= 0.03);
 		return name === 'nozzle' && Number(polylines) === 2 && Number(points) >= 10 && Number(points) <= 12 && near(least, [10, 10, 0.2]) && near(most, [30, 30, 0.4]);
 	};
 	const printed = await waitForReading(() => readPrinter(page), read => read.serial.includes('done') && squareDrawn(read.trails), 'the square of two layers to be printed and drawn', 30_000);
