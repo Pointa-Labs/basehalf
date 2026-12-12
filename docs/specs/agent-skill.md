@@ -108,7 +108,11 @@ an object's `mass`, `density`, `friction`, and `elastic` come from, what
 stands in for one left out, and that a note of it asks for no made-up
 figure; version 29, 2026-12-12, D228: a moving solid touches by its solid,
 cut into convex pieces by its own faces, which solids do not, and the one
-note of the bodies that weigh as water)
+note of the bodies that weigh as water; version 30, 2026-12-13, D238 to
+D253: a stepper's torque from its coils' current, a run's `expect` and
+its exit code, the ADC's sample-and-hold, the voltage of each net, a
+battery's curve, a supply's `limitAmps`, a chip's `fuses`, heat over time
+in diodes, regulators, and chip resistors, and a lead screw's `thread`)
 
 ## Problem
 

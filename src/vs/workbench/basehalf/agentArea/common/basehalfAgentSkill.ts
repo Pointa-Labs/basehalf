@@ -36,10 +36,13 @@ export const BASEHALF_AGENT_SKILL_RUNNING_FILE_NAME = 'running.md';
  * Version 28 says that no table of materials is held: where an object's
  * figures come from, and what stands in for one left out (D227). Version 29
  * says that a moving solid touches by its solid, and which does not (D228).
+ * Version 30 says a stepper's torque comes from its coils' current, what a
+ * run's `expect` decides, and the fields of batteries, supply limits, fuses,
+ * heat over time, the ADC's input, nets' voltages, and threads (D238-D253).
  * The repository publishes this text too, and the plugin's version there is
  * this number (agent skill, "The published copy"): after a change, run
  * `npm run basehalf:publish-agent-skill`. */
-export const BASEHALF_AGENT_SKILL_VERSION = '29';
+export const BASEHALF_AGENT_SKILL_VERSION = '30';
 
 /**
  * The version of the Claude Code plugin that the repository publishes the
