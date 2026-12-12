@@ -48,14 +48,15 @@ const DEPTH = 40;
  * error of Simpson's rule on a piece is about a fifteenth of the difference
  * of the two, which is added back). `shortest` is the shortest time over
  * which the function changes, a time constant or the period of a ringing:
- * the span begins in pieces of a quarter of it, from 64 to 4096 of them.
+ * the span begins in pieces of a quarter of it, from `least` (64 unless
+ * given) to 4096 of them.
  */
-export function baseHalfBoardIntegral(f: (t: number) => number, begin: number, end: number, tolerance: number, shortest = Infinity): number {
+export function baseHalfBoardIntegral(f: (t: number) => number, begin: number, end: number, tolerance: number, shortest = Infinity, least = PIECES_LEAST): number {
 	const span = end - begin;
 	if (!(span > 0)) {
 		return 0;
 	}
-	const pieces = Math.min(PIECES_MOST, Math.max(PIECES_LEAST, Math.ceil(span * PIECES_IN_SHORTEST / shortest)));
+	const pieces = Math.min(PIECES_MOST, Math.max(least, Math.ceil(span * PIECES_IN_SHORTEST / shortest)));
 	const step = span / pieces;
 	let sum = 0;
 	let left = f(begin);

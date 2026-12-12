@@ -755,7 +755,7 @@ suite('BaseHalfAgentSkill', () => {
 				'A key or a power switch that turns the whole board on and off', 'in the supply\'s line', 'holds a regulator\'s `enable` to the ground while the key is off', '"press": [{ "part": "J8", "at": 0.1, "for": 5 }]', 'a control that latches', 'a TPS709\'s EN takes 7 V at most',
 				// A button closed at rest, a diode, the input of a regulator, what is watched, and a divider's level.
 				'`"normally": "closed"`', '| `diode` | `A`, `K` | `volts`, `amps`, `reverseVolts`, `surge`, `surgeSeconds` |', '0.93 V at 1 A unless given', 'carries nothing back', 'a flyback diode', 'keeps a battery put in backwards from the board',
-				'`inputVolts` (the absolute maximum of its input)', 'as a TPS70950\'s 32', 'its `inputVolts`, a diode above its `amps` or its `reverseVolts`',
+				'`inputVolts` (the absolute maximum of its input)', 'as a TPS70950\'s 32', 'its `inputVolts`, or its `junction` from the time its junction passes it, a diode above its `amps` or its `reverseVolts`', 'its junction follows its heat over time through its package',
 				'`changes`, how many there were', 'the first 199 changes', 'with `kept` where it holds fewer', 'high at 0.6 of the way or more', 'held low by 100 kilohms is high', 'or a motor driver told to drive has none',
 				// What running a board says of D195: `set` with an expression, the reference pin, DIDR0, the enable, and where the way stops.
 				'an expression of numbers in quotes', 'its `AREF` pin', 'DIDR0', 'never `unknown`', 'not one on its own input\'s net', 'where the way from the supply stops', 'a diode in backwards'

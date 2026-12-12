@@ -383,6 +383,46 @@ export const BASEHALF_BOARD_PACKAGE_THERMAL: readonly (readonly [string, number]
 ];
 
 /**
+ * How a package's junction follows its heat over time (D241): the shape of
+ * its transient thermal impedance from the junction to the air, a single
+ * pulse on a small board in still air, as terms of a time in seconds and a
+ * share of its resistance to the air, which sum to 1. Each was fitted to a
+ * data sheet's curve of a part in that package, read at each decade from a
+ * millisecond to 100 or 1000 seconds, to within 0.02 of each reading over
+ * the package's resistance (TO-220 within 0.05, hotter at 10 s); no
+ * regulator's data sheet read gives one (D241):
+ * - `sot223`: Diodes Incorporated's FZT851, DS33174 Rev. 7-2, p. 3, on
+ *   52 x 52 mm of 2 oz copper, 42 degrees a watt at the end.
+ * - `sot23`, and `sot23_5` as it: Diodes Incorporated's FMMT491, DS33091
+ *   Rev. 8-2, p. 3, on 15 x 15 mm of 1 oz copper, 250.
+ * - `sot89`: Diodes Incorporated's FCX491A, DS33055 Rev. 6-2, p. 3, Fig. 2,
+ *   on 15 x 15 mm of 1 oz copper, 125.
+ * - `dpak`: Zetex's ZXMN6A25K, Issue 3, November 2006, p. 3, on 25 x 25 mm
+ *   of 1 oz copper, 59.1.
+ * - `to220`: ST's BTA16, DS2114 Rev 11, p. 4, Figure 5, in its relative
+ *   form against its 60 degrees a watt to the air.
+ * A `to92` and a `d2pak` have none: no such curve was read.
+ */
+export const BASEHALF_BOARD_PACKAGE_NETWORKS: readonly (readonly [string, readonly (readonly [number, number])[]])[] = [
+	['sot223', [[0.001, 0.05], [0.003, 0.026], [0.1, 0.089], [0.3, 0.214], [10, 0.184], [20, 0.172], [300, 0.265]]],
+	['sot23', [[0.001, 0.046], [0.1, 0.126], [0.3, 0.434], [10, 0.145], [20, 0.173], [300, 0.076]]],
+	['sot23_5', [[0.001, 0.046], [0.1, 0.126], [0.3, 0.434], [10, 0.145], [20, 0.173], [300, 0.076]]],
+	['sot89', [[0.001, 0.042], [0.03, 0.031], [0.1, 0.008], [1, 0.336], [3, 0.06], [50, 0.523]]],
+	['dpak', [[0.001, 0.016], [0.003, 0.017], [0.3, 0.087], [1, 0.014], [20, 0.276], [50, 0.291], [300, 0.299]]],
+	['to220', [[0.001, 0.012], [0.01, 0.005], [0.1, 0.02], [1, 0.025], [50, 0.938]]]
+];
+
+/** Where each package's network is from, as the report says it. */
+export const BASEHALF_BOARD_PACKAGE_NETWORK_FROM: Readonly<Record<string, string>> = {
+	sot223: 'Diodes Incorporated\'s FZT851 (DS33174 Rev. 7-2, p. 3)',
+	sot23: 'Diodes Incorporated\'s FMMT491 (DS33091 Rev. 8-2, p. 3)',
+	sot23_5: 'Diodes Incorporated\'s FMMT491, a sot23 (DS33091 Rev. 8-2, p. 3)',
+	sot89: 'Diodes Incorporated\'s FCX491A (DS33055 Rev. 6-2, p. 3)',
+	dpak: 'Zetex\'s ZXMN6A25K (Issue 3, p. 3)',
+	to220: 'ST\'s BTA16 (DS2114 Rev 11, p. 4)'
+};
+
+/**
  * The most temperature of a MOSFET's junction, in degrees Celsius, that turns
  * its `watts` at 25 degrees into the heat it takes in other air where its
  * model gives `watts` and no `junction`: the most of the common silicon
@@ -595,11 +635,15 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 				const rated = model.junction !== undefined || model.watts !== undefined;
 				const found = rated && model.watts === undefined ? baseHalfBoardRegulatorPackage(part.footprintName, part.footprint.pads.length) : undefined;
 				const thermal = !rated ? undefined : model.watts !== undefined ? (junction - BASEHALF_BOARD_AMBIENT) / model.watts : BASEHALF_BOARD_PACKAGE_THERMAL.find(([name]) => name === found)?.[1];
+				// Its junction follows its heat over time by its package's network, by its footprint, where one is known (D241).
+				const shape = thermal !== undefined ? baseHalfBoardRegulatorPackage(part.footprintName, part.footprint.pads.length) : undefined;
+				const network = BASEHALF_BOARD_PACKAGE_NETWORKS.find(([name]) => name === shape)?.[1];
 				// Its drop is a line of its current, from what it drops at no current to its dropout at the current it is given at (D196).
 				const dropout = model.dropout ?? BASEHALF_BOARD_REGULATOR_DROPOUT;
 				parts.set(part.name, {
 					is: 'regulator', dropout, dropoutLeast: model.dropoutLeast ?? 0, amps: model.amps ?? BASEHALF_BOARD_REGULATOR_AMPS, rated: model.amps, quiescent: model.quiescent ?? BASEHALF_BOARD_REGULATOR_QUIESCENT,
 					thermal, junction, package: model.watts === undefined && thermal !== undefined ? found : undefined,
+					...network ? { network, networkOf: shape } : {},
 					...model.enable !== undefined ? { enable: { pin: model.enable, volts: model.enableVolts ?? BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS } } : {},
 					...rated && thermal === undefined ? { note: `Its footprint is no package of the table, so its heat is held to no rating: give its "watts" in its model, the heat its package takes on this board with 25 \u00b0C around it.` } : {}
 				});

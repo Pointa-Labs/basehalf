@@ -6,7 +6,7 @@
 import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
-import { BASEHALF_BOARD_CHIP_FIGURES, baseHalfBoardAtSupply, baseHalfBoardElectricalOf, baseHalfBoardInputLevels, baseHalfBoardLeastSupply, baseHalfBoardLightColour, baseHalfBoardLightCurve, baseHalfBoardLightLaw, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOhms, baseHalfBoardOwnAmps, baseHalfBoardRegulatorPackage, baseHalfBoardRegulatorWatts, baseHalfBoardResistorSize, baseHalfBoardUsbSinkRange } from '../../common/basehalfBoardRatings.js';
+import { BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_PACKAGE_NETWORKS, baseHalfBoardAtSupply, baseHalfBoardElectricalOf, baseHalfBoardInputLevels, baseHalfBoardLeastSupply, baseHalfBoardLightColour, baseHalfBoardLightCurve, baseHalfBoardLightLaw, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOhms, baseHalfBoardOwnAmps, baseHalfBoardRegulatorPackage, baseHalfBoardRegulatorWatts, baseHalfBoardResistorSize, baseHalfBoardUsbSinkRange } from '../../common/basehalfBoardRatings.js';
 import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
 import { testFootprints } from './basehalfBoardTestFootprints.js';
 
@@ -151,17 +151,19 @@ suite('BaseHalf boards: the figures of parts for the currents of a run (D168)', 
 		const given = read(board().replace('"model": "resistor"', '"model": { "is": "resistor", "watts": 0.25 }').replace('"model": "led"', '"model": { "is": "led", "volts": 3.1, "amps": 0.03 }')
 			.replace('"model": { "is": "regulator", "volts": 3.3 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.8, "dropout": 1.1, "quiescent": 0.005, "watts": 1 }'));
 		const figures = baseHalfBoardElectricalOf(given).electrical!.parts;
+		const sot223 = BASEHALF_BOARD_PACKAGE_NETWORKS.find(([name]) => name === 'sot223')![1];
 		// Its "watts" are the heat it takes with 25 degrees around it: (125 - 25) / 1 = 100 degrees a watt.
 		assert.deepStrictEqual([figures.get('R1'), figures.get('D1'), figures.get('U1')], [
 			{ is: 'resistor', ohms: 330, watts: 0.25, size: undefined },
 			{ is: 'led', volts: 3.1, amps: 0.03 },
-			{ is: 'regulator', dropout: 1.1, dropoutLeast: 0, amps: 0.8, rated: 0.8, quiescent: 0.005, thermal: 100, junction: 125, package: undefined }
+			{ is: 'regulator', dropout: 1.1, dropoutLeast: 0, amps: 0.8, rated: 0.8, quiescent: 0.005, thermal: 100, junction: 125, package: undefined, network: sot223, networkOf: 'sot223' }
 		]);
 		// A part's own most temperature inside: to 150 degrees a sot223 takes 125 / 100 = 1.25 W, and "watts" of 1 W are 125 / 1 = 125 degrees a watt.
+		// Either way its junction follows its heat over time by the network of its footprint's package (D241).
 		const hot = (more: string) => baseHalfBoardElectricalOf(read(board().replace('"model": { "is": "regulator", "volts": 3.3 }', `"model": { "is": "regulator", "volts": 3.3, "junction": 150${more} }`))).electrical!.parts.get('U1');
 		assert.deepStrictEqual([hot(''), hot(', "watts": 1')], [
-			{ is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: 100, junction: 150, package: 'sot223' },
-			{ is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: 125, junction: 150, package: undefined }
+			{ is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: 100, junction: 150, package: 'sot223', network: sot223, networkOf: 'sot223' },
+			{ is: 'regulator', dropout: 0.25, dropoutLeast: 0, amps: 0.6, rated: undefined, quiescent: 0.000055, thermal: 125, junction: 150, package: undefined, network: sot223, networkOf: 'sot223' }
 		]);
 	});
 

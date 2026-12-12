@@ -132,7 +132,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12),
 [D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
 [D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
-[D240](../decisions.md#d240--a-diodes-surge-is-held-by-the-heat-of-its-pulse-over-the-width-its-data-sheet-gives-it-for-not-by-its-peak-new-2026-12-13)
+[D240](../decisions.md#d240--a-diodes-surge-is-held-by-the-heat-of-its-pulse-over-the-width-its-data-sheet-gives-it-for-not-by-its-peak-new-2026-12-13),
+[D241](../decisions.md#d241--a-regulators-junction-follows-its-heat-over-time-through-its-package-and-is-over-its-rating-when-it-passes-its-most-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -2700,6 +2701,11 @@ own data sheets'. The documents, by the letters the places below use:
 | U | USB Type-C Cable and Connector Specification, Release 2.5 (March 2026) |
 | N | Diodes Incorporated DS28002 Rev. 11-3 (July 2024), the data sheet of the 1N4001 to 1N4007, read on 2026-11-30 (D187) |
 | N2 | Vishay General Semiconductor document 88503, revision 29-Apr-2020, the data sheet of the 1N4001 to 1N4007, read on 2026-12-13 (D240) |
+| Z1 | Diodes Incorporated DS33174 Rev. 7-2, the data sheet of the FZT851, a transistor in a SOT-223, read on 2026-12-13 (D241) |
+| Z2 | Diodes Incorporated DS33091 Rev. 8-2, the data sheet of the FMMT491, a transistor in a SOT-23, read on 2026-12-13 (D241) |
+| Z3 | Diodes Incorporated DS33055 Rev. 6-2, the data sheet of the FCX491A, a transistor in a SOT-89, read on 2026-12-13 (D241) |
+| Z4 | Zetex ZXMN6A25K, Issue 3 (November 2006), a MOSFET in a DPAK, read on 2026-12-13 (D241) |
+| Z5 | STMicroelectronics DS2114 Rev 11, the data sheet of the BTA16, a triac in a TO-220, read on 2026-12-13 (D241) |
 | R | Raspberry Pi Ltd, RP2040 Datasheet, release 13, build date 19/11/2026, build version 4c5ccacb2c2f, read on 2026-12-01 (D208); its pages are those it prints |
 
 - `supply`: each pin is held at its `volts` over its pin at 0 V, which
@@ -3135,6 +3141,76 @@ the supply a key opens fades and goes dark when its current falls below
   25 °C. The package is the footprint's family, as the name begins
   (`sot23_5` is a `sot23` of five pads); a package that is not here holds
   the regulator to no heat, and the report says so beside the part.
+
+### A regulator's heat over time
+
+A regulator turns its drop and its own current into heat, (Vin − Vout) × I
+plus Vin × its `quiescent`, and its inside does not reach the temperature
+of that heat at once: its die and its package hold heat, and the board
+under it takes it away (D241). A data sheet says this by its transient
+thermal impedance, Z(t), the rise of its junction per watt of a step of
+heat after a time t, which climbs from a few degrees a watt at a
+millisecond to its whole resistance to the air after minutes. The run
+follows each regulator's junction by it, and holds it to its `junction`,
+not the heat of one state against what its package takes for good.
+
+- **Its package's curve.** None of the regulators' data sheets read gives
+  a curve or a heat capacity (the AMS1117, TI's LM7805 and LM317, Torex's
+  XC6206: [D241](../decisions.md#d241--a-regulators-junction-follows-its-heat-over-time-through-its-package-and-is-over-its-rating-when-it-passes-its-most-new-2026-12-13)).
+  A part in the same package on a small board gives one, and the run
+  takes its shape, Z(t) over its resistance to the air at the end, for
+  every regulator in that package: the junction's rise is the heat times
+  the resistance the [table](#a-light-that-is-lit) or the regulator's `watts` gives,
+  times that share. Each curve is written as terms of a time and a share,
+  Z(t) = R × Σ shareᵢ (1 − e^(−t/τᵢ)), whose shares sum to 1, fitted to the
+  curve read at each decade from 1 ms to 100 or 1000 s, each reading within
+  0.02 of R:
+
+| Package | Its curve | τ (s) and share of each term |
+| --- | --- | --- |
+| `sot223` | the FZT851's, on 52 × 52 mm of 2 oz copper, 1.7, 3.8, 8.2, 16.7, 24, 34, and 41 °C/W from 1 ms to 1000 s of its 42 (Z1 p. 3) | 0.001: 0.05, 0.003: 0.026, 0.1: 0.089, 0.3: 0.214, 10: 0.184, 20: 0.172, 300: 0.265 |
+| `sot23`, and with 5 or 6 pads | the FMMT491's, on 15 × 15 mm of 1 oz copper, 8, 18, 63, 153, 192, and 236 °C/W from 1 ms to 100 s of its 250 (Z2 p. 3) | 0.001: 0.046, 0.1: 0.126, 0.3: 0.434, 10: 0.145, 20: 0.173, 300: 0.076 |
+| `sot89` | the FCX491A's, on 15 × 15 mm of 1 oz copper, 3.5, 6.9, 14, 40, 71, 116, and 125 °C/W from 1 ms to 1000 s of its 125 (Z3 p. 3, Fig. 2) | 0.001: 0.042, 0.03: 0.031, 0.1: 0.008, 1: 0.336, 3: 0.06, 50: 0.523 |
+| `to252`, `dpak` | the ZXMN6A25K's, on 25 × 25 mm of 1 oz copper, 0.9, 2.1, 3.6, 8.6, 18, 44, and 58 °C/W from 1 ms to 1000 s of its 59.1 (Z4 p. 3) | 0.001: 0.016, 0.003: 0.017, 0.3: 0.087, 1: 0.014, 20: 0.276, 50: 0.291, 300: 0.299 |
+| `to220` | the BTA16's, as a share of its 60 °C/W to the air: 0.01 at 1.2 ms, 0.018, 0.037, 0.063, 0.183, and 0.87 to 100 s (Z5 p. 4, Fig. 5) | 0.001: 0.012, 0.01: 0.005, 0.1: 0.02, 1: 0.025, 50: 0.938 |
+
+- A `to92` and a `to263` or `d2pak` have no curve read, and a regulator
+  in one is held as before D241: in each state, its heat against what its
+  package takes for good ([what is too much](#what-is-too-much)). So is one
+  whose footprint is no package of the table and whose `watts` gives its
+  heat.
+- **Its junction** is the air of the run and the sum of its terms' rises.
+  Each term follows the heat as a body follows its power: toward the heat
+  times its share of R, by its time, exactly while the heat holds. The run
+  follows it from each of its moments to the next with the heat between
+  them, the integral of the power in the state the run was in, worked out
+  in the state's closed form where its capacitors and windings move it,
+  over the span. It starts at the air; a regulator that gives nothing
+  turns nothing into heat, and cools by the same law.
+- **Over its rating** is its junction above its `junction`, from the time
+  it passes it, found between two of the run's moments by halving the
+  span: "U1's junction passes the 125 °C it takes at 3.510919 s: it turns
+  2.39 W into heat, which in time puts it at 240 °C with 25 °C around it,
+  through the 90 °C/W its "watts" give to the air. A lower input, less
+  current, or a regulator that switches keeps it cool." A package that
+  takes the heat is in the fix where one of the table does: the smallest
+  that takes it for good in that air, as before (a d2pak takes 2 W, so a
+  sot23_5 of 1.71 W has it). A regulator
+  already `over rating` by its current says its junction beside it.
+- **So a heat that is short is no finding.** An LM317 in a sot223 of
+  100 °C/W that turns 2.29 W into heat for 30 ms while a motor starts,
+  and 0.23 W after, is at 25 + 2.29 × 100 × 0.12 = 52.5 °C at the end of
+  the start, and settles toward 48 °C: where before D241 the start was
+  `over rating` against its 1 W. One that turns 2.39 W into heat in a
+  sot223 of 90 °C/W, the AMS1117's on its board (its data sheet, p. 2),
+  would be at 240 °C in time, and passes 125 °C at 3.51 s, where its
+  network reaches 100 / 215.4 = 0.464. A run shorter than that is no
+  finding: it is at 111 °C at 1 s.
+- **The report** gives the regulator's `junction` in `currents`, the
+  hottest it was in the run, and the curve it follows among its `figures`,
+  said as assumed: `"network": "its inside follows its heat over time by
+  the transient thermal impedance of a sot223, a single pulse on a small
+  board, that of Diodes Incorporated's FZT851 (DS33174 Rev. 7-2, p. 3)"`.
 
 ### A diode
 
@@ -3830,11 +3906,15 @@ rating, and ends with the plain fix where there is one.
   the level.
 - A microcontroller's `VCC` or `GND` above its absolute maximum, 200 mA
   (800 mA on an ATmega2560), and its supply above 6 V, at its `VCC`.
-- A regulator above its own `amps`, or turning into heat
+- A regulator above its own `amps`, or whose junction passes its
+  `junction` as it follows its heat over time, in a package whose curve
+  was read ([a regulator's heat over time](#a-regulators-heat-over-time),
+  D241). One in another package, or of its own `watts` and no package, is
+  held in each state by turning into heat
   more than its package or its `watts` takes in the air of the run, with
   what it gives and what it drops, and the air and its `junction`: "U1
   turns 0.38 W into heat, its 1.7 V from its input to its output at
-  223 mA, above the 0.353 W a sot23_5 takes with 60 °C around it and
+  223 mA, above the 0.353 W a to92 takes with 60 °C around it and
   125 °C at most inside." The fix is a regulator made for more, less on
   its output, a lower input, a package that takes the heat (the smallest
   of the table that does, in that air), or a regulator that switches.
@@ -4009,8 +4089,9 @@ may give the most current it takes in a pulse:
 - **Not held:** the peak of a part between two of the run's moments; a
   pulse's energy against the curve of a part's surge against its width,
   beyond a diode's I²t over its width (D240); and the peaks of the copper,
-  a resistor's heat, a regulator, a light, and a bridge, which are held to
-  what lasts as before.
+  a resistor's heat, a regulator's current, a light, and a bridge, which
+  are held to what lasts as before. A regulator's heat is held by its
+  junction over time where its package's curve was read (D241).
 
 ### What is too little
 
@@ -5455,6 +5536,27 @@ A row not yet kept is the next round's work, before any new part model
   A pulse longer than the width is held by its I²t over its first width
   and by its mean over each second (D211), not by the data sheet's curve of
   its surge against the number of cycles.
+- A regulator's junction follows the curve of another part in its package
+  (D241): a transistor's or a triac's, on the board its data sheet names,
+  in still air, from a single pulse. Its own die, its copper, the other
+  parts' heat, and air that moves are not in it; its end is the
+  resistance of the table or of `watts`, and its shape is the other part's.
+  The fitted terms are within 0.02 of R of each reading, the TO-220's
+  within 0.05 and hotter at 10 s. The heat between two of the run's
+  moments is held at its mean over the span, so a peak of the heat shorter
+  than a span is the span's mean. The `to92` and the `to263` have no
+  curve and are held in each state.
+- A regulator keeps giving when its junction is past its most: its
+  thermal shutdown is not run (D241). The AMS1117 turns off at 165 °C
+  (its data sheet, p. 4), TI's LM7805 above 150 °C (SNOSBT0L, p. 4),
+  TI's LM317 has one at a temperature its data sheet does not give
+  (SLVS044Z), and Torex's XC6206 has none; none of the four gives the
+  hysteresis by which it turns on again. Its current limit is not run
+  either: it gives what its load asks above its `amps`, which is
+  `over rating`, where the AMS1117 holds 0.9 to 1.5 A at 5 V across it
+  (p. 3), the LM7805 2.1 A, typical, into a short (SNOSBT0L, p. 6), the
+  LM317 1.5 to 2.2 A at up to 15 V across it (SLVS044Z, p. 8), and the
+  XC6206 folds back to 100 mA, typical, into a short (ETR0305_007, p. 5).
 
 ## Acceptance criteria
 
@@ -5738,11 +5840,14 @@ A row not yet kept is the next round's work, before any new part model
     gives. A solve of regulators in and out of dropout, one feeding
     another, with lights on their outputs, comes to rest within its rounds
     and gives the same answer from any guess.
-50. The heat a regulator takes: a sot23_5 that turns 0.38 W into heat is
-    within its 0.543 W with 25 °C around it and `over rating` with
-    `"ambient": 60`, above its 0.353 W, with a sot89's 0.406 W as the fix;
-    with `"junction": 150` it takes 0.489 W in that air and nothing is
-    found; a model's `watts` of 1 W at 125 °C inside is 100 °C/W; an
+50. The heat a regulator takes for good: a sot23_5 takes 0.543 W with
+    25 °C around it and 0.353 W with 60 °C, and with `"junction": 150`
+    0.489 W in that air; a sot23_5 that turns 0.38 W into heat with
+    `"ambient": 60` is no finding in a run of 0.1 s, whose junction
+    follows its heat over time since D241 (164), and one in a package of no
+    curve is `over rating` in the state where it turns more into heat than
+    that, with the smallest package that takes it as the fix (before D241
+    the sot23_5 was found so at 0 s); a model's `watts` of 1 W at 125 °C inside is 100 °C/W; an
     `ambient` outside −40 to 125, or that is no number, is refused in
     words; `junction` of 25 or less is an error of the file.
 51. A USB-C sink's Rd is its whole resistance: 2.7 kΩ and 2.4 kΩ in a row,
@@ -6448,6 +6553,19 @@ A row not yet kept is the next round's work, before any new part model
      10 ms or every millisecond. A flat 25 A from a moment takes 3.735 A²s
      by 5.976 ms; 21 A never begins a pulse. Given `surge` without its
      width, the 31 A peak is `over rating` by its peak, as before D240.
+164. (D241) A regulator of 5 V from 12 V into 15 ohms, in a sot223 of
+     90 °C/W, turns (12 − 5) × 333 mA + 12 V × 5 mA = 2.39 W into heat,
+     which would put its junction at 240 °C; run for 10 s it is
+     `over rating` when its junction passes 125 °C at 3.510919 s, not at
+     0 s, and its hottest, 148 °C at 10 s, is in the report; run for 1 s
+     it is at 111 °C and nothing is found; into 47 ohms it is at 66.4 °C
+     after 10 s. 2.29 W for 30 ms in a sot223 of 100 °C/W leaves it at
+     52.5 °C, and 0.23 W after, at 43.6 °C 100 s on. The sot223's terms
+     are within 0.02 of 42 °C/W of the FZT851's curve at each decade from
+     1 ms to 1000 s. A sot23_5 regulator that turns 1.71 W into heat is
+     `over rating` when its junction passes 125 °C at 0.150336 s, and one
+     that turns 0.38 W into heat for 0.1 s is at 42.6 °C, and at 77.6 °C
+     with 60 °C around it, and no finding.
 
 ## Verification
 

@@ -14962,3 +14962,50 @@ into 0.1 F the same peak passes 3.735 A²s at 4.375 ms, by the closed form solve
 two or eleven; a flat 25 A passes it at 3.735 / 625 = 5.976 ms; a half sine of 29.9 A over 8.3 ms is within and of
 30.1 A over; the integral meets the closed forms of a half sine, an exponential, and a ringing of 63 µs under a decay
 of 1 ms. The test of D206 whose 63.6 A charge of 0.17 ms was over its rating takes 0.368 A²s, now within it.
+
+## D241 — A regulator's junction follows its heat over time through its package, and is over its rating when it passes its most (NEW, 2026-12-13)
+
+**Asked.** The round of engine work: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A regulator was held at each state by its heat against what its package takes for good, (`junction` less
+the air) over its resistance to the air, from the first moment of a state in which it turned more into heat. A real
+failure restated blind (an LM317 that fed a motor) was found `over rating` at 1 ms for 2.29 W against its sot223's 1 W:
+the heat of a motor's start of some 30 ms, after which it turned 0.23 W into heat. A package holds heat: a data sheet's
+transient thermal impedance of a part in a SOT-223 on a small board is some 1.7 °C/W at 1 ms, 8 at 100 ms, and reaches
+its resistance to the air of 42 only after minutes (Diodes Incorporated's FZT851, DS33174 Rev. 7-2, p. 3). None of four
+regulators' data sheets read gives such a curve or a heat capacity: the AMS1117 (Advanced Monolithic Systems' 1A data
+sheet, no revision given, p. 2: 90 °C/W in a SOT-223, 80 in a TO-252), TI's LM7805 (SNOSBT0L, p. 4: 62.1 °C/W in a
+SOT-223, 23.9 in a TO-220), TI's LM317 (SLVS044Z, p. 7: 66.8 in a SOT-223), and Torex's XC6206 (ETR0305_007, pp. 15 to
+17: 200 °C/W in a SOT-23, 100 in a SOT-89). Curves of a part in the same package on a small board were read for five
+packages: the FMMT491 in a SOT-23 (DS33091 Rev. 8-2, p. 3), the FCX491A in a SOT-89 (DS33055 Rev. 6-2, p. 3, Fig. 2),
+the ZXMN6A25K in a DPAK (Zetex, Issue 3, p. 3), and ST's BTA16 in a TO-220 (DS2114 Rev 11, p. 4, Fig. 5), with the
+FZT851. The MOSFET's junction since D191 is the heat of its state times its resistance, at once, with no heat held: no
+lumped model of a junction over time was there to take.
+
+**Decision.**
+- A regulator's junction is the air of the run and the rise its heat gives it through its package's transient
+  thermal impedance, written as terms of a time and a share of its resistance to the air, Z(t) = R × Σ shareᵢ
+  (1 − e^(−t/τᵢ)), fitted to a data sheet's curve of a part in that package, read at each decade from 1 ms, each
+  reading within 0.02 of R (the TO-220's within 0.05). R is the table's or the regulator's `watts`, as before; the
+  curve gives its shape. `sot23` with any pads, `sot89`, `sot223`, `dpak`, and `to220` have one; `to92` and `d2pak`
+  have none and are held in each state as before, and so is a regulator of `watts` whose footprint is no package.
+- Each term follows the heat as a body follows its power, toward the heat times its share of R by its time, from each
+  of the run's moments to the next, with the heat between them held at its mean over the span: the integral of
+  (Vin − Vout) × I + Vin × its `quiescent` in the closed form of the state the run was in.
+- Its junction above its `junction` is `over rating` at the regulator, with the time it passed it, found by halving
+  the span, and the smallest package of the table that takes its heat for good as a fix; said beside it where its
+  current already is. The report gives its hottest junction, and its `figures` the curve it follows, said as assumed.
+- Not run, in the Limits: the thermal shutdown (the AMS1117 at 165 °C, p. 4; the LM7805 above 150 °C, SNOSBT0L p. 4;
+  the LM317 at a temperature not given; the XC6206 has none; no hysteresis given in any of the four), and the
+  current limit (0.9 to 1.5 A in the AMS1117 at 5 V across it, p. 3; 2.1 A typical into a short in the LM7805, p. 6;
+  1.5 to 2.2 A in the LM317 at up to 15 V across it, p. 8; a foldback to 100 mA in the XC6206, p. 5). A regulator
+  keeps giving past its junction's most and above its `amps`, and both are `over rating`.
+
+**Checked.** `basehalfBoardJunction.test.ts`, criterion 164: one term of 2 s, 50 °C/W, 3 W passes 125 °C at
+2 ln 3 = 2.197 s and cools by e^(−t/2); the sot223's terms are within 0.02 of 42 of the FZT851's seven readings; an
+LM317's 2.29 W for 30 ms in a sot223 of 100 °C/W leaves it at 52.5 °C, and 0.23 W after at 43.6 °C 100 s on, worked
+by hand from the terms; a regulator of 5 V from 12 V into 15 ohms in a sot223 of 90 °C/W, 2.39 W, is `over rating` at
+3.510919 s, where the network reaches 100 / 215.4, not at 0, at 111 °C after 1 s and nothing found, and into 47 ohms
+at 66.4 °C after 10 s. The tests of D173 now find the sot23_5 of 1.71 W at 0.150336 s rather than at 0, and its
+0.38 W for 0.1 s at 60 °C around it, 77.6 °C inside, no finding.

@@ -6,7 +6,7 @@
 import { BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_STEPPER, BASEHALF_BOARD_BRIDGE } from './basehalfBoardActuators.js';
 import { BaseHalfBoardPartFigures, IBaseHalfBoardCircuitPart } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_DIODE } from './basehalfBoardDiode.js';
-import { BASEHALF_BOARD_MOSFET_SWITCHING, BASEHALF_BOARD_SUPPLY_HENRIES, BASEHALF_BOARD_REGULATOR_AMPS, BASEHALF_BOARD_REGULATOR_DROPOUT, BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS, BASEHALF_BOARD_REGULATOR_QUIESCENT, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_MOSFET_SWITCHING, BASEHALF_BOARD_PACKAGE_NETWORK_FROM, BASEHALF_BOARD_SUPPLY_HENRIES, BASEHALF_BOARD_REGULATOR_AMPS, BASEHALF_BOARD_REGULATOR_DROPOUT, BASEHALF_BOARD_REGULATOR_ENABLE_VOLTS, BASEHALF_BOARD_REGULATOR_QUIESCENT, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS } from './basehalfBoardRatings.js';
 
 /**
  * What a run says of the figures of a part (docs/specs/board-running.md,
@@ -64,6 +64,10 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 			leave('junction', model.junction ?? model.watts, 'its heat is not held: give the most temperature of its inside, "junction", with the heat its package takes on this board, "watts"', worked);
 			if (worked && model.junction !== undefined && model.watts === undefined && figures?.is === 'regulator' && figures.package !== undefined && figures.thermal !== undefined) {
 				assumed.watts = `${figures.thermal} \u00b0C/W from its inside to the air: a typical ${figures.package}'s, on little copper in still air`;
+			}
+			// How its junction follows its heat over time, by its package's curve of a part in it (D241).
+			if (worked && figures?.is === 'regulator' && figures.network !== undefined && figures.networkOf !== undefined) {
+				assumed.network = `its inside follows its heat over time by the transient thermal impedance of a ${figures.networkOf}, a single pulse on a small board, that of ${BASEHALF_BOARD_PACKAGE_NETWORK_FROM[figures.networkOf]}`;
 			}
 			break;
 		case 'capacitor':
