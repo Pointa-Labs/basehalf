@@ -15035,7 +15035,7 @@ pushing from outside, the next took back, and the joint went and stood by turns,
 - A stepper's detent stays a friction of its rotor while its coils are off: through the thread it holds a load where it
   is at least the torque the load turns the screw back with, F l η' / 2π.
 
-**Checked.** `basehalfWorldLeadScrew.test.ts`, criteria 94 to 96, a carriage of 3.5 kg on an upright Tr8 of μ 0.15 and
+**Checked.** `basehalfWorldLeadScrew.test.ts`, criteria 93 to 95, a carriage of 3.5 kg on an upright Tr8 of μ 0.15 and
 a rotor of 54 g·cm²: on a Tr8x2, which locks itself (tan λ 0.091 against μ' 0.155), it stands within 0.001 mm for 1 s;
 on a Tr8x8 (tan λ 0.364) it falls as (m + J k² / η') a = −F within 1%; a rotor's friction of 1.03 times F d2/2 (l −
 π μ' d2) / (π d2 + μ' l) holds it, and 0.9 times lets it fall as the law gives; on both, 0.98 times Shigley's torque to
@@ -15089,7 +15089,7 @@ on 8 mm a turn gives up 0.34 J, of which such a friction takes 0.30 J and the ma
   drivers off, went over the top and fell.
 - The physics layer holds the law (`detent` of a shaft); a stepper's actuator has no friction of its own.
 
-**Checked.** `basehalfWorldStepperDetent.test.ts`, criteria 97 and 98, the typical stepper: with its coils off on an
+**Checked.** `basehalfWorldStepperDetent.test.ts`, criteria 96 and 97, the typical stepper: with its coils off on an
 upright slide of 8 mm a turn, a carriage of 1 kg sinks 3.831 µm, where the law puts it at 3.844 and the slide's 0.1 N
 holds it between 3.799 and 3.889; one of 2 kg falls 17.26 mm in 0.1 s, and its rotor and carriage keep 0.33672 J of the
 0.33686 it gives up less the slide's friction, the magnets holding the other 0.00014, 0.64 times the 0.00022 they

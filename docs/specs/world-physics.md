@@ -3277,18 +3277,18 @@ limits.
     coils lose and the bearing's work, within 1%. On 12 V it loses its steps
     once its coils' torque at its speed falls short of the bearing's, some
     430 rpm, and the run says `lost steps` within 0.05 s of then.
-94. (D252) A drive's `thread` is read by its standard: `Tr8x2` has a pitch
+93. (D252) A drive's `thread` is read by its standard: `Tr8x2` has a pitch
     of 2 mm, a pitch diameter of 7 mm, and a flank of 15 degrees; `M8` and
     `M10x1` are metric, of 30; a lead that is no whole number of pitches, a
     size of no standard, a nut that is its screw, and an object the file
     lacks are errors at the thread.
-95. (D252) A carriage of 3.5 kg on an upright Tr8x2 of μ 0.15, which locks
+94. (D252) A carriage of 3.5 kg on an upright Tr8x2 of μ 0.15, which locks
     itself, stands within 0.001 mm for 1 s with nothing turning its screw;
     on a Tr8x8 it falls as (m + J k² / η') a = −F within 1%; a rotor's
     friction holds the Tr8x8 where it is 1.03 times the torque its load
     turns the screw back with, and 0.9 times lets it fall as (m + J k² /
     η') a = k T_r / η' − F within 1%.
-96. (D252) On both screws a torque 0.98 times Shigley's torque to raise the
+95. (D252) On both screws a torque 0.98 times Shigley's torque to raise the
     load leaves the carriage standing and 1.1 times raises it as (m + η J
     k²) a = η k T − F within 1%; on the Tr8x2, 0.95 times the torque to
     lower it leaves it standing, and 1.2 times lowers it; a carriage of 100
@@ -3300,7 +3300,7 @@ limits.
     through the thread is heavier than the carriage, the torque to lower it,
     and on the Tr8x8 the torque its load turns the screw back with, within
     2%.
-97. (D253) The typical stepper, its coils off, on an upright slide of 8 mm
+96. (D253) The typical stepper, its coils off, on an upright slide of 8 mm
     a turn of no friction but the slide's own 0.1 N: a carriage of 1 kg sinks
     to where its magnets meet its load, 3.844 µm, within what the slide's
     friction holds; one of 2 kg falls, and over its fall its rotor, the
@@ -3311,7 +3311,7 @@ limits.
     the magnets meet its load and stands no lower than where they took all
     it gave; one of 5 kg falls more than 5 mm in 0.3 s; on a Tr8x2, 5 kg
     stands within 0.001 mm.
-98. (D253) A disc on an upright hinge whose bearing holds 0.002 N·m, that
+97. (D253) A disc on an upright hinge whose bearing holds 0.002 N·m, that
     its stepper's coils hold at 3 eighths of a full step and then let go,
     goes back to its place within asin(0.002 / 0.022) / 200 radians, and
     one let go at 5 eighths goes on to the next place, a full step on; a

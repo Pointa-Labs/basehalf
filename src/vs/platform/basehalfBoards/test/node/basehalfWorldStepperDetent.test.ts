@@ -16,8 +16,8 @@ import { circuitOf, playedChip } from '../common/basehalfBoardTestPlayed.js';
 import { meshesOfBoxes } from './basehalfWorldTestPhysics.js';
 
 /**
- * A stepper's detent (docs/specs/world-physics.md, "A stepper", criteria 97
- * and 98, D253): with its coils carrying nothing, its magnets pull its rotor
+ * A stepper's detent (docs/specs/world-physics.md, "A stepper", criteria 96
+ * and 97, D253): with its coils carrying nothing, its magnets pull its rotor
  * by -detent sin(steps x), x its angle from the nearest of their places of
  * rest, a full step apart. The typical stepper's 200 full steps and detent of
  * 0.022 N·m (the 17HS4401's) make it a spring of 4.4 N·m a radian near a
@@ -159,7 +159,7 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 		assert.ok(turned.angles[turned.angles.length - 1] < -2 * Math.PI, `${turned.angles[turned.angles.length - 1]}`);
 	});
 
-	test('criterion 97: with its coils off, a carriage stands where the magnets\' torque meets its load, and a heavier one falls with nothing taken by them over whole full steps', () => {
+	test('criterion 96: with its coils off, a carriage stands where the magnets\' torque meets its load, and a heavier one falls with nothing taken by them over whole full steps', () => {
 		// 1 kg at 8 mm a turn turns the shaft back with 0.01249 N·m, 0.568 of its detent: it sinks to sin(200 x) = 0.568, x = 3.018e-3
 		// radians of its shaft, 3.843 µm of the carriage, within what the slide's friction of 0.1 N, 1.27e-4 N·m at the shaft, holds.
 		const lead = 0.008, perRadian = lead / (2 * Math.PI);
@@ -181,7 +181,7 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 		assert.ok(given - kept >= 0 && given - kept <= 1.1 * 2 * figures.detent / figures.steps, `${given} J given, ${kept} J kept`);
 	});
 
-	test('criterion 97: a carriage on a lead screw whose driver idles off stands or falls by its thread and its stepper\'s magnets', () => {
+	test('criterion 96: a carriage on a lead screw whose driver idles off stands or falls by its thread and its stepper\'s magnets', () => {
 		// A Tr8 of 0.15 (D252): its load turns a Tr8x8 back with F d2/2 (l - pi mu' d2) / (pi d2 + mu' l), 0.00679 N·m a kilogram. 2 kg,
 		// 0.0136 N·m, is 0.62 of the detent: let go at a place, its rotor turns past where the magnets meet its load, at most to where
 		// they took all the load gave, back torque times angle = detent (1 - cos x) / steps, and stands there, as they cannot raise it
@@ -215,7 +215,7 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 		assert.ok(Math.abs(40 - locks.joints['z'].end) < 1e-3, `${locks.joints['z'].end} mm`);
 	});
 
-	test('criterion 98: a rotor its coils left between two places goes to the nearer, a full step apart', () => {
+	test('criterion 97: a rotor its coils left between two places goes to the nearer, a full step apart', () => {
 		// A disc on an upright hinge, its bearing's friction 0.002 N·m: its coils hold it at 3 or 5 eighths of a full step and let it go.
 		const objects = [
 			{ name: 'frame', steps: [{ name: 'foot', do: 'box', from: [-100, -100, -60], to: [100, 100, -50] }] },
