@@ -6,8 +6,8 @@
 import { Node } from '../../../base/common/json.js';
 import { IBaseHalfWorldSharedFiles } from './basehalfWorldShared.js';
 import { BASEHALF_WORLD_NAME, BaseHalfWorldFileFields, BaseHalfWorldFileReader, lastOf, propertyOf } from './basehalfWorldFileReader.js';
-import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldHeadsOf, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, baseHalfWorldThreadsSaid, isBaseHalfWorldInchThread, isBaseHalfWorldThread, readBaseHalfWorldFastener } from './basehalfWorldFasteners.js';
-import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldDisplay, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair, IBaseHalfWorldPin, IBaseHalfWorldSpring, BaseHalfWorldGear } from './basehalfWorldFormat.js';
+import { BASEHALF_WORLD_CLEARANCE_SERIES, BASEHALF_WORLD_COUNTERSUNK_THREADS, BASEHALF_WORLD_HOLE_KINDS, BASEHALF_WORLD_INSERT_THREADS, baseHalfWorldCounterbore, baseHalfWorldCountersink, baseHalfWorldHeadsOf, baseHalfWorldInsertLength, baseHalfWorldListed, baseHalfWorldNamedHoleRadius, baseHalfWorldThreadsSaid, isBaseHalfWorldInchThread, isBaseHalfWorldThread, readBaseHalfWorldFastener, readBaseHalfWorldLeadThread } from './basehalfWorldFasteners.js';
+import { BASEHALF_WORLD_CHANGES, BASEHALF_WORLD_COPIES_MOST, BASEHALF_WORLD_FORMAT_VERSION, BASEHALF_WORLD_MAKERS, BaseHalfWorldEdgeChoice, BaseHalfWorldFastener, BaseHalfWorldMode, BaseHalfWorldReading, BaseHalfWorldStep, BaseHalfWorldVec3, BaseHalfWorldWritten3, IBaseHalfWorld, IBaseHalfWorldBoardPart, IBaseHalfWorldControl, IBaseHalfWorldCopy, IBaseHalfWorldDrive, IBaseHalfWorldDriveThread, IBaseHalfWorldHoleNamed, IBaseHalfWorldObject, IBaseHalfWorldPlane, IBaseHalfWorldPlaneOn, IBaseHalfWorldSense, IBaseHalfWorldSource, IBaseHalfWorldTrail, IBaseHalfWorldTurn, IBaseHalfWorldWrittenPlacement, isBaseHalfWorldBoardFileName, isBaseHalfWorldFileName, IBaseHalfWorldLight, IBaseHalfWorldHeat, IBaseHalfWorldDisplay, IBaseHalfWorldBoardBody, IBaseHalfWorldBodySense, IBaseHalfWorldPair, IBaseHalfWorldPin, IBaseHalfWorldSpring, BaseHalfWorldGear } from './basehalfWorldFormat.js';
 import { baseHalfWorldGearProblem } from './basehalfWorldGears.js';
 import { BaseHalfWorldExpressionError, evaluateBaseHalfWorldCondition, evaluateBaseHalfWorldExpression } from './basehalfWorldExpressions.js';
 
@@ -1302,7 +1302,7 @@ class WorldReader extends BaseHalfWorldFileReader {
 				this.fail(`${path}.slips`, slips, '"slips" is no field of a drive: a part slips where friction cannot hold it, as a box on a belt whose "surface" moves while an end stop holds the box, and a joint stops at its ends by their force.');
 				return;
 			}
-			const fields = node.type === 'object' ? this.fields(node, path, ['part', 'joint', 'per']) : this.fail(path, node, 'A drive is an object in braces: { "part": "pcb.M1", "joint": "belt", "per": 40 }.');
+			const fields = node.type === 'object' ? this.fields(node, path, ['part', 'joint', 'per', 'thread']) : this.fail(path, node, 'A drive is an object in braces: { "part": "pcb.M1", "joint": "belt", "per": 40 }.');
 			if (!fields) {
 				return;
 			}
@@ -1322,8 +1322,49 @@ class WorldReader extends BaseHalfWorldFileReader {
 			if (perNode && per === 0) {
 				per = this.fail(`${path}.per`, perNode, '"per" is how far the joint moves for each turn of the actuator, in the joint\'s own unit, and not 0: the lead of a screw, or the teeth of a pulley times their pitch.');
 			}
-			if (part && joint !== undefined && per !== undefined) {
-				drives.push({ line: this.lineAt(node.offset), path, part, joint, per });
+			// The thread of a lead screw (D252): its size by its standard, and the objects of its screw and its nut.
+			let thread: IBaseHalfWorldDriveThread | undefined;
+			let threadWrong = false;
+			const threadNode = fields.get('thread');
+			if (threadNode) {
+				const example = '{ "size": "Tr8x2", "screw": "screw", "nut": "carriage" }';
+				const threadFields = threadNode.type === 'object' ? this.fields(threadNode, `${path}.thread`, ['size', 'screw', 'nut']) : this.fail(`${path}.thread`, threadNode, `A drive's "thread" is its lead screw's thread, an object in braces: ${example}.`);
+				threadWrong = !threadFields;
+				if (threadFields) {
+					const sizeNode = this.required(threadFields, 'size', `${path}.thread`, threadNode);
+					const read = sizeNode?.type === 'string' ? readBaseHalfWorldLeadThread(sizeNode.value as string) : undefined;
+					let figures: Exclude<typeof read, string> | undefined;
+					if (sizeNode && (read === undefined || typeof read === 'string')) {
+						this.fail(`${path}.thread.size`, sizeNode, `"size" is the thread's size by its standard: ${read ?? readBaseHalfWorldLeadThread('')}.`);
+					} else if (read !== undefined && typeof read !== 'string' && per !== undefined) {
+						// A screw advances by its lead a turn, a whole number of pitches: as many as it has starts.
+						const starts = Math.abs(per) / read.pitch;
+						if (Math.abs(starts - Math.round(starts)) > 1e-6 || Math.round(starts) < 1) {
+							this.fail(`${path}.thread.size`, sizeNode!, `A screw of a pitch of ${read.pitch} mm advances by a whole number of pitches a turn, one for each of its starts, and "per" is ${Math.abs(per)}: ${Number(starts.toPrecision(4))} pitches.`);
+						} else {
+							figures = read;
+						}
+					}
+					const objectOf = (key: 'screw' | 'nut'): string | undefined => {
+						const at = this.required(threadFields, key, `${path}.thread`, threadNode);
+						if (at && (at.type !== 'string' || !named.has(at.value))) {
+							this.fail(`${path}.thread.${key}`, at, `"${key}" names the object of the ${key === 'screw' ? 'screw' : 'nut'}, an object of this file: the friction of the screw's and the nut's surfaces is the thread's.`);
+							return undefined;
+						}
+						return at?.value as string | undefined;
+					};
+					const screw = objectOf('screw'), nut = objectOf('nut');
+					if (screw !== undefined && screw === nut) {
+						this.fail(`${path}.thread.nut`, threadFields.get('nut')!, '"screw" and "nut" are two objects: the nut slides on the screw\'s flanks.');
+					} else if (figures && screw !== undefined && nut !== undefined) {
+						thread = { size: sizeNode!.value as string, ...figures, screw, nut };
+					} else {
+						threadWrong = true;
+					}
+				}
+			}
+			if (part && joint !== undefined && per !== undefined && !threadWrong) {
+				drives.push({ line: this.lineAt(node.offset), path, part, joint, per, ...thread ? { thread } : {} });
 			}
 		});
 

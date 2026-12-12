@@ -420,6 +420,30 @@ export interface IBaseHalfWorldDrive extends IBaseHalfWorldRunEntry {
 	readonly part: IBaseHalfWorldBoardPart;
 	readonly joint: string;
 	readonly per: number;
+	/**
+	 * The thread of a lead screw the drive is, where it is one (D252): its
+	 * nut slides on its flanks, so its friction acts between the screw's turn
+	 * and the nut's travel (docs/specs/world-physics.md, "A screw's thread").
+	 */
+	readonly thread?: IBaseHalfWorldDriveThread;
+}
+
+/**
+ * The thread of a lead screw (D252), by its standard: `size` as written, its
+ * pitch, its pitch diameter, and its flank's half angle, and the objects of
+ * its screw and of its nut, whose two surfaces slide on each other.
+ */
+export interface IBaseHalfWorldDriveThread {
+	/** As written: `Tr8x2`, a trapezoidal thread of ISO 2904; `M8x1` or `M8`, an ISO metric one; an inch one of ASME B1.1. */
+	readonly size: string;
+	/** Millimetres: the pitch, the distance from a flank to the next of its kind. */
+	readonly pitch: number;
+	/** Millimetres: where the thread's ridge and groove are of one width. */
+	readonly pitchDiameter: number;
+	/** Degrees: half the angle between a ridge's two flanks, 15 of a trapezoidal thread and 30 of a metric or an inch one. */
+	readonly flank: number;
+	readonly screw: string;
+	readonly nut: string;
 }
 
 /** What every sense may give of the sensor it is (docs/specs/world-physics.md, "Senses"): the time between two readings, the time a reading takes to come out, its noise, and its bias, each in seconds or in the unit of its reading. */

@@ -26,6 +26,14 @@ import { baseHalfWorldValueAt, baseHalfWorldWrittenPlaceMatrix } from './basehal
 
 /** The pull of gravity unless the world gives one, in millimetres per second squared: `z` is up. */
 export const BASEHALF_WORLD_GRAVITY: BaseHalfWorldVec3 = [0, 0, -9810];
+/**
+ * A thread that locks itself holds its nut with as much as is needed (D252):
+ * a friction of the joint above any force a run's bodies ask of it, in N.
+ */
+const THREAD_LOCKED = 1e9;
+/** A thread slides, and takes its surfaces' coefficient while they slide, where its joint moved faster than this in the last step, metres a second (D252). */
+const THREAD_SLIDING = 1e-6;
+
 /** A surface's friction and bounce unless its object gives them. */
 export const BASEHALF_WORLD_FRICTION = 0.5;
 export const BASEHALF_WORLD_BOUNCE = 0;
@@ -386,8 +394,12 @@ interface IDof {
 	 * body holds its rotor.
 	 */
 	readonly armature: number;
-	/** The friction the solver holds it with now: its own and its actuator's (D209). */
+	/** The friction the solver holds it with now: its own, its actuator's (D209), and its thread's (D252). */
 	holding: number;
+	/** Its actuator's own friction as the joint sees it, N of a slide or N·m of a hinge (D209): a DC motor's, or a stepper's detent. */
+	ofActuator?: number;
+	/** The friction of its lead screw's thread as the joint sees it, in N, for the step (D252). */
+	ofThread?: number;
 	/** Its actuator's rotor as the joint sees it, wherever the solver holds it: kg·m^2 of a hinge, kg of a slide (D209). */
 	readonly rotor: number;
 	/**
@@ -397,6 +409,29 @@ interface IDof {
 	 * against.
 	 */
 	grip?: { readonly position: number; readonly speed: number; readonly stiffness: number; readonly damping: number; readonly most: number };
+}
+
+/**
+ * The thread of a lead screw (D252; docs/specs/world-physics.md, "A screw's
+ * thread"): the slide of an actuator's shaft, whose nut slides on its
+ * screw's flanks as the screw turns.
+ */
+interface IThreadRun {
+	readonly shaft: IShaft;
+	/** Its lead angle, whose tangent is its lead over the circle of its pitch diameter, in radians. */
+	readonly lead: number;
+	/** Its flank's half angle in the plane normal to the thread's ridge, in radians: tan of it is tan of the flank's times cos of the lead angle. */
+	readonly flank: number;
+	/** The coefficients of its screw's and nut's surfaces on each other: at rest, and while they slide. */
+	readonly friction: number;
+	readonly sliding: number;
+	/** The joint's speed where the step before the last left it, and the steps it has taken, for its change of speed. */
+	speed: number;
+	steps: number;
+	/** The force the actuator was given along the joint in the last step, N. */
+	given: number;
+	/** The flank its nut presses: 1 where the screw pushes the nut along the joint's axis, -1 against it. */
+	pressed: number;
 }
 
 /** A joint that follows an actuator's shaft without a body of its own in the solver: the second of the actuator's joints, or a belt's travel. */
@@ -628,6 +663,8 @@ export class BaseHalfWorldPhysics {
 	private readonly followers = new Map<string, IFollower>();
 	/** What each joint that a hand pulled a body of moves, by its name (D217). */
 	private readonly shafts: IShaft[] = [];
+	/** The threads of the lead screws that drives are (D252). */
+	private readonly threads: IThreadRun[] = [];
 	private readonly bodies: IBody[] = [];
 	private readonly bodyOfObject = new Map<string, IBody>();
 	/** The start placement of each object, by its name. */
@@ -1261,6 +1298,32 @@ export class BaseHalfWorldPhysics {
 			}
 		});
 
+		// The threads of lead screws (D252): a drive's thread is its shaft's slide, whose nut slides on the screw's flanks, with the
+		// friction of the two objects' surfaces: their pair's, or the mean of their own, as a contact of the two takes it.
+		for (const drive of world.drives ?? []) {
+			if (!drive.thread) {
+				continue;
+			}
+			const shaft = this.shafts.find(each => each.dof.name === drive.joint);
+			if (!shaft || shaft.dof.kind !== 'slide') {
+				this.notes.push({ object: drive.thread.nut, message: `The thread of ${drive.path} is not taken: ${shaft ? `its joint "${drive.joint}" is no slide that a nut moves along its screw` : `its joint "${drive.joint}" is not the joint its actuator turns, or its part is no actuator of the run`}.` });
+				continue;
+			}
+			const { screw, nut } = drive.thread;
+			const pair = world.pairs?.find(each => (each.objects[0] === screw && each.objects[1] === nut) || (each.objects[0] === nut && each.objects[1] === screw));
+			const ofScrew = world.objects.find(object => object.name === screw), ofNut = world.objects.find(object => object.name === nut);
+			const one = surfaceFrictionOf(ofScrew), other = surfaceFrictionOf(ofNut);
+			const friction = pair ? pair.friction : (one.friction + other.friction) / 2;
+			const sliding = pair ? pair.sliding ?? pair.friction : (one.sliding + other.sliding) / 2;
+			if (!pair && (ofScrew?.friction === undefined || ofNut?.friction === undefined)) {
+				const typical = [ofScrew?.friction === undefined ? screw : undefined, ofNut?.friction === undefined ? nut : undefined].filter(each => each !== undefined);
+				this.notes.push({ object: nut, message: `The thread of ${drive.path} took a typical friction of ${BASEHALF_WORLD_FRICTION} for ${typical.join(' and ')}, with no "friction" given and no pair of ${screw} and ${nut}: give the pair's friction, which decides whether the screw holds its nut.` });
+			}
+			const lead = Math.atan(Math.abs(drive.per) / (Math.PI * drive.thread.pitchDiameter));
+			const flank = Math.atan(Math.tan(drive.thread.flank * Math.PI / 180) * Math.cos(lead));
+			this.threads.push({ shaft, lead, flank, friction, sliding, speed: 0, steps: 0, given: 0, pressed: 1 });
+		}
+
 		// A belt and the rollers that drive it are one mechanism: the bodies that its surface's actuator moves touch it nowhere, as the
 		// roller inside the loop of its belt (docs/specs/world-physics.md, "A belt").
 		const shapesByObject = new Map<string, number[]>();
@@ -1607,10 +1670,86 @@ export class BaseHalfWorldPhysics {
 	 */
 	shaftFriction(actuator: number, torque: number): void {
 		const shaft = this.shafts[actuator];
-		const holding = shaft.dof.friction + Math.abs(torque / shaft.ratio);
-		if (holding !== shaft.dof.holding) {
-			shaft.dof.holding = holding;
-			this.solver.friction(shaft.dof.joint, holding);
+		shaft.dof.ofActuator = Math.abs(torque / shaft.ratio);
+		this.holdJoint(shaft.dof);
+	}
+
+	/** The solver holds a joint with its own friction, its actuator's, and its thread's, as one Coulomb friction (D209, D252). */
+	private holdJoint(dof: IDof): void {
+		const holding = dof.friction + (dof.ofActuator ?? 0) + (dof.ofThread ?? 0);
+		if (holding !== dof.holding) {
+			dof.holding = holding;
+			this.solver.friction(dof.joint, holding);
+		}
+	}
+
+	/**
+	 * The friction of each lead screw's thread for the next step (D252;
+	 * docs/specs/world-physics.md, "A screw's thread"). The nut slides on a
+	 * flank of the screw, which presses it with a force N normal to the
+	 * flank; the friction there is mu' N, mu' the surfaces' coefficient over
+	 * the cos of the flank's half angle, against the slip along the thread,
+	 * and as a force of the joint mu' N over the sine of the lead angle. The
+	 * screw's turn and the nut's travel are one motion, of the rotor turning
+	 * as the actuator and the screw's push G turn it, and of the nut moving as
+	 * G, the thread's friction, and the rest of what acts on it move it: the
+	 * step's motion, G, N, and the friction follow together from those, for
+	 * the way the joint goes and the flank N presses, as the one of the four
+	 * whose motion, friction, and flank agree. Where none from rest does, the
+	 * joint stands: as much friction as is needed holds it.
+	 */
+	private threadFrictions(): void {
+		const dt = BASEHALF_WORLD_PHYSICS_STEP;
+		for (const thread of this.threads) {
+			const shaft = thread.shaft, dof = shaft.dof;
+			const sin = Math.sin(thread.lead), cos = Math.cos(thread.lead);
+			// What the solver's rows gave the joint in the last step, and so what the rest of the world pushed it with: its inertia
+			// times its change of speed, less its motor's, the torque given, and its friction.
+			const held = this.solver.jointForces(dof.joint);
+			const inertia = this.inertiaAt(dof) + dof.armature;
+			const rotor = Math.min(dof.rotor, inertia);
+			// Before its first step, the weight of its body along it.
+			const body = this.bodies.find(each => each.id === dof.body);
+			const speed = this.speedOf(dof);
+			const outside = thread.steps > 0 ? inertia * (speed - thread.speed) / dt - held.motor - thread.given - held.friction
+				: (body ? body.mass * body.gravity * dot(this.gravity, dof.axis) * MM : 0);
+			thread.speed = speed;
+			thread.steps++;
+			// What turns the rotor in this step: its motor's push (a stepper's magnets as the solver last held them) and the torque given.
+			const given = shaft.torque / shaft.ratio;
+			thread.given = given;
+			const drive = held.motor + given;
+			const moving = Math.abs(dof.speed) > THREAD_SLIDING;
+			const mu = (moving ? thread.sliding : thread.friction) / Math.cos(thread.flank);
+			const ofActuator = dof.ofActuator ?? 0, own = dof.friction;
+			let found: { readonly friction: number; readonly pressed: number } | undefined;
+			for (const way of moving ? [Math.sign(dof.speed)] : [1, -1]) {
+				for (const pressed of [thread.pressed, -thread.pressed]) {
+					// The slip on this flank: (sin + way pressed mu cos) u = mu pressed G / cos, u the thread's friction against the way.
+					const across = sin + way * pressed * mu * cos;
+					if (!(Math.abs(across) > 1e-12)) {
+						continue;
+					}
+					const share = mu * pressed / (cos * across);
+					// The rotor: G + J a = drive - way its friction; the nut: m a - G + way u = outside - way own, u = share G.
+					const accel = (outside - way * own + (1 - way * share) * (drive - way * ofActuator)) / (inertia - rotor + (1 - way * share) * rotor);
+					const push = drive - way * ofActuator - rotor * accel;
+					const friction = share * push;
+					const normal = -way * friction * cos + push / cos;
+					if (friction >= 0 && Math.sign(normal) !== -pressed && (moving || way * accel > 0)) {
+						found = { friction, pressed };
+						break;
+					}
+				}
+				if (found) {
+					break;
+				}
+			}
+			if (found) {
+				thread.pressed = found.pressed;
+			}
+			dof.ofThread = Math.min(THREAD_LOCKED, found ? found.friction : THREAD_LOCKED);
+			this.holdJoint(dof);
 		}
 	}
 
@@ -2139,6 +2278,7 @@ export class BaseHalfWorldPhysics {
 				this.beltLoads.set(actuator, (this.beltLoads.get(actuator) ?? 0) + dot(onBelt, belt.along) * per * MM / (2 * Math.PI));
 			}
 		}
+		this.threadFrictions();
 		for (const shaft of this.shafts) {
 			const dof = shaft.dof;
 			const motor = shaft.motor;

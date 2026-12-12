@@ -14925,3 +14925,49 @@ the end (world physics, "Problem").
 **Checked.** The servo of `basehalfWorldRun.test.ts`, criterion 91: told past the end of a joint that moves no body, it
 comes to the end at 0.092 s, where its motor's law puts it, the run gives the end in `ends`, and the finding `stalled`
 says the end holds it. The module is 2,384,380 bytes.
+
+## D252 — A lead screw's thread holds its nut or lets it go by its lead, its flank, and the friction of its two surfaces (NEW, 2026-12-13)
+
+**Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A drive's `per` was a screw of no friction: whatever its lead, a load turned it back, and only a joint's
+`friction` or a stepper's detent, a friction of the rotor, held a carriage up. D196's audit listed it as a shortcut, a
+stepper's detent standing for the screw's own friction. The real-failure trial of 2026-12-12 (its summary's fourth
+missing ability) met it twice: a Z axis on a four-start Tr8x8 that falls when its driver idles off was found only
+because its builder wrote the thread's law of self-locking into a joint's friction by hand, and a bed on two Tr8x8
+screws that drops when switched off was missed. Without that hand-made law a single-start screw, the usual cure, fell
+too. A thread's law is two forces at its flank: the normal force N that the flank presses the nut with, and its
+friction, up to μ N against the slip along the helix. Shigley's power screw (Mechanical Engineering Design, 10th
+edition, section 8-2) follows from it: the torque to raise and to lower a load, and a screw that locks itself where
+μ' > tan λ. N is a force inside the drive: in the solver the rotor and the nut are one motion, and their screw has no
+row of its own. So a Coulomb friction of the joint whose bound is μ' N / sin λ needs N from the forces of the step, and
+N follows from the friction itself: a bound taken from the step before alone made a loop that grew where the screw
+locks itself, since there the friction a load raises is more than the load (μ' / (sin λ (cos λ + μ' sin λ)) > 1). And
+lowering a load by a screw that locks itself has two flanks either of which the law allows, chosen by the load.
+
+**Decision.**
+- A drive may have a `thread`: its `size` by its standard (a trapezoidal one of ISO 2904, `Tr8x2`; a metric one of ISO
+  68-1, `M8x1`, or one of the table of holes by its coarse pitch, metric or inch), and its `screw` and `nut`, objects
+  of the file. Its pitch diameter and flank are the standard's (ISO 2904's d − 0.5 P and 15 degrees; ISO 724's
+  d − 0.649519 P and 30); its lead is the drive's `per`, a whole number of pitches.
+- Its friction is the pair of its screw and nut, or the mean of their own, as a contact of the two takes it; the
+  typical 0.5 where neither gives one, said in the notes (D227).
+- In each step, the run takes what pushed the joint from outside in the step before (its inertia times its change of
+  speed, less what its motor, a given torque, and its friction gave it), the actuator's push and its rotor's friction,
+  and works out the step's motion, the screw's push, the flank's force, and the thread's friction together, for each
+  way the joint may go and each flank, taking the one that agrees; where none from rest does, the joint stands, held
+  by as much friction as is needed. The solver holds that friction in the joint's row beside the joint's own and its
+  actuator's (D209).
+- `0018-the-force-a-joints-motor-and-friction-gave.diff`: the bindings give JavaScript the impulses of a joint's
+  motor and friction rows in the last substep, as 0017 gave its end's. The solver is not changed.
+- A stepper's detent stays a friction of its rotor while its coils are off: through the thread it holds a load where it
+  is at least the torque the load turns the screw back with, F l η' / 2π.
+
+**Checked.** `basehalfWorldLeadScrew.test.ts`, criteria 94 to 96, a carriage of 3.5 kg on an upright Tr8 of μ 0.15 and
+a rotor of 54 g·cm²: on a Tr8x2, which locks itself (tan λ 0.091 against μ' 0.155), it stands within 0.001 mm for 1 s;
+on a Tr8x8 (tan λ 0.364) it falls as (m + J k² / η') a = −F within 1%; a rotor's friction of 1.03 times F d2/2 (l −
+π μ' d2) / (π d2 + μ' l) holds it, and 0.9 times lets it fall as the law gives; on both, 0.98 times Shigley's torque to
+raise the load leaves it standing and 1.1 times raises it as (m + η J k²) a = η k T − F within 1%; on the Tr8x2, 0.95
+times the torque to lower it leaves it standing and 1.2 times lowers it. The Node tests of the laws, the joints'
+friction, the hand, and the world's runs pass as before.

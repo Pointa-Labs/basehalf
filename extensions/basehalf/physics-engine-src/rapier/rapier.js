@@ -3126,6 +3126,16 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
     }
   }
   /**
+   * BaseHalf (0018): the impulse the friction of a degree of freedom gave it in the last substep of the last step.
+   * @param {number} handle
+   * @param {RawJointAxis} axis
+   * @returns {number}
+   */
+  jointFrictionImpulse(handle, axis) {
+    const ret = wasm.rawimpulsejointset_jointFrictionImpulse(this.__wbg_ptr, handle, axis);
+    return ret;
+  }
+  /**
    * BaseHalf (0017): the impulse the end of a degree of freedom gave it in the last substep of the last step: more than 0
    * at its upper end, less than 0 at its lower, and 0 where neither holds it.
    * @param {number} handle
@@ -3164,6 +3174,16 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
    */
   jointLimitsMin(handle, axis) {
     const ret = wasm.rawimpulsejointset_jointLimitsMin(this.__wbg_ptr, handle, axis);
+    return ret;
+  }
+  /**
+   * BaseHalf (0018): the impulse the motor of a degree of freedom gave it in the last substep of the last step.
+   * @param {number} handle
+   * @param {RawJointAxis} axis
+   * @returns {number}
+   */
+  jointMotorImpulse(handle, axis) {
+    const ret = wasm.rawimpulsejointset_jointMotorImpulse(this.__wbg_ptr, handle, axis);
     return ret;
   }
   /**
@@ -9245,6 +9265,20 @@ var UnitImpulseJoint = class extends ImpulseJoint {
    */
   limitImpulse() {
     return this.rawSet.jointLimitImpulse(this.handle, this.rawAxis());
+  }
+  /**
+   * BaseHalf (0018): the impulse the motor of the joint's degree of freedom gave it in the last substep of the last step,
+   * in the world's units.
+   */
+  motorImpulse() {
+    return this.rawSet.jointMotorImpulse(this.handle, this.rawAxis());
+  }
+  /**
+   * BaseHalf (0018): the impulse the friction of the joint's degree of freedom gave it in the last substep of the last
+   * step, in the world's units.
+   */
+  frictionImpulse() {
+    return this.rawSet.jointFrictionImpulse(this.handle, this.rawAxis());
   }
   configureMotorVelocity(targetVel, factor) {
     this.rawSet.jointConfigureMotorVelocity(

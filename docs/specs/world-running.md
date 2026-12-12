@@ -836,6 +836,16 @@ far the joint moves for each turn of the actuator.
   gear's ratio times 360. It is a number or an expression of the parameters,
   worked out once, and not 0; a negative `per` moves the joint back when the
   actuator turns forward. A servo's turn is 360 degrees of its travel.
+- `thread` says a drive is a lead screw (D252): `{ "size": "Tr8x2",
+  "screw": "frame", "nut": "carriage" }`, the screw's size by its standard
+  (`Tr`, a trapezoidal thread of ISO 2904; `M8x1`, an ISO metric one; or a
+  thread of the table of holes by its coarse pitch) and the objects of its
+  screw and its nut. `per` is its lead, a whole number of its pitches. Its
+  nut slides on the screw's flanks with the friction of the two objects'
+  surfaces ([world physics](world-physics.md), "A screw's thread"). An error
+  at the thread: a size of no standard, a lead that is no whole number of
+  pitches, a `screw` or `nut` that is no object of the file, the two the
+  same, or one left out.
 - One actuator may drive several joints: two rollers of one belt, two lead
   screws on one belt. A joint is driven by one drive at most. How the
   actuator moves its joints, against what they move, is

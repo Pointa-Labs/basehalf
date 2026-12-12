@@ -261,6 +261,36 @@ export function baseHalfWorldThreadDiameter(thread: BaseHalfWorldThread): number
 	return THREADS[thread].diameter;
 }
 
+/**
+ * The thread of a lead screw by its size (D252; docs/specs/world-physics.md,
+ * "A screw's thread"): its pitch, its pitch diameter, and its flank's half
+ * angle, by its standard, or what is wrong with the size.
+ * - `Tr<d>x<P>`, a trapezoidal thread of ISO 2904 (DIN 103): its flanks 30
+ *   degrees apart, its pitch diameter d - 0.5 P (ISO 2904, the basic
+ *   profile: d2 = d - 0.5 P).
+ * - `M<d>x<P>`, and a metric thread of the table by its coarse pitch, of
+ *   ISO 68-1: its flanks 60 degrees apart, its pitch diameter
+ *   d - 0.649519 P (ISO 724: d2 = d - 2 x 3/8 H, H = 0.866025 P); an inch
+ *   thread of the table has the same profile (ASME B1.1, the basic profile
+ *   of the unified series).
+ */
+export function readBaseHalfWorldLeadThread(size: string): { readonly pitch: number; readonly pitchDiameter: number; readonly flank: number } | string {
+	const said = 'a thread is "Tr8x2", a trapezoidal thread of ISO 2904 of 8 mm and a pitch of 2 mm, "M8x1", a metric thread of ISO 68-1 and its pitch, or ' + baseHalfWorldThreadsSaid();
+	const metric = (diameter: number, pitch: number) => ({ pitch, pitchDiameter: diameter - 0.649519 * pitch, flank: 30 });
+	if (isBaseHalfWorldThread(size)) {
+		return metric(THREADS[size].diameter, THREADS[size].pitch);
+	}
+	const written = /^(Tr|M)(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(size);
+	if (!written) {
+		return said;
+	}
+	const diameter = Number(written[2]), pitch = Number(written[3]);
+	if (!(pitch > 0) || !(diameter > pitch)) {
+		return `"${size}" has a pitch that is not above 0 and below its diameter: ${said}.`;
+	}
+	return written[1] === 'Tr' ? { pitch, pitchDiameter: diameter - 0.5 * pitch, flank: 15 } : metric(diameter, pitch);
+}
+
 /** The radius of a hole that is made by what goes in it. */
 export function baseHalfWorldNamedHoleRadius(named: IBaseHalfWorldHoleNamed): number {
 	const figures = THREADS[named.thread];
