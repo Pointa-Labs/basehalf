@@ -124,13 +124,16 @@ suite('BaseHalf boards: a board runs an ATmega2560 (D183)', function () {
 			],
 			serialIn: [{ pin: 'U1.PJ0', at: 1.2, text: 'hello\n', taken: 6 }, { pin: 'U1.PE0', at: 1.3, text: 'zero\n', taken: 5 }],
 			lights: {
-				// Timer 3 is started 0.284 thousandths of a second after the reset, and compares every quarter of a second.
-				D1: { times: 4, on: [[0.250284, 0.500284], [0.750284, 1.000284], [1.250284, 1.500284], [1.750284, 2]] },
+				// Timer 3 is started 0.284 thousandths of a second after the reset, and compares every quarter of a second. At 1 s
+				// its interrupt toggles PL1 off between the loop's read of PORTL and its write of PL0, three instructions, which puts
+				// PL1 back on a cycle later, as the chip does at those cycles: from there the light is on where it was off. Where
+				// the loop's cycles fall is set by the ADC's conversion in setup, which waits for its clock's edge (D246).
+				D1: { times: 4, on: [[0.250284, 0.500284], [0.750284, 1.000284], [1.000285, 1.250284], [1.500284, 1.750284]] },
 				// The loop mirrors PK0 to PL0 within 9 millionths of a second of the press.
 				D2: { times: 1, on: [[0.500009, 0.600009]] }
 			},
 			nets: {
-				BLINK: { rises: 4, frequency: 2, duty: 0.5, from: 0.250284, to: 1.750284 },
+				BLINK: { rises: 4 },
 				HELD: { rises: 1 },
 				TX0: { rises: 0, note: `U1.PE1 sent 5 bytes of the serial port, which are in "serial": ${bitByBit}` },
 				TX1: { rises: 0, note: `U1.PD3 sent 49 bytes of the serial port, which are in "serial": ${bitByBit}` },

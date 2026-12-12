@@ -1763,21 +1763,36 @@ out, reads only what the request gives (D165).
 - **The sample-and-hold** ([D246](../decisions.md#d246--an-adc-reads-what-its-sample-and-hold-took-new-2026-12-13)).
   A conversion of an ATmega328P, an ATtiny85, or an ATmega2560 reads the
   voltage of its sample-and-hold, a capacitor of 14 pF behind a resistance
-  of 1 to 100 kΩ from the pin, of which the run takes 100 kΩ, the slowest
-  the figure allows, as it gives none as typical (the figures of the analog
-  input circuitry: 7810D Figure 23-8, p. 212, the ATmega328P's automotive
-  data sheet, as A was too large to read; T Figure 17-8, p. 129; M Figure
-  26-8, p. 276). The multiplexer joins it to the channel it chooses
+  of 1 to 100 kΩ from the pin (the figures of the analog input circuitry:
+  7810D Figure 23-8, p. 212, the ATmega328P's automotive data sheet, as A
+  was too large to read; T Figure 17-8, p. 129; M Figure 26-8, p. 276). The
+  run takes 100 kΩ, the slowest the figure allows. The figure gives no
+  typical value, and of its range the slowest makes a reading err the most:
+  a source that reads its net in the run reads it on every chip within the
+  figure, where a faster figure would show a reading right that some chips
+  get wrong. Beside the figure, the data sheets say the ADC is "optimized
+  for analog signals with an output impedance of approximately 10 kΩ or
+  less", and with 100 kΩ such a source has its 14 pF for eight time
+  constants of the shortest hold at the Arduino core's ADC clock, which
+  leaves a third of a step of a 5 V swing: the figure and the advice
+  agree. The multiplexer joins it to the channel it chooses
   whenever no conversion holds it: "The channel and reference selection is
   continuously updated until a conversion is started" (7810D §23.5, T §17.6,
-  M §26.5). It holds 1.5 cycles of the ADC's clock after a conversion
-  starts, and 13.5 after the first once the ADC is on (7810D Table 23-1, p.
-  210; T Table 17-1, M Table 26-1); so it has had the channel from the
-  moment the multiplexer chose it, or from the end of the conversion before
-  where it chose it before then. `analogRead` chooses the channel and starts
-  at once: at 16 MHz and the Arduino core's ADC clock of 125 kHz, it has the
-  channel for 12 µs. Before that it had the channel of the conversion before,
-  from that conversion's end.
+  M §26.5), and a choice written while a conversion goes on comes into
+  effect as it ends. A conversion that ADSC starts starts at the next rising
+  edge of the ADC's clock, which the prescaler gives counting from the
+  moment ADEN was set and running while it is; it holds 1.5 cycles of that
+  clock after, and 13.5 after the first once the ADC is on, and ends 13
+  cycles after, or 25 after the first ("Prescaling and Conversion Timing";
+  7810D Table 23-1, p. 210; T Table 17-1, M Table 26-1). The run counts the
+  chip's cycles, so it knows where the prescaler stands: the hold is 1.5 to
+  2.5 cycles of the ADC's clock after ADSC. `analogRead` chooses the channel
+  and starts at once: at 16 MHz and the Arduino core's ADC clock of 125 kHz,
+  it has the channel for 12.25 to 20.2 µs. Before that it had each channel
+  the multiplexer chose since the end of the conversion before, in turn,
+  from that end: the channel of the conversion before, and a channel a
+  choice of two writes passes through between them, as `analogRead` on an
+  ATmega2560 writes ADCSRB's MUX5 before ADMUX.
   - **What it holds.** Joined to a pin, it is one more member of the state
     the run is in, a capacitor from the pin's net to the chip's `GND` with
     its 100 kΩ in a row, carried with the board's capacitors and windings
@@ -1792,10 +1807,12 @@ out, reads only what the request gives (D165).
     charge it through its own resistance alone, 1.4 µs. As the run starts it
     holds no charge: its plate at the VCC/2 its other end is on.
   - So 820 kΩ over 270 kΩ on 5 V, 0.248 of the supply, 1.2385 V, is a source
-    of 203 kΩ: τ is 4.24 µs, and 12 µs leave 0.059 of the way. Read after a
-    channel at 5 V it reads 1.461 V, 299 where its net is 253; after one at 0
-    V, 1.165 V, 238. The real one, after a channel near 4 V, printed 1.43 V
-    for 1.266 V. 10 kΩ over 3.3 kΩ, a source of 2.5 kΩ, leaves 0.0002 of
+    of 203 kΩ: τ is 4.24 µs, and 12 µs leave 0.059 of the way, 20 µs
+    0.009. Read 12 µs after a channel at 5 V it reads 1.461 V, 299 where its
+    net is 253; after one at 0 V, 1.165 V, 238. The real one, after a
+    channel near 4 V, printed 1.43 V for 1.266 V, which takes a resistance
+    near the figure's slowest and a hold near the shortest; the run is not
+    fitted to it. 10 kΩ over 3.3 kΩ, a source of 2.5 kΩ, leaves 0.0002 of
     the way, below a step; and 100 nF at the 820 kΩ divider's pin takes the
     14 pF's charge for 0.5 mV.
   - `volts` in `analog` is what the sample-and-hold held at the last
@@ -5288,8 +5305,9 @@ A row not yet kept is the next round's work, before any new part model
   the real one sinks by the mean current of the sampling, 14 pF times the
   difference times how often. Its time on a channel is worked out in the
   state the run is in as the conversion starts; a state that begins within
-  it is taken from its start. Between two conversions it is taken to have
-  the channel chosen last before the second, from the end of the first. A
+  it is taken from its start. Between two conversions it has each channel
+  chosen in turn; of more than 16 choices between them, the first are left
+  out, and it keeps what it held through them. A
   pin's own capacitance, and the leakage IIH and IIL of the figure, are
   not followed, nor the RP2040's sampling.
 - An island's voltages are over its first supply's 0 V, and between two
@@ -6485,11 +6503,17 @@ A row not yet kept is the next round's work, before any new part model
      7692 ohms), the drain at 4.7 mV at least, the gate from 0 to 4.9 V, and
      the ground at 0 V alone.
 177. (D246) A sketch the Arduino command line built reads A0, on 5 V, and
-     then A1 every 10 ms, at 16 MHz: A1 on 820 kΩ over 270 kΩ reads 295,
-     where its net is 253, as 12.3 µs on it from 5 V give by hand (296.6 to
-     295.3 for 12.25 to 12.375 µs), and its note says so; on 10 kΩ over 3.3
-     kΩ it reads 254, and with 100 nF at the 820 kΩ divider's pin 253, its
-     nets'.
+     then A1 every 10 ms, at 16 MHz: A1 on 820 kΩ over 270 kΩ reads 263
+     and 262, where its net is 253, as 18.5 µs on it from 5 V give by hand
+     (263.5, and below 263 past 18.72 µs; 296.6 to 260.3 for the 12.25 to
+     20.19 µs the ADC's clock may leave), and its note says so; on 10 kΩ
+     over 3.3 kΩ it reads 254, and with 100 nF at the 820 kΩ divider's pin
+     253, its nets'. An ATmega2560 whose firmware reads A3, on 5 V, and
+     then chooses A10, on 820 kΩ over 270 kΩ, by ADCSRB's MUX5 and ADMUX
+     three cycles after, so that A11, on the ground, is chosen between,
+     reads 260: 4.3733 V left by A11's 187.5 ns through 100 kΩ, then 19.3
+     µs on A10 (260.4 by hand), where A11 over the whole time between the
+     conversions would give 250, and A3 alone 261.
 
 ## Verification
 

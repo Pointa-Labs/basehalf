@@ -102,14 +102,14 @@ export interface IBaseHalfBoardChipEvents {
  * seconds from the measurement's start to the moment it holds; `seconds`, how
  * long it had it then, from the moment its multiplexer chose it, or from the
  * end of the conversion before where it was chosen before that; and `before`,
- * what it had from the end of the conversion before, or from the chip's
- * start, up to that choice, by a pin's name or a voltage inside the chip, and
- * for how long.
+ * what it had in turn from the end of the conversion before, or from the
+ * chip's start, up to that choice, each by a pin's name or a voltage inside
+ * the chip, and for how long.
  */
 export interface IBaseHalfBoardSampling {
 	readonly hold: number;
 	readonly seconds: number;
-	readonly before?: { readonly of: string | number; readonly seconds: number };
+	readonly before?: readonly { readonly of: string | number; readonly seconds: number }[];
 }
 
 /** What started a chip from its reset (D212): its power, its RESET (an RP2040's RUN), or its watchdog. */
@@ -2169,8 +2169,13 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					};
 					// It holds no charge as the run starts, its plate at the VCC/2 its other end is on.
 					let from = sampleHeld ?? (currents.chipSupply(now()) ?? 0) / 2;
-					if (sampling.before && sampling.before.seconds > 0) {
-						from = took(sampling.before.of, from, sampling.before.seconds, holdAt - sampling.seconds)?.volts ?? from;
+					// What it had in turn before, each up to the next.
+					let left = (sampling.before ?? []).reduce((sum, each) => sum + Math.max(0, each.seconds), 0);
+					for (const each of sampling.before ?? []) {
+						left -= Math.max(0, each.seconds);
+						if (each.seconds > 0) {
+							from = took(each.of, from, each.seconds, holdAt - sampling.seconds - left)?.volts ?? from;
+						}
 					}
 					const charged = took(what, from, sampling.seconds, holdAt);
 					sampleHeld = charged?.volts ?? from;

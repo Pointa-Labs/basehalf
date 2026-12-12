@@ -14937,13 +14937,26 @@ p. 212; 2586Q Figure 17-8, p. 129; DS40002211A Figure 26-8, p. 276), which the m
 chooses until the conversion holds, 1.5 ADC clocks after it starts (Table 23-1). In the real-failure trial (e10), a
 divider of 820 kΩ over 270 kΩ read after a channel near 4 V printed 1.43 V for 1.266 V; the twin read 1.264 V on every
 pass and said nothing, and its `notModelled` did not name it. The data sheet's own advice, a source of 10 kΩ or less,
-is that capacitor's charge through the source's resistance, not a rule.
+is that capacitor's charge through the source's resistance, not a rule. A review of the first version found two
+faults: it held 1.5 ADC clocks after ADSC, where the conversion starts at the next rising edge of the ADC's clock,
+which the prescaler gives counting from the moment ADEN was set ("Prescaling and Conversion Timing"), so the hold is 1.5
+to 2.5 clocks after ADSC, 12.3 to 20.3 µs at 16 MHz over 128; and it charged the capacitor from the channel before the
+last choice over the whole time since the conversion before, where a choice of two writes, as `analogRead` on an
+ATmega2560 writes ADCSRB's MUX5 before ADMUX, passes through a third channel for 3 cycles: A3, then A10 by way of A11
+on the ground, charged from A11's 0 V.
 
 **Decision.**
 - The ATmega328P, the ATtiny85, and the ATmega2560 have a sample-and-hold of 14 pF behind 100 kΩ, the slowest the
-  figure allows, as it gives no typical. The adapter tells each measurement when it holds and how long it had the
-  channel: from the moment the multiplexer chose it (ADMUX's MUX bits, ADCSRB's MUX5), or from the end of the
-  conversion before; and the channel it had before that, from that conversion's end.
+  figure allows, as it gives no typical: of its range the slowest makes a reading err the most, so a source that reads
+  its net in the run reads it on every chip within the figure; and with it the data sheet's advice of 10 kΩ or less
+  leaves a third of a step at the Arduino core's ADC clock, so the figure and the advice agree. The real print of e10
+  takes a resistance near the slowest; the run is not fitted to it.
+- The adapter tells each measurement when it holds: at the next rising edge of the ADC's clock after ADSC, by the
+  cycles since ADEN was set, and 1.5 of its cycles after, 13.5 after the first; and the conversion ends 13 cycles
+  after that edge, or 25. It tells how long it had the channel, from the moment the multiplexer chose it (ADMUX's MUX
+  bits, ADCSRB's MUX5) or from the end of the conversion before, and each channel it had before that in turn, from
+  that conversion's end; a choice written during a conversion comes into effect as it ends. Of more than 16 choices
+  between two conversions the first are left out.
 - The run carries it as one more capacitor of the state, from the pin's net to the chip's `GND` with its 100 kΩ, with
   the board's capacitors and windings by their one exponential (D204, D206), from what it held: no rule of thumb, and a
   capacitor at the pin gives it its charge. A voltage inside the chip, a pin on `GND`, and a given voltage charge it
@@ -14958,10 +14971,12 @@ is that capacitor's charge through the source's resistance, not a rule.
 ground and after 5 V, reads 238 and 299 where its net is 253, as one RC of 203 + 100 kΩ and 14 pF gives by hand (1.1653
 and 1.4610 V), and 253 after 1 ms; 10 kΩ over 3.3 kΩ reads 254 either way; 100 nF at the pin makes it read 253 after
 5 V. `basehalfBoardSampleHoldRunning.test.ts`, criterion 177: a sketch the Arduino command line built, reading A0 on
-5 V and then A1 as `analogRead` does, reads 295 on the 820 kΩ divider, 12.3 µs on it from 5 V (296.6 to 295.3 by hand
-for 12.25 to 12.375 µs), 254 on the 10 kΩ one, and 253 with 100 nF at the pin. The Node tests of real firmware that
-measures (the chip figures, given voltages, currents, the ATmega2560, the night light, heat, the buses) read as
-before.
+5 V and then A1 as `analogRead` does, reads 263 and 262 on the 820 kΩ divider, 18.5 µs and a little more on it from
+5 V by where the ADC's clock stood (263.5 by hand, below 263 past 18.72 µs), 254 on the 10 kΩ one, and 253 with 100 nF
+at the pin; and an ATmega2560 whose hand-assembled firmware reads A3 on 5 V and then chooses A10 by MUX5 and ADMUX
+three cycles apart reads 260, from the 4.3733 V A11 on the ground left in its 187.5 ns (260.4 by hand), where A11 over
+the whole time would give 250. The Node tests of real firmware that measures (the chip figures, given voltages,
+currents, the ATmega2560, the night light, heat, the buses) read as before.
 
 ## D247 — The report gives the voltage of each net a part's pin is on (NEW, 2026-12-13)
 
