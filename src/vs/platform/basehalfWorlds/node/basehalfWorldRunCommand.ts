@@ -14,7 +14,8 @@ import { IBaseHalfBoardGiven, baseHalfBoardReadsGiven, baseHalfBoardWorkedOutSen
 import { BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, baseHalfBoardRunLeastEvery } from '../../basehalfBoards/common/basehalfBoardRun.js';
 import { BaseHalfBoardNetlistFile, baseHalfBoardNetlistFiles } from '../../basehalfBoards/common/basehalfBoardRunFiles.js';
 import { readBaseHalfBoardSerialEntry } from '../../basehalfBoards/common/basehalfBoardSerialHost.js';
-import { BaseHalfWorldRunError, IBaseHalfWorldRunBoard, runBaseHalfWorld } from '../../basehalfBoards/common/basehalfWorldRun.js';
+import { BaseHalfWorldRunError, IBaseHalfWorldRunBoard, IBaseHalfWorldRunReport, runBaseHalfWorld } from '../../basehalfBoards/common/basehalfWorldRun.js';
+import { readBaseHalfWorldExpectations } from '../../basehalfBoards/common/basehalfWorldRunExpect.js';
 import { baseHalfWorldRunBoardOf, readBaseHalfWorldRunBoard } from '../../basehalfBoards/common/basehalfWorldRunBoards.js';
 import { BaseHalfBoardEngineMissingError, loadBaseHalfBoardEngine } from '../../basehalfBoards/node/basehalfBoardEngineLoader.js';
 import { baseHalfBoardSecondStream, readBaseHalfBoardSerialSends } from '../../basehalfBoards/node/basehalfBoardSerialFiles.js';
@@ -44,7 +45,10 @@ import { BaseHalfWorldPhysicsMissingError, loadBaseHalfWorldPhysics } from './ba
  */
 
 /** The fields of the form. */
-export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'press', 'serial', 'set', 'ambient', 'every', 'firmware', 'pictures', 'hand', 'sense'];
+export const BASEHALF_WORLD_RUN_FIELDS: readonly string[] = ['run', 'for', 'press', 'serial', 'set', 'ambient', 'every', 'firmware', 'pictures', 'hand', 'sense', 'expect'];
+
+/** The exit code of a run in which what the request expected failed, where the run kept to physics to its end (D249). */
+export const BASEHALF_WORLD_RUN_EXPECTATION_FAILED = 2;
 
 /** The most pictures a run draws (D195). */
 export const BASEHALF_WORLD_RUN_PICTURES_MOST = 50;
@@ -220,6 +224,11 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 	const otherFirmware = new Map(Object.entries((firmwareField ?? {}) as Record<string, string>));
 	// Pictures of the world at moments of the run, drawn as "picture" draws it, each object where the run has it (D195).
 	const pictures = readPictures(fields['pictures'], time);
+	// What the machine is expected to do, each a quantity the report gives, a bound, and a time (D249).
+	const expect = readBaseHalfWorldExpectations(fields['expect'], time);
+	if (expect.problem !== undefined) {
+		throw new Refused(expect.problem);
+	}
 	const path = (name: string) => isAbsolute(name) ? name : resolve(cwd, name);
 	const readText = async (name: string) => {
 		try {
@@ -429,7 +438,7 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		...pictures.some(picture => picture.at === at && picture.part === undefined) ? (world.displays ?? []).map(display => `${display.part.object}.${display.part.part}`) : []
 	])];
 	const physics = await loadBaseHalfWorldPhysics();
-	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes, shared: sharing }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for, ...one.in !== undefined ? { in: one.in } : {}, ...one.most !== undefined ? { most: one.most } : {} })), serial: sent },
+	const report = runBaseHalfWorld(world, boards, engine.chip, { engine: physics, meshes, shared: sharing }, { for: time, presses: press.map(one => ({ part: one.part, at: one.at, for: one.for, ...one.in !== undefined ? { in: one.in } : {}, ...one.most !== undefined ? { most: one.most } : {} })), serial: sent, ...expect.expectations.length > 0 ? { expect: expect.expectations } : {} },
 		{ ambient, every: every as number | undefined, serialMost: BASEHALF_BOARD_RUN_SERIAL_REPORT_MOST, machine: () => performance.now(), ...hand.hand.length > 0 ? { hand: hand.hand } : {}, ...given.length > 0 ? { given } : {} },
 		moments.length > 0 ? {
 			at: moments, take: (at, moving, poses, _values, shown, placed) => taken.set(at, {
@@ -438,7 +447,7 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 			})
 		} : undefined);
 	if (pictures.length === 0) {
-		return { exitCode: report.ok ? 0 : 1, output: report };
+		return { exitCode: exitCodeOf(report), output: report };
 	}
 	// Where each display's panel lies on its face as the world is drawn from its file, worked out once for its rows, as the view does (D214).
 	const panelPlaces = new Map<string, readonly [BaseHalfWorldVec3, BaseHalfWorldVec3, BaseHalfWorldVec3] | undefined>();
@@ -501,5 +510,17 @@ async function run(fields: Readonly<Record<string, unknown>>, cwd: string): Prom
 		}
 		written.push(picture.out);
 	}
-	return { exitCode: report.ok ? 0 : 1, output: { ...report, written } };
+	return { exitCode: exitCodeOf(report), output: { ...report, written } };
+}
+
+/**
+ * The exit code of a run that reported (D249): 2 where an expectation failed
+ * and the run kept to physics to its end; otherwise 0 where it found nothing,
+ * and 1 where something was found, the world or a board, or it left physics.
+ */
+function exitCodeOf(report: IBaseHalfWorldRunReport): number {
+	if (report.expected?.some(each => each.result === 'failed') && !report.findings.some(finding => finding.kind === 'unphysical')) {
+		return BASEHALF_WORLD_RUN_EXPECTATION_FAILED;
+	}
+	return report.ok ? 0 : 1;
 }

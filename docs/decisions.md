@@ -14925,3 +14925,56 @@ the end (world physics, "Problem").
 **Checked.** The servo of `basehalfWorldRun.test.ts`, criterion 91: told past the end of a joint that moves no body, it
 comes to the end at 0.092 s, where its motor's law puts it, the run gives the end in `ends`, and the finding `stalled`
 says the end holds it. The module is 2,384,380 bytes.
+
+## D249 — The request says what a run expects of the machine, and the report and the exit code say whether it held (NEW, 2026-12-13)
+
+**Asked.** The round of the engine: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A run said what happened and never whether the machine did what it was built for. In the real-failure trial
+of 2026-12-12 (18 publicly documented failures, each built from a neutral description), a CNC carriage that fell when
+its driver idled (m05), a micromouse that tipped as its board tilted (m01), and a hopper whose beads arched over its
+throat (m08) each ran with `findings` empty, `ok` true, and exit code 0: the failure was found by reading samples, a
+joint's `moves`, a chassis's turn less the tilt, beads counted by their places, and every case's verdict was given by
+hand. It was the second of the trial's missing abilities. What a machine is expected to do is no quantity of anything
+that exists, so it is no field of a world or a board file (D196): it is outside the machine, as a test bench's limits
+are, and as the request's presses and hand are.
+
+**Decision.**
+- The request takes `expect`, at most 200 expectations. Each reads one quantity the report already gives: a `joint`'s
+  value; a loose `object`'s place, `x`, `y`, or `z` of the centre of its mass, or how far it `turned` from the start;
+  a part's `current`, its mean over the millisecond that ends at the moment, as a meter that reads each millisecond, a
+  motor's the mean of its winding's current by which the physics turned it, another part's what its board's run counts
+  it carried (D194), which holds a part's current from the start of each state and each millisecond to the next;
+  a `net`'s level or voltage; a `sense`, a switch's contact or a reading; or a kind of `finding`, present or absent,
+  at a place where `where` names one. It has one bound, `above`, `below`, `within`, or `is`, and one time: a moment
+  `at`, throughout from `from` to `to` (the whole run unless given), or once `by` a moment. Times are whole
+  milliseconds. No new physics, and no expressions: a quantity, a bound, and a time.
+- The run looks at each quantity at each millisecond of its time, after what the request does at that moment. Looking
+  changes nothing of the run: its report is the one without `expect`, with `expected` after `ran`.
+- `expected` gives each expectation as the request gave it, with `result`, `held`, `failed`, or `undecided` where the
+  run left physics before its time was over and nothing before decided it; and `when` and `value`, the moment that
+  decided it and the quantity then, or where a bound of numbers held throughout or never held by its time, the moment
+  it came nearest to its bound.
+- The command exits with 2 where an expectation failed in a run that kept to physics to the end of its time, whether
+  or not something was found; otherwise with 0 or 1 as before, 1 for a run that left physics. A request without
+  `expect` reports and exits as before, byte for byte.
+- What is wrong with an expectation is refused before the run, in words that name it by its place (`expect[2]`); a
+  name that is none of the world's or of its boards' with what there is; a kind of finding the run never makes too,
+  which would hold whatever the machine did.
+- A supply's own current is not read: a board's runner gives the charge its parts carried and not its supplies'. Its
+  most is in the board's `currents.supplies`.
+
+**Checked.** `basehalfWorldRunExpect.test.ts`, criteria 71 to 74. On the conveyor that its firmware runs, the belt is
+first above 280 mm at 3.106 s, where its samples put it between 3.1 and 3.2, and first at 100 mm or more at 1.5 s; the
+parcel is first past 300 mm at 3.15 s, and its nearest to 400 is its end at the plate, 305.001; the motor's mean
+current over a millisecond is first above 0.3 A at 0.502 s, 0.494 A, between the means of the wave's first two periods
+from rest worked by hand, 0.483 and 0.505 A; at its speed it carries at most 0.1057 A on a millisecond's mean, the
+wave's period of 1.024 ms giving a millisecond a little more or less of a pulse; and it first passes 0.5 A again at
+3.196 s, 0.673 A, as the firmware brakes it at the switch and its turning drives a current back through its winding,
+less than its 4.54 V over 6.36 ohms, 0.713 A; the light's resistor carries 8.23 mA, the most its board's report gives
+it, whose 0.0224 W is that current through 330 ohms; the light's net is high at 0.501 s, the millisecond the report's
+light came on in; the end switch is closed at 3.194 s, its span's first millisecond. The run exits with 2, and its
+report is the one without `expect` but for `expected`. On the belt with ends, the stall is present at its finding's
+moment with its message, exit 1; expected absent, exit 2. A spring of 100 N/mm on a block of 1 g leaves physics at
+0.001 s: exit 1, what it did not reach `undecided`, what failed at 0 failed.
