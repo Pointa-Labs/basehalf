@@ -20,8 +20,8 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2372770,
-		"sha256": "97e08ff83e2dd0ae7d763a41c6dd08a481efca7448b1d18d160b78f52d7a1fbc"
+		"bytes": 2384092,
+		"sha256": "3b76610086b5da0ec460ff027eb20176603ab18320050b0cbf448d473e651a62"
 	},
 	"javascript": {
 		"file": "rapier.js",
@@ -44,6 +44,7 @@
 		"0013-normal-of-a-first-contact.diff": "a57456f1c1de5a08c45d25eea774bce25d1a0a129d87bd28c729cb1e6ac0447f",
 		"0014-a-point-where-both-shapes-are.diff": "05e182026a04bfe83abc02d34f2b8717d4bc42bb2dbb2f4599e11f85fa76cc90",
 		"0015-friction-against-the-slip.diff": "01a5c345e9e9ffeb05e043d57adfe552b706a4632dcf9b24fd305232a59a25f6",
+		"0016-no-contact-by-what-another-gives.diff": "a6cebe138bf8339f65c0e2178c5ddd17c429bbfac96dfe405108bac53375bee2",
 		"doubles/0001-bindings-in-doubles.diff": "fe01cd7e61ede9bdb7cb3e2d8e233f6b511b319822dfcd9d06527c53f7f3ad31"
 	},
 	"sources": {

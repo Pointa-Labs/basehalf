@@ -60,7 +60,7 @@ const round = (value: number, places = 4) => Number(value.toFixed(places));
 
 export type BaseHalfSameSceneKind = 'box' | 'cylinder' | 'prism' | 'cap' | 'angle' | 'holed' | 'tube' | 'ball';
 export type BaseHalfSameSceneFamily = 'rest' | 'drop' | 'slope' | 'stack' | 'edge';
-export type BaseHalfSameSceneWay = 'written' | 'redrawn' | 'split' | 'floor' | 'shifted' | 'quarter' | 'turned' | 'tilted' | 'reordered' | 'bystander' | 'heavier' | 'halved';
+export type BaseHalfSameSceneWay = 'written' | 'redrawn' | 'split' | 'floor' | 'tables' | 'shifted' | 'quarter' | 'turned' | 'tilted' | 'reordered' | 'bystander' | 'heavier' | 'halved';
 
 /** A solid that stands on its own z = 0 about its own z axis, and where the scene puts it. */
 interface IBody {
@@ -251,7 +251,7 @@ function sharesOf(body: IBody): readonly number[] {
 
 /** The ways a scene can be said that its kinds of solid allow. */
 export function baseHalfSameSceneWays(scene: IBaseHalfSameScene): readonly BaseHalfSameSceneWay[] {
-	const ways: BaseHalfSameSceneWay[] = ['floor', 'shifted', 'quarter', 'turned', 'tilted', 'reordered', 'bystander', 'heavier', 'halved'];
+	const ways: BaseHalfSameSceneWay[] = ['floor', 'tables', 'shifted', 'quarter', 'turned', 'tilted', 'reordered', 'bystander', 'heavier', 'halved'];
 	if (scene.bodies.some(body => body.kind !== 'ball')) {
 		ways.unshift('redrawn');
 	}
@@ -280,10 +280,14 @@ export function baseHalfSameSceneWorld(scene: IBaseHalfSameScene, way: BaseHalfS
 	const slab = (name: string, from: Vec, to: Vec) => ({ name, do: 'box', from, to });
 	const table = {
 		name: 'table', friction: scene.floorFriction, ...placed(0, [0, 0, 0]),
-		steps: way === 'floor' ? [slab('near', [-half, -half, -10], [0, half, 0]), slab('far', [0, -half, -10], [half, half, 0])] : [slab('slab', [-half, -half, -10], [half, half, 0])]
+		steps: way === 'floor' ? [slab('near', [-half, -half, -10], [0, half, 0]), slab('far', [0, -half, -10], [half, half, 0])]
+			: way === 'tables' ? [slab('near', [-half, -half, -10], [0, half, 0])]
+				: [slab('slab', [-half, -half, -10], [half, half, 0])]
 	};
+	// The table as two objects that stand flush against each other.
+	const beyond = { name: 'table-beyond', friction: scene.floorFriction, ...placed(0, [0, 0, 0]), steps: [slab('far', [0, -half, -10], [half, half, 0])] };
 	const weight = way === 'heavier' ? 3 : 1;
-	const objects: object[] = [table];
+	const objects: object[] = way === 'tables' ? [table, beyond] : [table];
 	for (const body of scene.bodies) {
 		const pieces = stepsOf(body, way === 'redrawn' || way === 'split');
 		const own = { moves: 'free', friction: body.friction, ...placed(body.turn, body.at) };
@@ -368,12 +372,12 @@ const GIVE = 0.0024;
 const NEAR = 0.05;
 
 /** The limit of the engine a finding of a scene said one way is one of, where the specification states it. */
-function knownOf(scene: IBaseHalfSameScene, way: BaseHalfSameSceneWay, body: IBody): string | undefined {
+function knownOf(scene: IBaseHalfSameScene, way: BaseHalfSameSceneWay): string | undefined {
+	if (scene.family === 'drop' && way === 'tables') {
+		return 'a body that comes down on two fixed objects at once is held by one of them first, and rocks';
+	}
 	if (scene.family === 'stack' && scene.bodies.some(each => each.kind === 'ball')) {
 		return 'a ball on a body that is free rolls as that body gives under it';
-	}
-	if (way === 'floor' && scene.family === 'slope' && ['cap', 'angle', 'holed', 'tube'].includes(body.kind)) {
-		return 'a solid of several convex pieces loses way over the edges of a floor that is a mesh';
 	}
 	return undefined;
 }
@@ -382,7 +386,7 @@ function knownOf(scene: IBaseHalfSameScene, way: BaseHalfSameSceneWay, body: IBo
 export async function baseHalfSameSceneFindings(engine: IBaseHalfWorldPhysicsEngine, scene: IBaseHalfSameScene, ways: readonly BaseHalfSameSceneWay[] = baseHalfSameSceneWays(scene)): Promise<IBaseHalfSameSceneFinding[]> {
 	const findings: IBaseHalfSameSceneFinding[] = [];
 	const found = (way: BaseHalfSameSceneWay, body: IBody, what: IBaseHalfSameSceneFinding['what'], detail: string, world: object, off?: number) =>
-		findings.push({ seed: scene.seed, family: scene.family, way, body: body.name, kind: body.kind, what, detail, off, world, known: knownOf(scene, way, body) });
+		findings.push({ seed: scene.seed, family: scene.family, way, body: body.name, kind: body.kind, what, detail, off, world, known: knownOf(scene, way) });
 	const tried = async (way: BaseHalfSameSceneWay): Promise<IRun | undefined> => {
 		const world = baseHalfSameSceneWorld(scene, way);
 		try {

@@ -1,0 +1,320 @@
+diff -ru a/src/dynamics/ccd/ccd_solver.rs b/src/dynamics/ccd/ccd_solver.rs
+--- a/src/dynamics/ccd/ccd_solver.rs	2026-12-12 19:30:11
++++ b/src/dynamics/ccd/ccd_solver.rs	2026-12-12 19:30:50
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0016-no-contact-by-what-another-gives.diff: each fast body is
++// swept from where it would be if its contacts gave nothing.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0006-ccd-jointed-pairs.diff: the sweeps are given
+ // the joints, to skip the bodies a joint keeps from touching.
+ use crate::alloc_prelude::*;
+@@ -124,6 +126,9 @@
+         let (bvh, dispatcher) = (query_pipeline.bvh, query_pipeline.dispatcher);
+ 
+         let linear_slop = params.allowed_linear_error();
++        // BaseHalf (0016): what each body's contacts give.
++        let gives = narrow_phase.contact_gives(bodies, colliders);
++        let gives = &gives;
+         let fast_bodies: Vec<_> = islands
+             .active_bodies()
+             .filter(|h| bodies[*h].ccd.ccd_active)
+@@ -148,6 +153,7 @@
+                 dt,
+                 linear_slop,
+                 PseudoHitMode::Ignore,
++                gives.lift(handle, linear_slop),
+             )
+             .fraction
+         });
+@@ -182,6 +188,9 @@
+     ) {
+         let dt = params.dt;
+         let linear_slop = params.allowed_linear_error();
++        // BaseHalf (0016): what each body's contacts give.
++        let gives = narrow_phase.contact_gives(bodies, colliders);
++        let gives = &gives;
+ 
+         // NOTE: broad-phase AABBs are NOT enlarged to the swept volumes: only the fast body's
+         // query box is swept; stationary targets keep their fat AABBs. Swept AABBs in
+@@ -236,6 +245,7 @@
+                     dt,
+                     linear_slop,
+                     PseudoHitMode::Record,
++                    gives.lift(handle, linear_slop),
+                 )
+             });
+             all_results.extend(results);
+@@ -267,6 +277,7 @@
+                         dt,
+                         linear_slop,
+                         PseudoHitMode::Record,
++                        gives.lift(handle, linear_slop),
+                     )
+                 })
+             };
+diff -ru a/src/dynamics/ccd/sweeps.rs b/src/dynamics/ccd/sweeps.rs
+--- a/src/dynamics/ccd/sweeps.rs	2026-12-12 19:30:11
++++ b/src/dynamics/ccd/sweeps.rs	2026-12-12 19:30:41
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0016-no-contact-by-what-another-gives.diff: a body is swept from
++// where it would be if its contacts gave nothing, so that the sweep does not stop it at what it meets only by their depth.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0006-ccd-jointed-pairs.diff: a fast body's sweep
+ // skips the bodies a joint keeps it from touching, as the narrow phase does.
+ //! Sweep machinery of the continuous-collision pass: fast-collider descriptions,
+@@ -559,6 +561,8 @@
+     dt: Real,
+     linear_slop: Real,
+     pseudo_mode: PseudoHitMode,
++    // BaseHalf (0016): how far the body is from where it would be if its contacts gave nothing.
++    lift: Vector,
+ ) -> BodyContinuousResult {
+     let rb1 = &bodies[handle];
+     let mut fraction: Real = 1.0;
+@@ -573,8 +577,8 @@
+             continue; // Sensors never clamp motion, so they can't affect the earliest impact.
+         }
+ 
+-        let start = rb1.pos.position * parent1.pos_wrt_parent;
+-        let end = end_body_pose * parent1.pos_wrt_parent;
++        let start = Pose::from_translation(lift) * (rb1.pos.position * parent1.pos_wrt_parent);
++        let end = Pose::from_translation(lift) * (end_body_pose * parent1.pos_wrt_parent);
+         let local_com = parent1
+             .pos_wrt_parent
+             .inverse_transform_point(rb1.mprops.local_mprops.local_com);
+diff -ru a/src/geometry/narrow_phase/contacts.rs b/src/geometry/narrow_phase/contacts.rs
+--- a/src/geometry/narrow_phase/contacts.rs	2026-12-12 19:20:29
++++ b/src/geometry/narrow_phase/contacts.rs	2026-12-12 19:30:41
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0016-no-contact-by-what-another-gives.diff: what each
++// free body's contacts gave at the last step is gathered before the pairs are worked out again.
+ //! `NarrowPhase::compute_contacts`: the per-step contact-update drivers
+ //! (single-threaded loop and broadcast parallel-for over the update
+ //! candidates), plus the deferred solver-graph coloring pass.
+@@ -19,6 +21,19 @@
+ use crate::pipeline::{ActiveEvents, EventHandler, PhysicsHooks};
+ 
+ impl NarrowPhase {
++    /// BaseHalf (0016): what the contacts of each body that moves freely give, as the pairs hold them.
++    pub(crate) fn contact_gives(
++        &self,
++        bodies: &RigidBodySet,
++        colliders: &ColliderSet,
++    ) -> pair_update::ContactGives {
++        pair_update::ContactGives::of_pairs(
++            self.contact_graph.graph.edges.iter().map(|edge| &edge.weight),
++            bodies,
++            colliders,
++        )
++    }
++
+     pub(crate) fn compute_contacts(
+         &mut self,
+         prediction_distance: Real,
+@@ -47,6 +62,9 @@
+         let hints_ptr = &hints_ptr;
+ 
+         let query_dispatcher = &*self.query_dispatcher;
++        // BaseHalf (0016): from the contacts as the last step left them, so that it does not depend on the pairs' order.
++        let gives = self.contact_gives(bodies, colliders);
++        let gives = &gives;
+         #[cfg(feature = "parallel")]
+         let (snd, rcv) = std::sync::mpsc::channel();
+ 
+@@ -99,6 +117,7 @@
+                 query_dispatcher,
+                 &awake_body_mask,
+                 hints_ptr,
++                gives,
+                 &mut transitions,
+             )
+         };
+@@ -125,6 +144,7 @@
+                 query_dispatcher,
+                 &awake_body_mask,
+                 hints_ptr,
++                gives,
+                 &snd,
+             )
+         };
+diff -ru a/src/geometry/narrow_phase/pair_update.rs b/src/geometry/narrow_phase/pair_update.rs
+--- a/src/geometry/narrow_phase/pair_update.rs	2026-12-12 19:20:29
++++ b/src/geometry/narrow_phase/pair_update.rs	2026-12-12 19:40:02
+@@ -2,6 +2,8 @@
+ // of the last step is cleared with its solver contacts.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0010-rolling-resistance.diff: a manifold's rolling resistance is cleared
+ // with its solver contacts, given by the hook, and its impulse of the last step dropped where it has none.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0016-no-contact-by-what-another-gives.diff: a contact
++// that is there only by what another contact of the same body gives is given no solver contacts.
+ //! The per-pair contact-update kernel shared by `compute_contacts`' serial and
+ //! parallel dispatch paths: contact recycling, pair filtering, manifold
+ //! computation, solver-contact generation, and begin/end-touch bookkeeping.
+@@ -25,6 +27,139 @@
+ use parry::query::PersistentQueryDispatcher;
+ use parry::utils::PoseOpt;
+ 
++/// BaseHalf (0016): what the contacts of each body that moves freely give: for each contact the last step found, the
++/// body's index, the contact's normal into the body, and how deep its points are in each other as the two shapes stand
++/// now, sorted by the body's index.
++///
++/// A contact holds two bodies a little in each other: some micrometres for a body that lies on a table. A body is not
++/// where that depth puts it. So a contact of the body with a third shape, which is there only by that depth, is not
++/// there: the side of a table that a block meets by the micrometres it lies in the table beside it.
++#[derive(Default)]
++pub(crate) struct ContactGives(pub(crate) Vec<(u32, crate::math::Vector, Real)>);
++
++impl ContactGives {
++    /// What the contacts of a body gave.
++    fn of(&self, body: Option<crate::dynamics::RigidBodyHandle>) -> &[(u32, crate::math::Vector, Real)] {
++        let Some(body) = body else {
++            return &[];
++        };
++        let index = body.into_raw_parts().0;
++        let from = self.0.partition_point(|each| each.0 < index);
++        let to = self.0.partition_point(|each| each.0 <= index);
++        &self.0[from..to]
++    }
++
++    /// How far a body is from where it would be if its contacts gave nothing, and a little more: by each contact one and a
++    /// half times its depth and twice `slop`, the distance at which a sweep takes two shapes to have met. A body swept from
++    /// there does not meet, on its way, what it would meet only by the depth of its contacts.
++    pub(crate) fn lift(&self, body: crate::dynamics::RigidBodyHandle, slop: Real) -> crate::math::Vector {
++        self.of(Some(body))
++            .iter()
++            .fold(crate::math::Vector::ZERO, |lift, &(_, gave, deep)| lift + gave * (1.5 * deep + 2.0 * slop))
++    }
++
++    /// The gives of every contact as the pairs hold it, before the pairs are worked out again.
++    pub(crate) fn of_pairs<'a>(
++        pairs: impl Iterator<Item = &'a ContactPair>,
++        bodies: &RigidBodySet,
++        colliders: &ColliderSet,
++    ) -> Self {
++        let mut gives: Vec<(u32, crate::math::Vector, Real)> = Vec::new();
++        for pair in pairs {
++            let (Some(co1), Some(co2)) = (colliders.get(pair.collider1), colliders.get(pair.collider2)) else {
++                continue;
++            };
++            let free = |co: &crate::geometry::Collider| {
++                co.parent
++                    .filter(|parent| bodies.get(parent.handle).is_some_and(|body| body.is_dynamic()))
++                    .map(|parent| parent.handle.into_raw_parts().0)
++            };
++            let (free1, free2) = (free(co1), free(co2));
++            if free1.is_none() && free2.is_none() {
++                continue;
++            }
++            for manifold in &pair.manifolds {
++                // How deep its points are as the two shapes stand now: a body that came down on a table within the last
++                // step is in it before any contact of the two was solved.
++                let pos1 = manifold.subshape_pos1().prepend_to(&co1.pos);
++                let pos2 = manifold.subshape_pos2().prepend_to(&co2.pos);
++                let normal = pos1.rotation * manifold.local_n1;
++                let deep = manifold.points.iter().fold(0.0, |deep: Real, point| {
++                    deep.max((pos1 * point.local_p1 - pos2 * point.local_p2).dot(normal))
++                });
++                if !(deep > 0.0) {
++                    continue;
++                }
++                for (body, into) in [(free1, -normal), (free2, normal)] {
++                    let Some(body) = body else {
++                        continue;
++                    };
++                    // One give for the contacts of a body that press it one way: the deepest.
++                    match gives.iter_mut().find(|each| each.0 == body && each.1.dot(into) > 0.999) {
++                        Some(same) => same.2 = same.2.max(deep),
++                        None => gives.push((body, into, deep)),
++                    }
++                }
++            }
++        }
++        gives.sort_by(|one, other| one.0.cmp(&other.0));
++        Self(gives)
++    }
++}
++
++/// BaseHalf (0016): whether a contact is there only by what another contact of one of its bodies gives.
++///
++/// A body with a contact of depth `s` and normal `m` into it is `s m` from where it would be if that contact gave
++/// nothing. Along the plane of this contact, with normal `n`, that is `s (m - (m.n) n)`. Moved by that, a point of the
++/// contact that is a corner of the body is where the other shape may not be, and a point that is a corner of the other
++/// shape is where the body may not be. The contact is real where one of its points is still on both: the point on the
++/// other shape moved with the body, or the point on the body left where the other shape is. The body is moved by one and
++/// a half times the depth, and a point counts as on a shape within a quarter of the depth, so that a step lower than a
++/// quarter of what the contact gives is none.
++#[allow(clippy::too_many_arguments)]
++fn only_by_what_gives(
++    gives: &ContactGives,
++    manifold: &parry::query::ContactManifold<ContactManifoldData, ContactData>,
++    normal: crate::math::Vector,
++    body1: Option<crate::dynamics::RigidBodyHandle>,
++    body2: Option<crate::dynamics::RigidBodyHandle>,
++    co1: &crate::geometry::Collider,
++    co2: &crate::geometry::Collider,
++    world_pos1: &crate::math::Pose,
++    world_pos2: &crate::math::Pose,
++) -> bool {
++    use parry::query::PointQuery;
++    if gives.0.is_empty() || manifold.points.is_empty() {
++        return false;
++    }
++    for (first, body) in [(true, body1), (false, body2)] {
++        // The normal into this body's shape: the manifold's goes from the first shape to the second.
++        let into = if first { -normal } else { normal };
++        for &(_, gave, deep) in gives.of(body) {
++            let along = gave - into * gave.dot(into);
++            let size = along.length();
++            // A contact that presses the body the way this one does is its like, and moves nothing along it.
++            if size < 0.1 {
++                continue;
++            }
++            let moved = along * (1.5 * deep);
++            let within = 0.25 * deep * size;
++            let stays = manifold.points.iter().any(|point| {
++                let on1 = *world_pos1 * point.local_p1;
++                let on2 = *world_pos2 * point.local_p2;
++                let (own, other) = if first { (on1, on2) } else { (on2, on1) };
++                let (own_shape, other_shape) = if first { (co1, co2) } else { (co2, co1) };
++                other_shape.shape.distance_to_point(&other_shape.pos, other + moved, true) <= within
++                    || own_shape.shape.distance_to_point(&own_shape.pos, own - moved, true) <= within
++            });
++            if !stays {
++                return true;
++            }
++        }
++    }
++    false
++}
++
+ /// Raw pointer to the per-pair solver hints, shared across parallel update workers.
+ /// Safety: only sound if each thread accesses a disjoint set of hint slots.
+ pub(super) struct HintsPtr(pub(super) *mut u16);
+@@ -84,6 +219,8 @@
+     query_dispatcher: &dyn PersistentQueryDispatcher<ContactManifoldData, ContactData>,
+     awake_body_mask: &[bool],
+     hints_ptr: &HintsPtr,
++    // BaseHalf (0016): what each free body's contacts gave at the last step.
++    gives: &ContactGives,
+     #[cfg(not(feature = "parallel"))] transitions: &mut Vec<PairTransition>,
+     #[cfg(feature = "parallel")] snd: &std::sync::mpsc::Sender<PairTransition>,
+ ) -> u8 {
+@@ -436,6 +573,21 @@
+                 &mut num_selected,
+                 prediction_distance,
+             );
++
++            // BaseHalf (0016): a contact that is there only by what another contact of the body gives has no points.
++            if only_by_what_gives(
++                gives,
++                manifold,
++                manifold.data.normal,
++                rb_handle1,
++                rb_handle2,
++                co1,
++                co2,
++                &world_pos1,
++                &world_pos2,
++            ) {
++                num_selected = 0;
++            }
+ 
+             // Sort points lexicographically on the contact plane (in `local_n1`'s orthonormal-
+             // basis frame): picked empirically for pyramid stability over the alternatives.

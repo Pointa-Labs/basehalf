@@ -71,7 +71,9 @@ face of more than four corners, and two shapes that meet for the first time
 touch by the normal that parts them most; D230: one scene said in several
 ways does one thing, checked by scenes made from numbers; a solid's pieces
 are one shape of the solver; a contact has no point where one of its shapes
-is not; and a contact that slides is rubbed against its slip)
+is not; and a contact that slides is rubbed against its slip; D231: a body
+is not where the depth of its contacts puts it, so it slides over the line
+where two tables meet and stops at what stands above them)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
@@ -97,6 +99,7 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D228](../decisions.md#d228--a-moving-solid-touches-by-convex-pieces-cut-by-its-own-faces-and-the-report-says-a-body-that-touched-by-a-shape-near-it-new-2026-12-12)
 [D229](../decisions.md#d229--a-solid-stands-on-the-whole-of-a-face-of-more-than-four-corners-and-two-shapes-that-meet-for-the-first-time-touch-by-the-normal-that-parts-them-most-new-2026-12-12)
 [D230](../decisions.md#d230--one-scene-said-in-several-ways-does-one-thing-and-three-faults-that-six-hundred-scenes-showed-are-mended-new-2026-12-12)
+[D231](../decisions.md#d231--a-body-is-not-where-the-depth-of-its-contacts-puts-it-it-slides-over-the-line-where-two-tables-meet-new-2026-12-12)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -1933,6 +1936,43 @@ K)^-1 w`, which grows with `s` from nothing to the impulse that stops the
 slip; `s` is found by halving, forty times. A contact that sticks is solved
 as it was.
 
+The sixteenth, `0016-no-contact-by-what-another-gives.diff` (D231), is of
+Rapier's narrow phase and of its sweeps. A contact holds two bodies a little
+in each other: a body that lies on a table lies in it by what the contact
+gives, 2.4 micrometres for a body alone ([Limits](#limits)). The body is not
+there, and the solver's geometry took it to be. By those micrometres the
+body's side met the side of a second table that stands flush beside the
+first, a face that a body on the tables' top cannot reach. The contact was
+foreseen from 0.5 mm away with its normal against the slide, and the body
+stopped at the line where the two tables meet; with a gap between them it
+stopped as well, and a solid of several pieces lost way over the inner edges
+of a table that is one mesh (D195, D230).
+
+A contact that is there only by what another contact of the same body gives
+is given no solver contacts. Each contact that the last step found on a body
+that moves freely gives a normal `m` into the body and a depth `s`, taken as
+the two shapes stand now, so that a body that came down within the last step
+has its depth. The body is `s m` from where it would be if that contact gave
+nothing, and along the plane of another of its contacts, with normal `n`,
+that is `s (m - (m.n) n)`. That other contact is real where one of its
+points is still on both shapes when the body is moved so: the point on the
+other shape moved with the body, or the point on the body left where the
+other shape is. The body is moved by one and a half times the depth, and a
+point is on a shape within a quarter of the depth. A contact that presses
+the body within 6 degrees of the way the first does is its like, and is
+kept. So a side that meets a face only between a table's top and the depth
+the body lies in the table is not held by that face, and what stands above
+the table by more than a quarter of that depth, a step, a curb, or a wall,
+holds the body as it did.
+
+The sweep that keeps a fast body from passing through what it meets had the
+same fault: it swept the body from where it lies in the table, and stopped
+it for a step at the second table's side, once for each piece of a solid of
+pieces. Each fast body is swept from where it would be if its contacts gave
+nothing: moved, by each contact, along its normal by one and a half times
+its depth and twice the distance at which a sweep takes two shapes to have
+met.
+
 `patches/doubles/0001-bindings-in-doubles.diff` (D221) is applied after the
 bindings were written for double precision: the colours of Rapier's debug
 drawing, which stay single precision, given to JavaScript as doubles, and a
@@ -2048,6 +2088,9 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
   up to twelve ways ([one scene said in several
   ways](#one-scene-said-in-several-ways)), ran in 2 minutes on four cores
   where they took 6 before the pieces of a solid were one shape.
+- (D231) With the sixteenth patch the module is 2,384,092 bytes against
+  2,372,770. The six hundred scenes, now each in up to thirteen ways, run in
+  the same 2 minutes.
 
 ## The laws it keeps
 
@@ -2169,6 +2212,7 @@ each of these ways and held to what it did as written.
 - **Split:** each solid as several objects, each fixed to the first by `on`
   with its share of the mass.
 - **Floor:** the table as two boxes side by side.
+- **Tables** (D231): the table as two objects that stand flush side by side.
 - **Shifted, a quarter, turned, tilted:** the whole scene with its gravity
   moved; turned a quarter about z; turned 37.3 degrees and moved; turned
   about two axes and moved.
@@ -2200,8 +2244,8 @@ with no run that failed.
   on a body that is free rolled up to 1.1 mm in a second** (59): a contact
   gives by the mass it moves. Not mended ([Limits](#limits)).
 - **A plate with a hole or a tube went up to 6 hundredths less far over a
-  table of two boxes** (some 6): a solid of several pieces loses way over
-  the edges of a floor that is a mesh. Not mended ([Limits](#limits)).
+  table of two boxes** (some 6): a solid of several pieces lost way over the
+  edges of a floor that is a mesh. Mended by D231's sixteenth patch.
 
 With the three mended the same six hundred, held within 0.02 mm still,
 showed 67 differences in 32 scenes: 58 of a body under another, 36 of them
@@ -2213,6 +2257,14 @@ and what its contacts give: so held, the six hundred show 34 differences in
 check names those two as known limits and counts every other difference as a
 fault.
 
+**Since D231** the solid of pieces goes over a mesh as over a box, and the
+table is also said as two objects. The six hundred, each in up to thirteen
+ways, show 42 differences in 15 scenes: 40 of a ball on a free body, and 2
+of a body let go over the line where the two tables meet, which comes down
+on both at once, is held by one of them first, rocks, and ends 0.07 and 0.08
+mm to the side ([Limits](#limits)). The check names those two as known
+limits.
+
 ## Limits
 
 - A body is rigid. A moving solid of more than 4,000 triangles, or of more
@@ -2221,36 +2273,43 @@ fault.
   ([the shape that touches](#the-shape-that-touches), D228): what stands
   close to such a body may touch it where its solid would not, which a note
   says of each that touched. A body of fewer faces touches by its solid.
-- **The seams of a body's pieces** (D228, not measured): two pieces of one
-  solid that share a face lie flush, and a corner that slides over their
-  seam may catch on it, as on the seam between two fixed objects below.
+- **The seams of a body's pieces** (D228; measured with D231): two pieces of
+  one solid that share a face lie flush. A box of 12 mm that slides 68 mm
+  over the top of a plate of pieces, across the planes that cut it, is
+  within 0.002 mm of where the law puts it, as on a plate that is one piece.
 - **A contact is held by four of its points** (Rapier's, not changed): of
   the points a contact has, the solver takes the deepest, the one farthest
   from it, and the two farthest to each side of the line between those. A
   body that stands on a face of many corners is held by four of them that
   lie far apart, which is less than the face where its weight lies over the
   rest: not measured.
-- **A solid of several pieces over the edges of a mesh** (D230, found, not
-  fixed): a floor made of more than one step is a mesh of triangles. A
-  convex solid slides over the edges between its triangles as over a face. A
-  solid of several convex pieces does not: on a slope of 30 degrees a plate
-  with a round hole went 98.78 mm in 0.3 s across the line where a table's
-  two boxes meet, where the law and the same plate on a table of one box
-  give 106.00, and 105.20 along that line. A box on the same table went
-  106.00.
-- **A seam between two fixed objects** (D195, not fixed): a block that
-  slides from one fixed object onto another catches on the edge of the
-  second, though the two are flush. A body rests some micrometres into what
-  it lies on, so its leading edge meets the second object's face below its
-  top; the solver foresees the contact from 0.5 mm away and takes it on that
-  face, against the slide. Measured on a slope of 22 degrees: a block of
-  30 mm stopped at a gap of 1 or 0.2 mm, passed a gap of 0.05 mm late, and
-  slowed to half its speed where the two touch; the second object 0.05 mm
-  lower lets it pass, still slowed. Rounded corners do not change it (the
-  contact of a round shape is clipped by its faces). BaseHalf's Rapier has a
-  hook that may change a contact's normal before the solver takes it (D205),
-  and no rule of the engine changes it yet. A surface a body slides over is
-  one object, or the second lies lower.
+- **A seam between two fixed objects, and the edges of a mesh** (D195 and
+  D230, fixed by D231's sixteenth patch, [Rapier, built from its
+  source](#rapier-built-from-its-source)): a block that slid from one fixed
+  object onto another stopped at the line where the two meet, though they
+  are flush, and at a gap of 0.2 or 1 mm between them; a plate with a round
+  hole, a solid of several pieces, went 98.78 mm where the law gives 106.00
+  across the line where the two boxes of one table meet. Each met a face by
+  the micrometres it lies in the table it is on. On a slope of 30 degrees,
+  in 0.3 s, a box, a prism of six sides, and the plate with a hole now go
+  over the line where two tables meet within 0.001 mm of the law's 105.997,
+  over a gap of 0.2 or 1 mm the same, and the plate over the mesh the same.
+  A second table 0.01 or 0.5 mm higher, a wall, and a curb of 0.1 mm stop
+  the box where its front meets them.
+- **What the sixteenth patch lets pass** (D231): a step lower than a quarter
+  of what the body's contact with its table gives, 0.6 micrometres for a
+  body alone. A body that a heavy load presses deep into what it lies on ("A
+  contact gives by the mass it moves", below) passes a step as much higher.
+  A body that comes down on a table has its depth from that step on; one
+  that meets a table's side in the very step in which it first touches
+  another shape is held by that side for the step.
+- **A body that comes down on two fixed objects at once** (D231, found, not
+  fixed): the solver takes the contacts of two pairs one after the other,
+  and the first takes most of the blow. An angle of 47 g let go 1.5 mm above
+  the line where two tables meet was held by 6.87 on one table and 0.66 on
+  the other in the step it landed, rocked by 0.4 degrees, and came to rest
+  0.07 mm to the side of where it comes to rest on one table. The same on
+  the solver before the sixteenth patch.
 - **A cylinder that rolls on its side** (D197, fixed by D222). parry, by
   which Rapier finds contacts, kept the points of a contact of two convex
   shapes as points of the two shapes, each riding its shape, until the
@@ -2902,6 +2961,19 @@ fault.
     degrees, on a slope of 39 degrees down a direction 75 degrees from x
     with a mean friction of 0.475, is where Coulomb's law puts it after 0.3
     s, 114.8 mm down the slope, within 0.05 mm.
+86. (D231) On a slope of 30 degrees with a friction of 0.3, a box of 30 by
+    24 by 4 mm, a prism of six sides, and a plate with a round hole, each 45
+    mm before the line where two tables that are objects of their own meet
+    flush, are 105.997 mm on after 0.3 s, as Coulomb's law takes them over
+    one table, within 0.01 mm and no more to the side. The box is so over a
+    gap of 0.2 mm and of 1 mm between the tables, and goes as far or up to
+    0.1 mm farther onto a table 0.05 mm lower.
+87. (D231) The plate with a hole is so over the line where the two boxes of
+    one table meet.
+88. (D231) The box stops with its front at a table 0.01 mm or 0.5 mm higher
+    than its own, at a wall that stands on its table, and at a curb of 0.1
+    mm: it went 45 mm within 0.01, and the report gives its contact with
+    what stopped it.
 
 ## Verification
 
@@ -2995,6 +3067,9 @@ fault.
 - One scene said in several ways (D230): criteria 82 to 85 in
   `basehalfWorldSameScene.test.ts`, with the scenes and the ways in
   `basehalfWorldSameScene.ts` beside it.
+- The line where two tables meet (D231): criteria 86 to 88 in
+  `basehalfWorldSeams.test.ts`; the table as two objects is one of the ways
+  of criterion 82.
 - The shape a moving solid touches by (D228): criterion 80 in
   `basehalfWorldConvexPieces.test.ts`, the pieces of solids given as
   triangles, and in `basehalfWorldTouchShapes.test.ts`, each scene a world

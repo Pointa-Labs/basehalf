@@ -13,7 +13,7 @@ import { baseHalfSameSceneFindings, baseHalfSameSceneOf, baseHalfSameSceneWent, 
  * One scene said in several ways does one thing (docs/specs/world-physics.md,
  * "One scene said in several ways", D230; criteria 82 to 85). The scenes of
  * sixty numbers, each as it is written against its law and against itself
- * said in up to eleven other ways; and the three scenes whose faults the
+ * said in up to twelve other ways; and the three scenes whose faults the
  * first six hundred showed, each held to its law.
  */
 suite('BaseHalf worlds: one scene said in several ways does one thing (D230)', function () {

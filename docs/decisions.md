@@ -14685,3 +14685,61 @@ still stops at the seam (D195): met again here, on the solver before this decisi
 a scene is said. The bound of 64 pieces (D228) was set by what a piece cost as a shape of its own; as one shape a piece
 costs some seventh of that, and the bound was not measured again. Scenes of joints, motors, belts, and circuits are not
 made yet: the check is of bodies that rest, fall, slide, and stack.
+
+## D231 — A body is not where the depth of its contacts puts it: it slides over the line where two tables meet (NEW, 2026-12-12)
+
+**Asked**, by the owner, after D230's report, on 2026-12-12: "我们下一步做什么能让我们这个项目提升100倍？" What was proposed in answer: to
+hold the engine to the mistakes that people who build hardware have really made, twenty of them first; and before that
+to mend the one fault left that is wrong in kind, a body that stops at the line where two tables meet. The owner: "可以".
+
+**What was wrong** (D195, written then as a limit). A contact holds two bodies a little in each other: a body that lies
+on a table lies 2.4 micrometres in it. The solver's geometry took the body to be there. By those micrometres its side
+met the side of a second table that stands flush beside the first, a face no body on the tables' top can reach. The
+contact was foreseen from 0.5 mm away with its normal against the slide. On a slope of 30 degrees a box, a prism, and a
+plate with a hole each stopped at the line where two tables meet, and at a gap of 0.2 or 1 mm between them. The plate, a
+solid of several pieces, lost 7 mm of 106 over the line where the two boxes of one table meet (D230's second limit): the
+same fault at the edges of a mesh. Any conveyor of several plates, any slide onto a tray, met it.
+
+**Decision.** `0016-no-contact-by-what-another-gives.diff`, of Rapier ([world physics, "Rapier, built from its
+source"](specs/world-physics.md#rapier-built-from-its-source)).
+
+- **A contact that is there only by what another contact of the same body gives is no contact.** A contact of depth `s`
+  and normal `m` into a body leaves the body `s m` from where it would be if it gave nothing; along the plane of another
+  contact, with normal `n`, that is `s (m - (m.n) n)`. That other contact is kept where one of its points is still on
+  both shapes when the body is moved so, one and a half times over, a point being on a shape within a quarter of the
+  depth; else it has no solver contacts. The depths are those of the contacts the last step found, taken as the shapes
+  stand now, so that the rule does not depend on the order of the pairs.
+- **A fast body is swept from where it would be if its contacts gave nothing.** The sweep that keeps a body from passing
+  through what it meets stopped each piece of the plate at the second table's side for a step: 4.6 mm lost of 106 with
+  the first half alone.
+- **The table as two objects** is one more way a scene is said in the check of D230, the thirteenth.
+
+**Not chosen.** To make the contacts stiffer, so that a body lies less deep: the depth would be smaller and the fault
+the same, since two faces that are flush meet at any depth. To take all fixed objects as one mesh: each object's own
+friction, its belt, and its name in the report belong to its shape, and the plate lost way over the edges of one mesh as
+well. To round the corners of what touches: the contact of a round shape is clipped by its faces (D195). To turn the
+normal of such a contact to the table's: the contact is not there, and a normal that is turned still holds the body
+where no shape is.
+
+**Checked.** On a slope of 30 degrees with a friction of 0.3, after 0.3 s, where Coulomb's law gives 105.997 mm: the box
+105.997 over the line where two tables meet (it stopped after 45.0), the prism 105.997, the plate with a hole 105.997
+(101.36 with the narrow phase's half alone), the box over a gap of 0.2 and of 1 mm 105.997, onto a table 0.05 mm lower
+106.030, onto one 0.0001 mm higher 105.997; the plate over the line of one table's two boxes 105.998 (98.78 before). A
+table 0.01 or 0.5 mm higher, a wall, and a curb of 0.1 mm stop the box after 45.000. A box that slides 68 mm over the
+top of a free plate of several pieces is where it is on a plate of one piece, within 0.002 mm of the law. The six
+hundred scenes of D230, each now in up to thirteen ways: 42 differences in 15 scenes, 40 of the ball on a free body and
+2 of the limit below, where D230 left 34 in 15 with the pieces over a mesh among them; in 2 minutes on four cores, as
+before. The module is 2,384,092 bytes against 2,372,770, and built twice it is the same bytes. The Node suite of the
+worlds and boards: 484 passing, none failing, no test of before changed.
+
+**Tests.** `basehalfWorldSeams.test.ts`, through the command: the box, the prism, and the plate over the line where two
+tables meet, the box over the gaps and onto a lower table (criterion 86); the plate over the line of one table's two
+boxes (87); the box stopped by a higher table, a wall, and a curb, with the report's contact (88).
+`basehalfWorldSameScene.test.ts` runs its sixty scenes with the table as two objects among the ways (82).
+
+**Not done here.** A body that comes down on two fixed objects at once is held by one of them first and rocks: an angle
+let go over the line ended 0.07 mm to the side, on the solver before this patch as after it, since the solver takes the
+contacts of two pairs one after the other; the check names it as a known limit, with the ball on a free body. A step
+lower than a quarter of what a contact gives, 0.6 micrometres for a body alone, lets a body pass, and a body that a load
+presses deep passes one as much higher (D210's limit, measured in D230, still not mended). The twenty mistakes of real
+hardware are the next work, and no part of this decision.
