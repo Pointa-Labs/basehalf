@@ -14743,3 +14743,48 @@ contacts of two pairs one after the other; the check names it as a known limit, 
 lower than a quarter of what a contact gives, 0.6 micrometres for a body alone, lets a body pass, and a body that a load
 presses deep passes one as much higher (D210's limit, measured in D230, still not mended). The twenty mistakes of real
 hardware are the next work, and no part of this decision.
+
+## D232 — Lights in a row carry one current: the solve tries a dark light whose ends nothing reaches, and the levels light a light through the others (NEW, 2026-12-12)
+
+**Found** by the blind builds of real failures that D231 names as the next work, agreed by the owner with "可以": an agent
+who built a relay module as it is, its optocoupler's light and its indicator light in a row from 5 V through 1 kΩ to a
+pin, found that the two carried nothing while the pin was low, and that a diode with a light in a row had the finding
+`dim` at 0 V. The agent stood the two in as one light of their summed voltage. Rebuilt alone: two red lights in a row
+behind 330 Ω on 5 V carried nothing, and three as well; one light alone carried its current. Wrong in kind, not in
+degree: any build with two junctions in a row on one way, an optocoupler behind an indicator, a diode before a light, a
+string of lights, was dark and drew nothing, and said nothing of it.
+
+**What was wrong.** The solve guesses the piece of each light and changes a guess that its answer contradicts ([board
+running, "The solve"](specs/board-running.md#the-solve)). A dark light is shown dark by the voltage across it, below its
+first point's. With two lights in a row both dark, the node between them is reached by nothing and has no voltage, so
+neither guess is contradicted, and the answer stood. The levels had the same hole: the net between the two had no level,
+so neither light was lit by its levels, and a `dim` light among them was no finding.
+
+**Decision.**
+
+- **The solve tries them** ([the solve](specs/board-running.md#the-solve)). Where an answer contradicts no guess, the
+  dark lights that lead from a reached node, through nodes that nothing reaches, to a reached node are taken on their
+  first piece, and the answer to that says which conduct. A set of guesses that was seen is not made again, so the
+  changes end. A light on nodes that no way leads through from a source stays dark, as before.
+- **The levels light a light through the others** ([the circuit](specs/board-running.md#the-circuit)): a high reaches a
+  light's anode through the lights before it, a low its cathode through the lights after it. The levels of the nets
+  between them are not so made: what comes through a light is short of a level by its forward voltage.
+- **`dim` gives the voltage that drives its way** where a side of the light is reached by nothing without it: that
+  across a gigaohm in its place.
+
+**Not chosen.** To make the node between two lights reached by a leak of a gigaohm to the ground: it would give the node
+a voltage and change every other answer by nanoamperes, where only the guesses were wrong. To try every dark light on
+its first piece from the start: a light on nodes nothing can drive would wake and go dark on every solve.
+
+**Checked.** With this change, on a board of an ATmega328P with 1 kΩ from 5 V: two lights of 1.2 and 2 V in a row to a
+pin held low carry 2.1 mA (nothing on `d3dd5dcce`), as the relay module's input does, its optocoupler's light and its
+indicator light in a row from 5 V to the pin; to the ground 2.15 mA; a diode and a light 2.78 mA; three lights 1.8 mA,
+each lit. Two blue lights carry 0.289 mA and are each `dim`, with 3.16 V driving each way; three blue lights are dark
+and `dim`, with 1.31 V; two back to back carry nothing. Node suite of the worlds and boards: 484 passing; Electron 502
+and 509 passing; the solver's own tests and the currents' tests pass with the new ones.
+
+**Tests.** `basehalfBoardDc.test.ts`: lights in a row carry one current from any guess, and stay dark where their supply
+cannot light them or they face each other (criterion 158). `basehalfBoardCurrents.test.ts`: two lights in a row from a
+pin are lit by their levels and their current, and two blue ones are `dim` (159).
+
+**Not done here.** What else the blind builds found is the subject of their report, not of this decision.

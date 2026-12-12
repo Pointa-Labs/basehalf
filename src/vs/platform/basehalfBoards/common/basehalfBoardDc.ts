@@ -338,6 +338,69 @@ function sameStructure(one: readonly BaseHalfBoardDcElement[], other: readonly B
 }
 
 /**
+ * The dark lights of an answer that it does not show to be dark (D232): those
+ * with an end that no source reaches, in a group of such nodes that lights,
+ * resistors, and sources join, into which one of them leads from a node that is reached and
+ * out of which one leads to a node that is reached. A light on nodes that
+ * nothing can drive a current through is dark, and is not among them.
+ */
+function unshownLights(elements: readonly BaseHalfBoardDcElement[], modes: readonly BaseHalfBoardDcMode[], pieces: readonly number[], volts: IBaseHalfBoardDcVolts): number[] {
+	const dark = pieces.filter(index => {
+		const element = elements[index];
+		return element.is === 'light' && modes[index] === 'off' && (!volts.has(element.a) || !volts.has(element.k));
+	});
+	if (dark.length < 2) {
+		return [];
+	}
+	// The groups of nodes that nothing reaches.
+	const group = new Map<string, string>();
+	const of = (node: string): string => {
+		const next = group.get(node);
+		if (next === undefined || next === node) {
+			return node;
+		}
+		const root = of(next);
+		group.set(node, root);
+		return root;
+	};
+	const ends = (index: number) => {
+		const element = elements[index] as BaseHalfBoardDcElement & { readonly is: 'light' };
+		return [element.a, element.k] as const;
+	};
+	// Whatever else lies between two nodes that nothing reaches carries a current as soon as one is driven through them.
+	const between = (element: BaseHalfBoardDcElement): readonly [string, string] | undefined =>
+		element.is === 'light' ? [element.a, element.k] : element.is === 'resistor' ? [element.a, element.b] : element.is === 'source' ? [element.plus, element.minus] : undefined;
+	for (const element of elements) {
+		const pair = between(element);
+		if (!pair) {
+			continue;
+		}
+		for (const node of pair) {
+			if (!volts.has(node) && !group.has(node)) {
+				group.set(node, node);
+			}
+		}
+		if (!volts.has(pair[0]) && !volts.has(pair[1])) {
+			group.set(of(pair[0]), of(pair[1]));
+		}
+	}
+	const into = new Set<string>(), out = new Set<string>();
+	for (const index of dark) {
+		const [a, k] = ends(index);
+		if (volts.has(a)) {
+			into.add(of(k));
+		} else if (volts.has(k)) {
+			out.add(of(a));
+		}
+	}
+	return dark.filter(index => {
+		const [a, k] = ends(index);
+		const root = of(volts.has(a) ? k : a);
+		return into.has(root) && out.has(root);
+	});
+}
+
+/**
  * Works out a circuit at rest. `guess` is the piece of each element to begin
  * with, as a solve before found it, and `rounds` how many sets of equations
  * are solved at most before the circuit is said not to come to rest: four
@@ -394,11 +457,28 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
 				wrong.push({ index, ...verdict });
 			}
 		}
-		if (wrong.length === 0) {
-			return { solution: { volts: worked.volts, amps: worked.amps, modes, rounds: round, usable: worked.usable, ...key !== undefined ? { plan } : {} } };
-		}
 		const seenSoFar = seen ??= new Set<string>();
 		const changedSoFar = changed ??= new Set<number>();
+		if (wrong.length === 0) {
+			// A dark light with an end that no source reaches is not shown dark by this answer: no voltage is across it to hold
+			// against its first point's, as across each of two lights in a row, whose middle node nothing reaches while both are
+			// dark. The dark lights that lead from a node that is reached, through nodes that are not, to one that is are taken
+			// to conduct, on their first piece, and the answer to that says which of them do: one whose current would run back
+			// goes dark again. Guesses that were seen are not made again, so this ends (D232).
+			const unshown = round < rounds ? unshownLights(elements, modes, pieces, worked.volts) : [];
+			if (unshown.length > 0) {
+				const before = modes.join();
+				const woken = [...modes];
+				unshown.forEach(index => woken[index] = 0);
+				if (!seenSoFar.has(woken.join())) {
+					seenSoFar.add(before);
+					modes.splice(0, modes.length, ...woken);
+					unshown.forEach(index => changedSoFar.add(index));
+					continue;
+				}
+			}
+			return { solution: { volts: worked.volts, amps: worked.amps, modes, rounds: round, usable: worked.usable, ...key !== undefined ? { plan } : {} } };
+		}
 		if (round >= rounds) {
 			return { problem: { is: 'unsettled', elements: [...new Set([...changedSoFar, ...wrong.map(each => each.index)])].sort((a, b) => a - b) } };
 		}

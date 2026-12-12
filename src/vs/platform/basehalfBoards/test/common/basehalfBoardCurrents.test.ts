@@ -290,6 +290,21 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 		}
 	});
 
+	test('lights in a row are lit by the levels at their ends and by the current they carry, and are dim together where it is too little (D232)', () => {
+		// D1 and a second light D2 in a row from PB5 through R1 to the ground: the net between them has no level of its own, and the
+		// levels light both by the high at D1's anode and the low at D2's cathode. Both carry one current.
+		const row = (colour: string) => board(text => text.replace('"value": "red"', `"value": "${colour}"`)
+			.replace('{ "name": "R2"', `{ "name": "D2", "footprint": "0603", "at": [13, 8], "value": "${colour}", "pins": { "A": 1, "K": 2 }, "model": { "is": "led", "amps": 0.02 } },\n{ "name": "R2"`)
+			.replace('"U1.GND", "D1.K"', '"U1.GND", "D2.K"').replace('"R1.2", "D1.A"] }', '"R1.2", "D1.A"] },\n{ "name": "MID", "pins": ["D1.K", "D2.A"] }'));
+		const red = run(row('red'));
+		const D1 = red.currents?.parts?.D1, D2 = red.currents?.parts?.D2;
+		assert.deepStrictEqual([red.ok, red.findings, red.lights.D1?.times, red.lights.D2?.times, D1?.amps === D2?.amps, (D1?.amps ?? 0) > 0.002 && (D1?.amps ?? 0) < 0.004], [true, [], 2, 2, true, true]);
+		// Two blue lights ask 5.14 V together at 1 mA, more than 5 V: each is dim, and what drives its way is the 5 V less what the
+		// other takes as it begins to conduct.
+		const blue = run(row('blue'));
+		assert.deepStrictEqual([blue.ok, blue.findings.map(finding => [finding.kind, finding.where]), blue.lights.D1?.times, blue.lights.D2?.times], [false, [['dim', 'D1'], ['dim', 'D2']], 0, 0]);
+	});
+
 	test('a chip whose supply is below what its clock needs is low supply, with both figures and the fix (D170)', () => {
 		// The ATmega328P of the board at 8 MHz needs 1.8 + (8 - 4) / 6 * 0.9 = 2.4 V: on 2.2 V it is low, and 2.2 V runs it to
 		// 4 + 6 * 0.4 / 0.9 = 6.667 MHz, which the fix rounds down.

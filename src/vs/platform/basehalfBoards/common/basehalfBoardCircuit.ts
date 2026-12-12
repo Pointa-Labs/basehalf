@@ -785,14 +785,30 @@ function solveWithSwitches(circuit: IBaseHalfBoardCircuit, pinStates: ReadonlyMa
 		return known;
 	};
 
-	const lit = new Set<string>();
-	for (const part of circuit.parts) {
-		if (part.model.is !== 'led') {
-			continue;
+	// Lights in a row light each other's way (D232): a high reaches a light's anode through the lights before it, each from its
+	// anode to its cathode, and a low its cathode through the lights after it. Only a light's own lighting is by this: the
+	// level of a net is not, since what comes through a light is short of a level by the light's forward voltage.
+	const leds = circuit.parts.filter(part => part.model.is === 'led').map(part => ({ part, a: nodeOf(part, 'A'), k: nodeOf(part, 'K') }));
+	const throughLights = (node: string, high: boolean, own: IBaseHalfBoardCircuitPart, seen = new Set<string>([node])): boolean => {
+		for (const { part, a, k } of leds) {
+			const from = high ? k : a, to = high ? a : k;
+			if (part === own || from !== node || a === k || seen.has(to)) {
+				continue;
+			}
+			seen.add(to);
+			const beyond = reach(to);
+			if ((high ? beyond.high && !beyond.low : beyond.low && !beyond.high) || (!beyond.high && !beyond.low && throughLights(to, high, own, seen))) {
+				return true;
+			}
 		}
-		const anode = reach(nodeOf(part, 'A')), cathode = reach(nodeOf(part, 'K'));
+		return false;
+	};
+	const lit = new Set<string>();
+	for (const { part, a, k } of leds) {
+		const anode = reach(a), cathode = reach(k);
+		const high = anode.high || (!anode.low && throughLights(a, true, part)), low = cathode.low || (!cathode.high && throughLights(k, false, part));
 		// A side that both levels reach, as one on a net two drivers fight over, has no level that lights a light.
-		if (anode.high && !anode.low && cathode.low && !cathode.high) {
+		if (high && !anode.low && low && !cathode.high) {
 			lit.add(part.name);
 			if (anode.driven && cathode.driven) {
 				findings.push({ kind: 'no resistor', where: part.name, message: `"${part.name}" is lit with no resistor on its way: its two sides are driven high and low.` });

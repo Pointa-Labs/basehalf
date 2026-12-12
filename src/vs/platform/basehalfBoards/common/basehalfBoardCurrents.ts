@@ -27,6 +27,9 @@ import { baseHalfBoardSensorVolts } from './basehalfBoardSensors.js';
  * measures and the lights that are lit.
  */
 
+/** A resistance that stands for an open place and carries next to nothing: a gigaohm. */
+const OPEN_OHMS = 1e9;
+
 /** What the report says of a supply: the most it gave and when, its average, and how long a battery lasts at it. */
 export interface IBaseHalfBoardRunSupplyCurrent {
 	readonly amps: number;
@@ -4022,7 +4025,15 @@ export class BaseHalfBoardCurrents {
 	private driveOf(placed: readonly { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[], index: number, light: Extract<BaseHalfBoardDcElement, { is: 'light' }>): number | undefined {
 		const without = solveBaseHalfBoardDc(placed.filter((_, other) => other !== index).map(each => each.element));
 		const a = without.solution?.volts.get(light.a), k = without.solution?.volts.get(light.k);
-		return a !== undefined && k !== undefined ? a - k : undefined;
+		if (a !== undefined && k !== undefined) {
+			return a - k;
+		}
+		// A side that nothing reaches without it, as the node between two lights in a row: the voltage across a resistance in its
+		// place that carries next to nothing, so that the other lights of its way are at the voltage at which they begin to
+		// conduct (D232).
+		const open = solveBaseHalfBoardDc(placed.map((each, other) => other === index ? { is: 'resistor' as const, a: light.a, b: light.k, ohms: OPEN_OHMS } : each.element));
+		const openA = open.solution?.volts.get(light.a), openK = open.solution?.volts.get(light.k);
+		return openA !== undefined && openK !== undefined ? openA - openK : undefined;
 	}
 
 	/** A resistor alone on a light's way: between the light and a net of no other part, with its ohms. */

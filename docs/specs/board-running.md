@@ -129,6 +129,7 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D211](../decisions.md#d211--the-circuits-report-tells-the-truth-a-freewheels-current-is-its-diodes-a-winding-cut-off-goes-somewhere-a-power-up-is-held-to-its-supply-a-parts-output-is-measured-from-its-own-ground-and-a-part-has-power-by-the-solve-new-2026-12-01),
 [D212](../decisions.md#d212--a-chip-does-what-its-silicon-does-and-says-what-the-run-does-not-run-its-eeprom-its-watchdog-the-rp2040s-usb-boot-and-usb-as-a-host-reads-it-new-2026-12-01),
 [D213](../decisions.md#d213--a-parts-registers-are-as-wide-as-its-data-sheet-says-and-a-part-that-keeps-time-counts-it-on-its-crystal-and-its-battery-new-2026-12-01)
+[D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -499,9 +500,16 @@ not draw copper and takes no time for it.
   diode whose rail a divider to the ground also reached gave nothing at
   7.1 V, and a chip behind it had `no power` while the currents ran it.
 - An LED is on while its anode's net is high and its cathode's low, by
-  whatever way the levels come. Where the
-  [currents](#the-currents-of-a-run) are worked out, its current decides
-  in their place ([a light that is lit](#a-light-that-is-lit)).
+  whatever way the levels come. Lights in a row light each other's way
+  (D232): a high reaches a light's anode through the lights before it, each
+  from its anode to its cathode, and a low reaches its cathode through the
+  lights after it, where nothing else gives the net between them a level.
+  The levels of those nets are not so made: what comes through a light is
+  short of a level by the light's forward voltage. Before D232 the net
+  between two lights in a row had no level, so neither light was lit by its
+  levels, and a `dim` light among them was no finding. Where the
+  [currents](#the-currents-of-a-run) are worked out, its current decides in
+  their place ([a light that is lit](#a-light-that-is-lit)).
 - The circuit is worked out again whenever an output of the microcontroller
   changes, a button is pressed or let go, and at the start.
 
@@ -2586,6 +2594,21 @@ than its rating is a finding.
   changing, with the parts whose guesses did, and is not worked out.
   Equations that have no single answer, which the rules above leave no way
   to, would be `unsettled` too, at the first supply.
+- **A dark light whose ends nothing reaches** (D232). An answer shows a dark
+  light to be dark by the voltage across it, below its first point's; a
+  light with an end that no source reaches has none. So are two lights in a
+  row while both are dark: the node between them is reached by nothing, and
+  neither guess is contradicted. Where an answer contradicts no guess, the
+  dark lights that lead from a node that is reached, through nodes that
+  nothing reaches (joined by lights, resistors, and sources), to a node that
+  is reached are taken on their first piece, and the answer to that says
+  which of them conduct: one whose current would run back goes dark again. A
+  set of guesses that was seen is not made again, so the changes end. A
+  light on nodes that no way leads through from a reached node stays dark.
+  Before D232 two red lights in a row behind 330 ohms on 5 V carried
+  nothing, where they carry 4 mA, and an agent's optocoupler, its light and
+  the module's indicator light in a row from 5 V to a pin, was dark and drew
+  nothing.
 - **What no source reaches.** A node that nothing leads from to a source
   (through resistors, a pressed button, a light that conducts, a pin
   that drives, the inside of a regulator) has no voltage, and what lies
@@ -3928,7 +3951,11 @@ drivers hold a net to different levels.
   where one resistor alone is on its way, between the light and a net of
   no other part, the fix names it with the ohms at which the light
   carries 1 mA, rounded down to two figures: "R4 is 470 ohms: at 390 ohms
-  or less D1 carries 1 mA." A light that its levels do not light, as one
+  or less D1 carries 1 mA." Where a side of the light is reached by
+  nothing without it, as the node between two lights in a row, the voltage
+  that drives its way is that across a resistance of a gigaohm in its
+  place, which leaves the other lights of its way at the voltage at which
+  they begin to conduct (D232). A light that its levels do not light, as one
   whose pin is low, is no finding, whatever it carries. This finding takes
   the place of D168's note beside a light that its levels light and that
   carries no current.
@@ -6270,11 +6297,22 @@ A row not yet kept is the next round's work, before any new part model
     at the first write that makes it other than 0, with its time; and the
     same request with a part that keeps time gives the same report twice,
     byte for byte.
+158. (D232) Two red lights in a row behind 330 ohms on 5 V carry 4 mA, the
+     node between them at 1.84 V, from any guess of their pieces; three on
+     12 V carry 18.3 mA, with the resistor before them or between them. Two
+     on 3.3 V, two face to face, and two back to back carry nothing, and
+     lights on nodes that no way leads through from a source stay dark.
+159. (D232) Two red lights in a row from a pin through a resistor to the
+     ground are lit by their levels and by their current, one current
+     through both, with no finding; two blue lights so, which ask more than
+     5 V together at 1 mA, are each `dim`.
 
 ## Verification
 
 - Unit tests of the circuit with a microcontroller played by a script:
   levels, weak and strong, the button, the LED, each finding.
+- Lights in a row (D232): criterion 158 in `basehalfBoardDc.test.ts`, 159 in
+  `basehalfBoardCurrents.test.ts`.
 - A test of the command with the adapter and the measured firmware, which
   is written in the test's folder as the lines of its HEX file with what it
   does beside it: criteria 1 to 5, and the same for an ATtiny85 behind a

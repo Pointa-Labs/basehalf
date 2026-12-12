@@ -266,4 +266,34 @@ suite('BaseHalf boards: the solve of a circuit at rest (D168, D170)', () => {
 		const divider = [source('VIN', 5), resistor('VIN', 'EN', 10000), resistor('EN', G, 10000), resistor('OUT', G, 330)];
 		assert.deepStrictEqual([solved([...divider, enabled('EN')]).modes[4], solved([...divider, enabled('EN', 3)]).modes[4]], ['regulating', 'off']);
 	});
+
+	test('lights in a row carry one current, though nothing reaches the nodes between them while they are dark (D232)', () => {
+		// Two reds of 1.8 V and 10 ohms behind 330 ohms on 5 V: (5 - 3.6) / (330 + 20) = 4 mA, and the middle node at 1.8 + 0.04 V.
+		// Both were left dark, the node between them having no voltage to hold against their first points'.
+		const two = solved([source('VCC', 5), resistor('VCC', 'A', 330), red('A', 'MID'), red('MID', G)]);
+		assert.deepStrictEqual([two.amps.map(value => to(value)), to(two.volts.get('MID')), two.modes.slice(2)], [[0.004, 0.004, 0.004, 0.004], 1.84, [0, 0]]);
+		// Three: (12 - 5.4) / (330 + 30) = 18.3333 mA; and with the resistor between the lights it is the same.
+		const three = solved([source('VCC', 12), resistor('VCC', 'A', 330), red('A', 'B'), red('B', 'C'), red('C', G)]);
+		assert.deepStrictEqual(three.amps.map(value => to(value)), [0.0183333, 0.0183333, 0.0183333, 0.0183333, 0.0183333]);
+		const between = solved([source('VCC', 12), red('VCC', 'B'), resistor('B', 'C', 330), red('C', 'D'), red('D', G)]);
+		assert.deepStrictEqual(between.amps.map(value => to(value)), [0.0183333, 0.0183333, 0.0183333, 0.0183333, 0.0183333]);
+		// From any guess to the one answer.
+		for (const guess of [['on', 'on', 'off', 'off'], ['on', 'on', 0, 'off'], ['on', 'on', 'off', 0], ['on', 'on', 0, 0]] as BaseHalfBoardDcMode[][]) {
+			const result = solveBaseHalfBoardDc([source('VCC', 5), resistor('VCC', 'A', 330), red('A', 'MID'), red('MID', G)], { guess });
+			assert.deepStrictEqual(result.solution?.amps.map(value => to(value)), [0.004, 0.004, 0.004, 0.004], JSON.stringify(guess));
+		}
+	});
+
+	test('lights in a row that their supply cannot light, or that face each other, stay dark and carry nothing (D232)', () => {
+		// Two reds on 3.3 V: their first points are 3.6 V together.
+		const low = solved([source('VCC', 3.3), resistor('VCC', 'A', 330), red('A', 'MID'), red('MID', G)]);
+		assert.deepStrictEqual([low.amps.map(value => Math.abs(value) < 1e-12), low.volts.get('A')], [[true, true, true, true], 3.3]);
+		// Face to face, and back to back: one of the two is the wrong way round whichever way the supply is.
+		const facing = solved([source('VCC', 5), resistor('VCC', 'A', 330), red('A', 'MID'), red(G, 'MID')]);
+		const backs = solved([source('VCC', 5), resistor('VCC', 'A', 330), red('MID', 'A'), red('MID', G)]);
+		assert.deepStrictEqual([facing.amps.map(value => Math.abs(value) < 1e-12), backs.amps.map(value => Math.abs(value) < 1e-12)], [[true, true, true, true], [true, true, true, true]]);
+		// A light on two nodes that nothing reaches is dark, as before: no way leads through it from a node that is reached.
+		const lone = solved([source('VCC', 5), resistor('VCC', G, 1000), red('X', 'Y'), red('Y', 'Z')]);
+		assert.deepStrictEqual([lone.amps.slice(2), lone.modes.slice(2), lone.volts.has('Y')], [[0, 0], ['off', 'off'], false]);
+	});
 });
