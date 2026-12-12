@@ -343,11 +343,11 @@ export interface IBaseHalfBoardRunReport {
 	/** The microcontroller, for a board that has one. */
 	/**
 	 * The microcontroller: its part, its kind, its clock, the spans it had power and its reset held it where those were not
-	 * the whole run; and for an RP2040 (D208), `hertz`, the system clock its firmware ran it at last, and a note where no host
-	 * answered its USB.
+	 * the whole run, and those its brown-out detector held it (D245); and for an RP2040 (D208), `hertz`, the system clock its
+	 * firmware ran it at last, and a note where no host answered its USB.
 	 */
 	readonly chip?: {
-		readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly hertz?: number; readonly note?: string; readonly powered?: readonly (readonly [number, number])[]; readonly reset?: readonly (readonly [number, number])[];
+		readonly part: string; readonly is: BaseHalfBoardChipKind; readonly clock: number; readonly hertz?: number; readonly note?: string; readonly powered?: readonly (readonly [number, number])[]; readonly reset?: readonly (readonly [number, number])[]; readonly brownOut?: readonly (readonly [number, number])[];
 		/** Each reset the chip made of itself, by its watchdog, with its time (D212). */
 		readonly resets?: readonly { readonly at: number; readonly cause: BaseHalfBoardChipResetCause }[];
 		/** Each block the run does not run that firmware used, at the first write that did, with the register and what is not run (D212). */
@@ -1422,6 +1422,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const readAs = new Map<string, boolean>();
 	const netAs = new Map<string, boolean>();
 	const chipReset = new BaseHalfBoardPowerSpans();
+	/** The spans its brown-out detector held the chip while it had power (D245). */
+	const chipBrownOut = new BaseHalfBoardPowerSpans();
 	let resetHeld = true;
 	/**
 	 * Its brown-out detector, where its fuses set it, and whether it holds the
@@ -2399,6 +2401,13 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			if (!chipOn && !supplied && chipPower.on) {
 				chipPower.down(at);
 			}
+			if (brownHolds !== chipBrownOut.on) {
+				if (brownHolds) {
+					chipBrownOut.up(at);
+				} else {
+					chipBrownOut.down(at);
+				}
+			}
 			if (pinHolds !== chipReset.on) {
 				if (pinHolds) {
 					chipReset.up(at);
@@ -2728,6 +2737,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 			return { reset: chipReset.report(ran, BASEHALF_BOARD_RUN_LIST_MOST, seconds) ?? [[0, seconds(ran)] as const] };
 		};
+		// The spans in which its brown-out detector held it while it had power, where it did (D245).
+		const heldByBrownOut = () => chipBrownOut.ever ? { brownOut: chipBrownOut.report(ran, BASEHALF_BOARD_RUN_LIST_MOST, seconds) ?? [[0, seconds(ran)] as const] } : {};
 		const poweredOf = (spans: BaseHalfBoardPowerSpans, never: boolean) => {
 			const said = never ? undefined : spans.report(ran, BASEHALF_BOARD_RUN_LIST_MOST, seconds);
 			return said ? { powered: said } : {};
@@ -2830,7 +2841,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					// The system clock its firmware ran it at last, for a chip whose firmware sets it from its crystal (D208).
 					...lastChip?.hertz !== undefined ? { hertz: lastChip.hertz } : {},
 					...rp2040 && chipPower.ever && !usbAnswered ? { note: `No host answered the USB of "${rp2040.name}": ${usbWired ? 'its USB_VDD had no power when it started' : 'its USB_DP and USB_DM are not both on nets'}, so its USB's CDC port, the Serial of the Arduino core, sent to nobody.` } : {},
-					...poweredOf(chipPower, neverPowered), ...heldInReset(),
+					...poweredOf(chipPower, neverPowered), ...heldInReset(), ...heldByBrownOut(),
 					// The resets it made of itself, and the blocks not run that its firmware used (D212).
 					...chipResets.length > 0 ? { resets: chipResets.slice(0, BASEHALF_BOARD_RUN_LIST_MOST) } : {},
 					...notRunSaid.length > 0 ? { notRun: notRunSaid } : {}

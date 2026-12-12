@@ -134,8 +134,11 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 		// 2 ohms across the battery: 3 x 2 / 3 = 2.0 V, below 2.675 V and above the 1.8 V that runs it.
 		const { report, causes } = run(browned(uno, ['2']), [{ part: 'SW1', at: 0.4, for: 0.2 }], 1);
 		// It starts 81.398 ms after its power comes and after the load lets go, and lights 0.25 s after each start.
-		assert.deepStrictEqual([kinds(report), report.chip?.powered, report.chip?.resets, causes, report.lights.D1.on],
-			[[], undefined, [{ at: 0.4, cause: 'brown-out' }], ['power', 'brown-out'], [[0.331398, 0.4], [0.931398, 1]]]);
+		assert.deepStrictEqual([kinds(report), report.chip?.powered, report.chip?.resets, report.chip?.brownOut, causes, report.lights.D1.on],
+			[[], undefined, [{ at: 0.4, cause: 'brown-out' }], [[0.4, 0.6]], ['power', 'brown-out'], [[0.331398, 0.4], [0.931398, 1]]]);
+		// At 4.3 V, BODLEVEL 100, 3 V holds it in reset for the whole run: it never starts, and the report says what held it.
+		const high = run(browned(', "fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFC" }', []), [], 1);
+		assert.deepStrictEqual([high.report.chip?.powered, high.report.chip?.brownOut, high.causes, high.report.lights.D1?.on], [undefined, [[0, 1]], [], []]);
 		// Without fuses its detector is off, as a chip comes: it runs on at 2.0 V, from its power-on at once, and its light is dim
 		// there, as 2.0 V less a red light's 1.7 V over 330 ohms is below the 1 mA at which a light is seen.
 		const off = run(browned('', ['2']), [{ part: 'SW1', at: 0.4, for: 0.2 }], 1);

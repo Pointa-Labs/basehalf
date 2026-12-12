@@ -789,7 +789,8 @@ the desk does.
   the supply's line and one that holds an enable low while the key is off,
   could give power though no button alone could, and the run sees it.
 - **The report** says the spans its `RESET` held the chip while it had
-  power, `chip.reset`, where it did (D204). It says each power-up and
+  power, `chip.reset`, where it did (D204), and those its brown-out
+  detector held it, `chip.brownOut` (D245). It says each power-up and
   power-down of the microcontroller:
   `chip` has `powered`, the spans in which it had power, each from a
   power-up (0 for one that had power at the start) to a power-down or the
@@ -2511,7 +2512,10 @@ it, each a number or its text in hexadecimal, as the Arduino core's
   falls below 1.8 V is a power-down, as before
   ([power over time](#power-over-time)), and a power-on says PORF. A reset
   it makes while the chip runs is in the report's `chip.resets`,
-  `{ "at": 0.400213, "cause": "brown-out" }`.
+  `{ "at": 0.400213, "cause": "brown-out" }`, and the spans it held the
+  chip while the chip had power are in `chip.brownOut`, as `chip.reset`
+  has those of `RESET`: `[[0, 1]]` for a chip set at 4.3 V on 3 V, which
+  never starts.
 - **Its start-up time.** Once every reset lets it go, a chip waits for the
   time-out its low fuse chooses and for its oscillator to start, and runs
   its first instruction then (P §13.2.2, p. 50): after its power-on, its
@@ -6647,7 +6651,8 @@ A row not yet kept is the next round's work, before any new part model
      levels, a running chip runs on; reset by a fall to 1.862 V, it stays
      held at 2.7 V, and starts 81.398 ms after 3 V comes back. With the
      engine's microcontroller at 16 MHz, its firmware finds BORF in MCUSR
-     after the reset, and its working memory kept.
+     after the reset, and its working memory kept. Set at 4.3 V on 3 V it
+     never starts, and `chip.brownOut` is the whole run.
 171. (D244) A supply of 5 V and 1 ohm that holds 0.1 A gives 0.1 A into
      16.74 ohms, and its report says `limited` from then; without its limit
      it gives 0.282 A. A motor of 2.5 ohms switched onto a USB port of 5 V

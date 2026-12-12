@@ -15012,7 +15012,8 @@ DS40002061B was too large to be fetched then.
   level less 25 mV to the moment it rises to the level and 25 mV, and from a power-up until then; the run moves to each
   crossing as the capacitors and windings carry the supply.
 - Held, the chip is as its `RESET` holds it. Its reset keeps the working memory and the EEPROM and sets BORF beside the
-  flags MCUSR had; below 1.8 V it is a power-down, as before. A reset while it ran is in `chip.resets`, `brown-out`.
+  flags MCUSR had; below 1.8 V it is a power-down, as before. A reset while it ran is in `chip.resets`, `brown-out`, and
+  the spans it held the chip in `chip.brownOut`, as `chip.reset` has those of `RESET`.
 - From every reset, a chip whose low fuse chooses a crystal (CKSEL 1000 to 1111) starts after its oscillator's start-up
   and 14 cycles and the time-out its CKSEL0 and SUT choose, at their typical figures at 5 V: an Uno's 0xFF, 16K cycles
   and 65 ms. The ATmega2560 takes the ATmega328P's table; other clocks and the ATtiny85 start at once.
