@@ -541,7 +541,7 @@ suite('BaseHalfAgentSkill', () => {
 				'| `logic` | `VCC`, `GND`, and the ports of its netlist you name | `netlist`, `top`, `amps` | 1 mA |', '"amps": 0.0001', 'errs toward a battery that lasts less',
 				'the frequency the chip runs at on the board', 'runs with all of its timing scaled by the ratio', 'sends at half its baud (4807 for 9600)',
 				'`from` and `to`', 'reported as bytes', 'with a `note` that says how many bytes went out on it', '0 for what is so before the run begins',
-				'the serial receiver is on and its pin, `PD0`', 'not what is left of the battery after the run',
+				'the serial receiver is on and its pin, `PD0`', 'what is left after the run is its `charge` in the report',
 				// The ATmega2560 (board running, "The ATmega2560", D183): the chip, its pins on its TQFP of 100 pins to copy, its
 				// serial ports and `pin` of a text, firmware above 128 KB, its figures, and how firmware is built.
 				'| `atmega328p`, `attiny85`, `atmega2560` |', 'firmware larger than 128 KB runs', '`tqfp100`',
@@ -558,7 +558,7 @@ suite('BaseHalfAgentSkill', () => {
 				'`arduino-cli compile --fqbn rp2040:rp2040:generic --output-dir build sketch`', '`build/sketch.ino.uf2`', '"pin": "U1.USB_DP"', 'on an `rp2040` I2C is `GPIO4` (SDA)',
 				'`GPIO26` to `GPIO29` against `ADC_AVDD`', 'waits for good',
 				// What a chip does of itself and USB as the run's host reads it (board running, "What a chip does of itself", "USB", D212).
-				'`clock`, `firmware`, and `eeprom` (below)', '1024 bytes on an `atmega328p`, 512 on an `attiny85`, and 4096 on an `atmega2560`', 'every byte 0xFF at the start of a run',
+				'`clock`, `firmware`, `eeprom`, and `fuses` (below)', 'sets its brown-out detector at 1.8, 2.7, or 4.3 V', '1024 bytes on an `atmega328p`, 512 on an `attiny85`, and 4096 on an `atmega2560`', 'every byte 0xFF at the start of a run',
 				'`build/sketch.ino.eep`', 'its upload writes only the program memory', '`"eeprom": "build/sketch.ino.eep"`', 'keeps its Arduino core\'s `EEPROM` in its flash',
 				'114.2 kHz on an `atmega328p`, 120.1 on an `attiny85`, and 122.4 on an `atmega2560`', '`WDTO_2S` resets an `atmega328p` 2.296 s after its last `wdt_reset()`',
 				'`chip.resets`', '`{ "at": 2.295916, "cause": "watchdog" }`', 'MCUSR says WDRF', 'set `MCUSR = 0` and call `wdt_disable()` first in `setup()`',

@@ -496,7 +496,8 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	const { usarts = [], twi, spi, adc } = table.build(cpu, clock);
 	steps.keep(timersOf.get(cpu) ?? []);
 	// What the chip before it keeps for it (D187, D212): its EEPROM always, and its working memory and MCUSR after a reset
-	// that is no power-on, which says its cause there beside the flags it had. A power-on says PORF alone.
+	// that is no power-on, which says its cause there beside the flags it had: EXTRF, WDRF, or BORF for its brown-out detector
+	// (D245). A power-on says PORF alone.
 	const description = BASEHALF_BOARD_CHIP_DESCRIPTIONS[kind];
 	const before = after && kept.get(after);
 	const reset = options?.reset ?? 'power';
@@ -510,7 +511,7 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	}
 	if (watchdog) {
 		const flags = before && reset !== 'power' ? before.cpu.data[watchdog.MCUSR] & watchdog.flags : 0;
-		cpu.data[watchdog.MCUSR] = reset === 'pin' ? flags | BASEHALF_BOARD_MCUSR.EXTRF : reset === 'watchdog' ? flags | BASEHALF_BOARD_MCUSR.WDRF : BASEHALF_BOARD_MCUSR.PORF;
+		cpu.data[watchdog.MCUSR] = reset === 'pin' ? flags | BASEHALF_BOARD_MCUSR.EXTRF : reset === 'watchdog' ? flags | BASEHALF_BOARD_MCUSR.WDRF : reset === 'brown-out' ? flags | BASEHALF_BOARD_MCUSR.BORF : BASEHALF_BOARD_MCUSR.PORF;
 	}
 	if (description.eeprom) {
 		giveBaseHalfBoardEeprom(cpu, clock, description.eeprom, eeprom);

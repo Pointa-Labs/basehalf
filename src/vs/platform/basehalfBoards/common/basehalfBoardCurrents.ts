@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { BASEHALF_BOARD_BATTERY_SHARE, BASEHALF_BOARD_MILLIAMPERE_HOURS, baseHalfBoardBatteryShare, baseHalfBoardBatteryVolts } from './basehalfBoardBattery.js';
 import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO_TURNING, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves, baseHalfBoardServoFigures } from './basehalfBoardActuators.js';
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc, baseHalfBoardDcOver } from './basehalfBoardDc.js';
@@ -36,6 +37,9 @@ export interface IBaseHalfBoardRunSupplyCurrent {
 	readonly at?: number;
 	readonly average?: number;
 	readonly hours?: number;
+	/** A battery with a curve: what it holds at the end, in milliampere-hours, and its open-circuit voltage then (D243). */
+	readonly charge?: number;
+	readonly volts?: number;
 	/** Its most where it is a pulse its lead turned, with its width (D211). */
 	readonly note?: string;
 }
@@ -507,6 +511,13 @@ export class BaseHalfBoardCurrents {
 	private since = 0;
 	/** What each supply gave over the time of the states that are worked out, and that time, and the time of those that are not. */
 	private readonly charge: number[];
+	/**
+	 * The batteries with a curve (D243): the place of each among the supplies,
+	 * its curve, what it had given from full at the start in milliampere-hours,
+	 * the voltage of its highest pin over its 0 V, and its share of its full
+	 * voltage at the start.
+	 */
+	private readonly cells: { readonly index: number; readonly part: string; readonly curve: readonly (readonly [number, number])[]; readonly given: number; readonly highest: number; readonly start: number }[] = [];
 	private workedTime = 0;
 	private unworkedTime = 0;
 	/** The pieces of the last solve, for the elements every state has: the guess the next begins with. */
@@ -813,6 +824,16 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		this.charge = this.supplies.map(() => 0);
+		// A battery whose open-circuit voltage follows the charge it has given, from what it held at the start (D243).
+		this.supplies.forEach((part, index) => {
+			const model = part.model;
+			if (model.is === 'supply' && model.curve) {
+				const zero = Math.min(...model.volts.values());
+				const highest = Math.max(...model.volts.values()) - zero;
+				const given = model.capacity !== undefined && model.charge !== undefined ? model.capacity - model.charge : 0;
+				this.cells.push({ index, part: part.name, curve: model.curve, given, highest, start: baseHalfBoardBatteryShare(model.curve, given, highest) });
+			}
+		});
 		this.units = baseHalfBoardCapacitorUnits(this.capacitors);
 		// Whether diodes carry a winding's current on where its way opens: a diode across it, or a bridge whose outputs it is
 		// across (D195, D206). Then a capacitor on its way takes no part of its current (D206).
@@ -948,6 +969,15 @@ export class BaseHalfBoardCurrents {
 		this.usbSaid = undefined;
 		if (usb.length > 0) {
 			return [...usb.map(finding => ({ ...finding, lasted: true })), ...this.enter(at, pins, others, pressed, levels, variables, natural)];
+		}
+		// A battery's share of its full voltage by the charge it has given up to this moment, which follows time as a motor's turning
+		// does, in steps of a millivolt (D243).
+		if (this.cells.length > 0) {
+			const all = new Map(variables ?? []);
+			for (const [name, share] of this.batteryShares(at)) {
+				all.set(name, share);
+			}
+			variables = all;
 		}
 		// A chip without power draws nothing and its pins drive nothing: its state is another (D187).
 		let key = pins ? '' : '-';
@@ -2617,6 +2647,32 @@ export class BaseHalfBoardCurrents {
 		return state?.dynamics && place >= 0 ? this.stateAt(state, this.windingAt).x[this.units.length + place] : this.motorAmps(part);
 	}
 
+	/** Whether a battery's voltage follows the charge it gives, which the run follows in its steps (D243). */
+	get batteries(): boolean {
+		return this.worked && this.cells.length > 0;
+	}
+
+	/**
+	 * Each battery's share of its full voltage at a moment, by what it had
+	 * given at the start and what it gave since, its current through the
+	 * states and what the capacitors and windings took (D243): by its name
+	 * among the values of a state. Nothing of the run moves to ask it.
+	 */
+	private batteryShares(at: number): Map<string, number> {
+		const shares = new Map<string, number>();
+		const state = this.current;
+		const pending = state?.supplies ? Math.max(0, at - this.since) : 0;
+		const supplies = this.charge.map((charge, index) => charge + (state?.supplies?.[index] ?? 0) * pending);
+		if (state?.dynamics && at > this.statesAt) {
+			this.chargeTaken(state, this.movedTo(state, at), supplies);
+		}
+		for (const cell of this.cells) {
+			const given = cell.given + supplies[cell.index] * BASEHALF_BOARD_MILLIAMPERE_HOURS;
+			shares.set(`${cell.part}${BASEHALF_BOARD_BATTERY_SHARE}`, baseHalfBoardBatteryShare(cell.curve, given, cell.highest));
+		}
+		return shares;
+	}
+
 	/**
 	 * What each supply and an actuator carried from the start of the run to
 	 * a moment of the run's own, in ampere-seconds: the charge of a stretch
@@ -2939,6 +2995,15 @@ export class BaseHalfBoardCurrents {
 	/** The elements of a state: those of every state, the pressed buttons, and what the drivers with power do. */
 	private elementsOf(pins: ReadonlyMap<string, BaseHalfBoardPinState> | undefined, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState, variables: ReadonlyMap<string, number> | undefined, conducting: ReadonlySet<string>): { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[] {
 		const all = [...this.fixed];
+		// A battery's pins above 0 V at its share of their full voltage, by the charge it has given (D243).
+		for (const cell of this.cells) {
+			const share = variables?.get(`${cell.part}${BASEHALF_BOARD_BATTERY_SHARE}`) ?? cell.start;
+			all.forEach(({ element, tag }, index) => {
+				if (tag.role === 'supply' && tag.part === cell.part && element.is === 'source') {
+					all[index] = { element: { ...element, volts: element.volts * share }, tag };
+				}
+			});
+		}
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 		for (const button of this.buttons) {
 			if (pressed.has(button.name)) {
@@ -4230,10 +4295,17 @@ export class BaseHalfBoardCurrents {
 			const note = pulse && most.at !== undefined && pulse.at === most.at
 				? `Its most is a pulse as the board's capacitors charge through its lead: ${ampsText(pulse.amps)} at ${seconds(pulse.at)} s${pulse.width !== undefined ? `, above half of it for ${microseconds(pulse.width)}` : ''}.`
 				: undefined;
+			// A battery lasts what it holds at the start over its average; one with a curve says what it holds at the end and its
+			// open-circuit voltage then (D243).
+			const holds = part.model.is === 'supply' && part.model.charge !== undefined ? part.model.charge : capacity;
+			const cell = this.cells.find(each => each.index === index);
+			const given = cell && cell.given + this.charge[index] * BASEHALF_BOARD_MILLIAMPERE_HOURS;
 			supplies[part.name] = {
 				amps: figure(most.amps), ...most.at !== undefined ? { at: seconds(most.at) } : {},
 				...average !== undefined ? { average: figure(average) } : {},
-				...average !== undefined && average > 0 && capacity !== undefined ? { hours: figure(capacity / (average * 1000)) } : {},
+				...average !== undefined && average > 0 && holds !== undefined ? { hours: figure(holds / (average * 1000)) } : {},
+				...cell && given !== undefined && capacity !== undefined ? { charge: figure(Math.max(0, capacity - given)) } : {},
+				...cell && given !== undefined ? { volts: figure(cell.highest * baseHalfBoardBatteryVolts(cell.curve, given) / cell.curve[0][1]) } : {},
 				...note ? { note } : {}
 			};
 		});

@@ -1,0 +1,173 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Pointa Labs. All rights reserved.
+ *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
+ *--------------------------------------------------------------------------------------------*/
+
+import assert from 'assert';
+import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
+import { baseHalfBoardBatteryVolts } from '../../common/basehalfBoardBattery.js';
+import { baseHalfBoardBrownOut, baseHalfBoardStartUp } from '../../common/basehalfBoardBrownOut.js';
+import { IBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
+import { baseHalfBoardCircuitOf } from '../../common/basehalfBoardCircuitOf.js';
+import { readBaseHalfBoard } from '../../common/basehalfBoardReader.js';
+import { BaseHalfBoardChipMaker, BaseHalfBoardChipResetCause, IBaseHalfBoardPress, IBaseHalfBoardRunReport, runBaseHalfBoard } from '../../common/basehalfBoardRun.js';
+import { playedChip } from './basehalfBoardTestPlayed.js';
+import { testFootprints } from './basehalfBoardTestFootprints.js';
+
+/**
+ * A supply over time (docs/specs/board-running.md, "A battery over time" and
+ * "Its brown-out detector", criteria 168 to 172, D243 and D245): a battery
+ * whose open-circuit voltage follows the charge it has given, worked by hand;
+ * and a chip whose brown-out detector, at the level its fuses choose and with
+ * its hysteresis, holds it in reset while its supply is below it and starts
+ * it again after its start-up time, as a motor's start current pulls a
+ * battery down.
+ */
+suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D243, D245)', () => {
+	ensureNoDisposablesAreLeakedInTestSuite();
+
+	const pads = (count: number) => `{ "pads": [${Array.from({ length: count }, (_, index) => `{ "pin": ${index + 1}, "at": [${index * 1.27}, 0], "size": [0.6, 1.5] }`).join(', ')}] }`;
+	const board = (parts: readonly string[], nets: Record<string, readonly string[]>) => `{
+		"board": 1,
+		"outline": { "rect": [60, 40] },
+		"parts": [${parts.map((part, index) => part.replace('AT', `[${-25 + (index % 8) * 7}, ${-15 + Math.floor(index / 8) * 8}]`)).join(',\n')}],
+		"nets": [${Object.entries(nets).map(([name, pins]) => `{ "name": "${name}", "pins": [${pins.map(pin => `"${pin}"`).join(', ')}] }`).join(',\n')}]
+	}`;
+	const reading = (text: string) => readBaseHalfBoard(text, testFootprints);
+	function circuitOf(text: string): IBaseHalfBoardCircuit {
+		const read = reading(text);
+		assert.deepStrictEqual(read.errors, undefined);
+		return baseHalfBoardCircuitOf(read.board!);
+	}
+
+	/** The firmware, played: its light lit 0.25 s after its start, and what started it each time, as the chip's maker is told. */
+	const played = () => {
+		const causes: BaseHalfBoardChipResetCause[] = [];
+		const lights = playedChip(['PB5'], 1000, (cycle, io) => io.set('PB5', cycle >= 250_000 ? 'high' : 'low'));
+		const maker: BaseHalfBoardChipMaker = (kind, clock, firmware, events, after, options) => {
+			causes.push(options?.reset ?? 'power');
+			return lights(kind, clock, firmware, events, after, options);
+		};
+		return { causes, maker };
+	};
+	const run = (text: string, presses: readonly IBaseHalfBoardPress[], seconds: number) => {
+		const { causes, maker } = played();
+		const report = runBaseHalfBoard(circuitOf(text), new Uint8Array(2), maker, { for: seconds, presses });
+		return { report, causes };
+	};
+	const kinds = (report: IBaseHalfBoardRunReport) => report.findings.map(finding => [finding.kind, finding.where]);
+
+	test('a battery\'s open-circuit voltage follows the charge it has given by its curve, from what it holds at the start: 3 V falling a volt over 0.01 mAh into 100 ohms is 3 e^(-t / 3.6 s), worked by hand (criterion 168)', () => {
+		// Its curve, on its straight pieces and beyond its last point on the line of its last piece, to 0 V at most.
+		const curve = [[0, 3], [0.004, 2.8], [0.01, 2]] as const;
+		assert.deepStrictEqual([0, 0.002, 0.004, 0.007, 0.01, 0.0115, 0.1].map(given => Math.round(baseHalfBoardBatteryVolts(curve, given) * 1e9) / 1e9), [3, 2.9, 2.8, 2.4, 2, 1.8, 0]);
+		// A cell of 0.01 mAh whose curve falls a volt over it, across 100 ohms: its voltage v gives v / 100 A, which is v / 360 mAh a
+		// second, and takes 100 V a mAh off it, so dv/dt = -v / 3.6 s, and v = 3 e^(-t / 3.6 s): 2.2724 V after 1 s, having given
+		// (3 - 2.2724) / 100 = 0.0072757 mAh, 0.026193 A on average, and holding 0.0027243 mAh.
+		const cell = (extra: string) => board([
+			`{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VBAT": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "capacity": 0.01, "curve": [[0, 3], [0.01, 2]]${extra} } }`,
+			'{ "name": "R1", "footprint": "0603", "at": AT, "value": "100", "model": { "is": "resistor", "watts": 1 } }'
+		], { BAT: ['J1.VBAT', 'R1.1'], GND: ['J1.GND', 'R1.2'] });
+		const full = run(cell(''), [], 1).report;
+		const supply = full.currents?.supplies?.J1;
+		assert.deepStrictEqual([full.ok, supply?.volts, supply?.average, supply?.hours], [true, 2.27, 0.0262, 0.000382]);
+		assert.ok(Math.abs(supply!.charge! - 0.0027243) < 0.000005, `${supply?.charge}`);
+		// Holding half of it at the start, 2.5 V: after 1 s, 2.5 e^(-1 / 3.6) = 1.8937 V, having given 0.0060634 mAh, 0.021828 A on
+		// average, and its hours are the 0.005 mAh it held over that.
+		const half = run(cell(', "charge": 0.005'), [], 1).report.currents?.supplies?.J1;
+		assert.deepStrictEqual([half?.volts, half?.average, half?.hours], [1.89, 0.0218, 0.000229]);
+		// A supply without a curve is the ideal source it was: 3 V for good, 0.03 A, and 0.01 mAh last 0.000333 hours.
+		const ideal = run(cell('').replace(', "curve": [[0, 3], [0.01, 2]]', ''), [], 1).report.currents?.supplies?.J1;
+		assert.deepStrictEqual(ideal, { amps: 0.03, at: 0, average: 0.03, hours: 0.000333 });
+	});
+
+	test('a battery\'s curve and charge, and a chip\'s fuses, are held to what they may be, at their fields (criterion 169)', () => {
+		const supply = (model: string) => board([`{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VBAT": 1, "GND": 2 }, "model": ${model} }`], { BAT: ['J1.VBAT'], GND: ['J1.GND'] });
+		const errors = (text: string) => reading(text).errors?.filter(error => error.path?.startsWith('parts')).map(error => [error.path, error.message]);
+		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "curve": [[0.1, 3], [225, 2]] }')),
+			[['parts[0].model.curve', '"curve" begins at 0 milliampere-hours given, the battery full: "curve": [[0, 3.0], [100, 2.92], [200, 2.75], [225, 2.0]].']]);
+		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "curve": [[0, 3], [100, 3.1]] }')),
+			[['parts[0].model.curve', '"curve" has no voltage below 0 or above the one before it: a battery\'s voltage does not rise as it gives charge: "curve": [[0, 3.0], [100, 2.92], [200, 2.75], [225, 2.0]].']]);
+		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "charge": 100 }')),
+			[['parts[0].model.charge', '"charge" is what the battery holds at the start, out of its "capacity": give that too, as "capacity": 225.']]);
+		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "capacity": 225, "charge": 300 }')),
+			[['parts[0].model.charge', '"charge" is what the battery holds at the start, from 0 to its "capacity" of 225 milliampere-hours; it is 300.']]);
+		const chip = (fuses: string, is = 'atmega328p') => board([`{ "name": "U1", "footprint": ${pads(2)}, "at": AT, "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "${is}", "clock": 16000000, "fuses": ${fuses} } }`], { VCC: ['U1.VCC'], GND: ['U1.GND'] });
+		assert.deepStrictEqual(errors(chip('{ "extended": "0xFB" }')),
+			[['parts[0].model.fuses.extended', 'BODLEVEL, bits 2 to 0 of the extended fuse, is 011, which the chip\'s data sheet reserves: 111 is the brown-out detector off, 110 is 1.8 V, 101 is 2.7 V, and 100 is 4.3 V.']]);
+		assert.deepStrictEqual(errors(chip('{ "lock": "0x3F" }')),
+			[['parts[0].model.fuses.lock', 'A chip\'s fuses are its "low", "high", and "extended" bytes: "fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFD" }.']]);
+		assert.deepStrictEqual(errors(chip('{ "low": 256 }')),
+			[['parts[0].model.fuses.low', 'A fuse is a byte, from 0 to 255 or as "0xFD": "fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFD" }.']]);
+		// An Uno's fuses as the Arduino core writes them: BODLEVEL 101, 2.7 V, reset below 2.675 V and let go above 2.725 V; and
+		// its crystal of slowly rising power, 16K cycles and 14 and 65 ms, 66.025 ms at 16 MHz; 0xDE, CKSEL0 0 and SUT 01, 258
+		// cycles and 65 ms; the factory's 0x62, its own oscillator, is not run. The ATtiny85's level is in its high fuse.
+		assert.deepStrictEqual([baseHalfBoardBrownOut('atmega328p', { extended: 0xFD }), baseHalfBoardBrownOut('attiny85', { high: 0xDC }), baseHalfBoardBrownOut('atmega2560', { extended: 0xFF }), baseHalfBoardBrownOut('atmega328p', undefined)],
+			[{ level: 2.7, falls: 2.675, rises: 2.725 }, { level: 4.3, falls: 4.275, rises: 4.325 }, undefined, undefined]);
+		assert.deepStrictEqual([baseHalfBoardStartUp('atmega328p', { low: 0xFF }, 16e6), baseHalfBoardStartUp('atmega328p', { low: 0xDE }, 16e6), baseHalfBoardStartUp('atmega328p', { low: 0x62 }, 16e6), baseHalfBoardStartUp('attiny85', { low: 0xFF }, 16e6)].map(each => each === undefined ? each : Math.round(each * 1e9) / 1e9),
+			[0.066024875, 0.065017, undefined, undefined]);
+	});
+
+	/** 3 V with 1 ohm inside; the chip on it with its fuses; its light; and loads that buttons put across the battery. */
+	const browned = (fuses: string, loads: readonly string[]) => board([
+		'{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VBAT": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "ohms": 1 } }',
+		`{ "name": "U1", "footprint": ${pads(3)}, "at": AT, "pins": { "VCC": 1, "GND": 2, "PB5": 3 }, "model": { "is": "atmega328p", "clock": 1000000${fuses} } }`,
+		'{ "name": "R1", "footprint": "0603", "at": AT, "value": "330", "model": "resistor" }',
+		`{ "name": "D1", "footprint": ${pads(2)}, "at": AT, "value": "red", "pins": { "A": 1, "K": 2 }, "model": "led" }`,
+		...loads.flatMap((ohms, index) => [
+			`{ "name": "SW${index + 1}", "footprint": "0603", "at": AT, "value": "load", "model": "button" }`,
+			`{ "name": "RL${index + 1}", "footprint": "0603", "at": AT, "value": "${ohms}", "model": { "is": "resistor", "watts": 10 } }`
+		])
+	], {
+		BAT: ['J1.VBAT', 'U1.VCC', ...loads.map((_, index) => `SW${index + 1}.1`)], GND: ['J1.GND', 'U1.GND', 'D1.K', ...loads.map((_, index) => `RL${index + 1}.2`)],
+		LED: ['U1.PB5', 'R1.1'], LED_A: ['R1.2', 'D1.A'], ...Object.fromEntries(loads.map((_, index) => [`L${index + 1}`, [`SW${index + 1}.2`, `RL${index + 1}.1`]]))
+	});
+	/** An Uno's fuses: the brown-out detector at 2.7 V, and its crystal's start-up, at 1 MHz (16384 + 14) / 1 MHz + 65 ms = 81.398 ms. */
+	const uno = ', "fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFD" }';
+
+	test('a chip whose supply falls below its brown-out level less half its hysteresis is held in reset, and starts again from it, BORF in its MCUSR, its start-up time after its supply rises above the level and half of it (criterion 170)', () => {
+		// 2 ohms across the battery: 3 x 2 / 3 = 2.0 V, below 2.675 V and above the 1.8 V that runs it.
+		const { report, causes } = run(browned(uno, ['2']), [{ part: 'SW1', at: 0.4, for: 0.2 }], 1);
+		// It starts 81.398 ms after its power comes and after the load lets go, and lights 0.25 s after each start.
+		assert.deepStrictEqual([kinds(report), report.chip?.powered, report.chip?.resets, causes, report.lights.D1.on],
+			[[], undefined, [{ at: 0.4, cause: 'brown-out' }], ['power', 'brown-out'], [[0.331398, 0.4], [0.931398, 1]]]);
+		// Without fuses its detector is off, as a chip comes: it runs on at 2.0 V, from its power-on at once, and its light is dim
+		// there, as 2.0 V less a red light's 1.7 V over 330 ohms is below the 1 mA at which a light is seen.
+		const off = run(browned('', ['2']), [{ part: 'SW1', at: 0.4, for: 0.2 }], 1);
+		assert.deepStrictEqual([kinds(off.report), off.report.chip?.resets, off.causes, off.report.lights.D1.on], [[['dim', 'D1']], undefined, ['power'], [[0.25, 0.4], [0.6, 1]]]);
+	});
+
+	test('its hysteresis: a supply between the levels of reset and release leaves the chip as it was, running or held (criterion 171)', () => {
+		// 9 ohms across the battery leave 2.7 V, between 2.675 V and 2.725 V; with 2 ohms beside them, 1.862 V.
+		const { report, causes } = run(browned(uno, ['9', '2']), [{ part: 'SW1', at: 0.4, for: 0.5 }, { part: 'SW2', at: 0.5, for: 0.1 }], 1.5);
+		// Running at 2.7 V it runs on; reset at 1.862 V, it stays held at 2.7 V, and starts 81.398 ms after 3 V comes back at 0.9 s.
+		assert.deepStrictEqual([kinds(report), report.chip?.resets, causes, report.lights.D1.on],
+			[[], [{ at: 0.5, cause: 'brown-out' }], ['power', 'brown-out'], [[0.331398, 0.5], [1.231398, 1.5]]]);
+	});
+
+	test('a motor\'s start current pulls a battery with 0.5 ohms inside below the brown-out level: the chip resets, and starts again once the motor\'s turning lets its supply rise, worked by hand (criterion 172)', () => {
+		// A motor of 3 V, 2 A held (1.5 ohms), 0.1 A free at 6000 rpm, 63% of its speed in 0.1 s, switched onto 3 V with 0.5 ohms
+		// inside. Held, it draws 3 / 2 = 1.5 A, which leaves 2.25 V: the chip is reset once its winding, of 0.75 mH, carries
+		// (3 - 2.675) / 0.5 = 0.65 A, 0.375 ms x ln(1.5 / 0.85) = 0.213 ms after the switch closes. Its turning makes e = 2.8 V
+		// x (1 - exp(-t / 0.1333 s)), its time constant through the battery 0.1 s x 2 / 1.5, and the battery rises above 2.725 V
+		// once the motor draws less than 0.55 A, at e = 3 - 0.55 x 2 = 1.9 V: 0.1333 s x ln(2.8 / 0.9) = 151.3 ms after it. The
+		// chip held draws nothing, and starts 81.398 ms after that, at 0.4 + 0.1513 + 0.0814 = 0.6327 s.
+		const text = board([
+			'{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VBAT": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "ohms": 0.5 } }',
+			`{ "name": "U1", "footprint": ${pads(3)}, "at": AT, "pins": { "VCC": 1, "GND": 2, "PB5": 3 }, "model": { "is": "atmega328p", "clock": 1000000${uno} } }`,
+			'{ "name": "SW1", "footprint": "0603", "at": AT, "value": "motor", "model": "button" }',
+			'{ "name": "M1", "footprint": "pinrow2", "at": AT, "model": { "is": "motor", "volts": 3, "stall": 2, "noLoad": 0.1, "rpm": 6000, "seconds": 0.1 } }',
+			'{ "name": "R1", "footprint": "0603", "at": AT, "value": "330", "model": "resistor" }',
+			`{ "name": "D1", "footprint": ${pads(2)}, "at": AT, "value": "red", "pins": { "A": 1, "K": 2 }, "model": "led" }`
+		], { BAT: ['J1.VBAT', 'U1.VCC', 'SW1.1'], GND: ['J1.GND', 'U1.GND', 'M1.2', 'D1.K'], M: ['SW1.2', 'M1.1'], LED: ['U1.PB5', 'R1.1'], LED_A: ['R1.2', 'D1.A'] });
+		const { report, causes } = run(text, [{ part: 'SW1', at: 0.4, for: 0.6 }], 1);
+		assert.deepStrictEqual([kinds(report), causes, report.chip?.resets?.map(reset => reset.cause)], [[], ['power', 'brown-out'], ['brown-out']]);
+		const reset = report.chip!.resets![0].at;
+		assert.ok(Math.abs(reset - 0.400213) < 0.00002, `reset at ${reset}`);
+		// Its light, lit 0.25 s after each start: from 0.3314 s to the reset, and again from 0.6327 + 0.25 = 0.8827 s, within the
+		// motor's step of 1 ms; the chip had power for the whole run.
+		const on = report.lights.D1.on ?? [];
+		assert.deepStrictEqual([on.length, on[0], on[1]?.[1], report.chip?.powered], [2, [0.331398, reset], 1, undefined]);
+		assert.ok(Math.abs(on[1][0] - 0.8827) < 0.002, `started again at ${on[1][0] - 0.25}`);
+	});
+});

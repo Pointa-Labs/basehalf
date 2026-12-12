@@ -13,6 +13,7 @@ import { BASEHALF_BOARD_CHIP_PINS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_FL
 import { BASEHALF_BOARD_CHIP_HERTZ, BaseHalfBoardCurrents, IBaseHalfBoardRunCurrents } from './basehalfBoardCurrents.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_LOGIC_UNKNOWN, BaseHalfBoardLogic, IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
+import { baseHalfBoardBrownOut, baseHalfBoardStartUp } from './basehalfBoardBrownOut.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS, BASEHALF_BOARD_RESET_SHARES, BaseHalfBoardPowerSpans, baseHalfBoardCouldHavePower, baseHalfBoardHasLevels, baseHalfBoardReaches, baseHalfBoardWherePowerStops } from './basehalfBoardPower.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_USB_SINK_OHMS, baseHalfBoardInputLevels, baseHalfBoardUsbSinks } from './basehalfBoardRatings.js';
 import { BASEHALF_BOARD_RUN_NOT_MODELLED_GIVEN, BaseHalfBoardGivenDriver, IBaseHalfBoardGiven, IBaseHalfBoardRunGiven } from './basehalfBoardGiven.js';
@@ -97,7 +98,7 @@ export interface IBaseHalfBoardChipEvents {
 }
 
 /** What started a chip from its reset (D212): its power, its RESET (an RP2040's RUN), or its watchdog. */
-export type BaseHalfBoardChipResetCause = 'power' | 'pin' | 'watchdog';
+export type BaseHalfBoardChipResetCause = 'power' | 'pin' | 'watchdog' | 'brown-out';
 
 /** A microcontroller that runs its firmware: the emulator behind the adapter, or a script in a test. */
 export interface IBaseHalfBoardChip {
@@ -1422,6 +1423,18 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	const netAs = new Map<string, boolean>();
 	const chipReset = new BaseHalfBoardPowerSpans();
 	let resetHeld = true;
+	/**
+	 * Its brown-out detector, where its fuses set it, and whether it holds the
+	 * chip in reset now; the time from a reset's release to its first
+	 * instruction, where its low fuse gives it; the moment it starts, once its
+	 * resets let it go; and what held it last, which its MCUSR says when it
+	 * starts (D245).
+	 */
+	const brownOut = chipPart ? baseHalfBoardBrownOut(chipPart.model.chip, chipPart.model.fuses) : undefined;
+	let brownHeld = true;
+	const startUp = chipPart ? baseHalfBoardStartUp(chipPart.model.chip, chipPart.model.fuses, clock) : undefined;
+	let startsAt: number | undefined;
+	let heldBy: BaseHalfBoardChipResetCause | undefined;
 	let crossingAt = Infinity;
 	let chipTarget = 0;
 	/** The next moment a pin a part of registers drives may do otherwise, which a chip that runs stops at too (D213). */
@@ -1905,6 +1918,10 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 		}
 		if (currents.moved(vcc) || currents.moved(gnd)) {
 			reach([[vcc, 1], [gnd, -1]], BASEHALF_BOARD_CHIP_RUN_VOLTS);
+			// Its brown-out detector's level of reset or of release (D245).
+			if (brownOut && chipPower.on) {
+				reach([[vcc, 1], [gnd, -1]], brownHeld ? brownOut.rises : brownOut.falls);
+			}
 		}
 		return soonest;
 	};
@@ -2286,6 +2303,25 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 	};
 
 	/**
+	 * Whether the chip's brown-out detector holds it in reset now (D245): where
+	 * its fuses set it and the currents give its supply, from the moment its
+	 * supply falls below its level less half its hysteresis to the moment it
+	 * rises above its level and half of it, and from its power-on until then.
+	 * A reset it makes while the chip had power is in the chip's resets.
+	 */
+	const brownOutHolds = (at: number, supply: number | undefined): boolean => {
+		if (!brownOut || supply === undefined || !currents?.worked) {
+			return false;
+		}
+		const was = brownHeld;
+		brownHeld = supply <= brownOut.falls + 1e-9 ? true : supply >= brownOut.rises - 1e-9 ? false : brownHeld;
+		if (brownHeld && !was && chipOn) {
+			chipResets.push({ at: seconds(at), cause: 'brown-out' });
+		}
+		return brownHeld;
+	};
+
+	/**
 	 * Whether each part that needs power has it, by the circuit as it is now
 	 * (docs/specs/board-running.md, "Power over time", D187): one whose power
 	 * came starts from its beginning, and one whose power went stops. A chip
@@ -2311,9 +2347,31 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				volts: pin === vcc ? supply : (currents.volts(nodeOfChipPin(pin), at) ?? 0) - ground
 			})).find(each => each.volts !== undefined && each.volts < each.least - 1e-9);
 			const supplied = pins.length === 0 && short === undefined;
-			// Its RESET holds it while it is low, its own as much as its power's (D204).
-			const holds = supplied && resetHolds(at, supply);
-			const wants = supplied && !holds;
+			// Its RESET holds it while it is low, its own as much as its power's (D204); and its brown-out detector while its supply is
+			// below its level, from when it falls below the level less half its hysteresis to when it rises above the level and half
+			// of it (D245).
+			const pinHolds = supplied && resetHolds(at, supply);
+			const brownHolds = supplied && brownOutHolds(at, supply);
+			const holds = pinHolds || brownHolds;
+			// Power that comes while the chip waits, held or starting: its power-on is what it starts from, unless its RESET holds it
+			// (D204); and what held it since, which its MCUSR says (D245).
+			if (!chipOn && supplied && !chipPower.on && (holds || downAt !== at)) {
+				chipPower.up(at);
+				heldBy = 'power';
+			}
+			if (pinHolds) {
+				heldBy = heldBy === 'brown-out' ? 'brown-out' : 'pin';
+			} else if (brownHolds && heldBy !== 'power') {
+				heldBy = 'brown-out';
+			}
+			// Once its resets let it go, it starts after its start-up time (D245).
+			const released = supplied && !holds && !chipOn;
+			if (!released) {
+				startsAt = undefined;
+			} else if (startUp !== undefined && startsAt === undefined) {
+				startsAt = at + startUp;
+			}
+			const wants = supplied && !holds && (chipOn || startsAt === undefined || at >= startsAt - 1e-12);
 			if (!supplied) {
 				if (pins.length > 0) {
 					lacked = pins.map(pin => `${chipPart.name}.${pin}`);
@@ -2330,17 +2388,19 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				powerDown(at, !supplied);
 				changed = true;
 			} else if (!chipOn && wants && downAt !== at) {
-				powerUp(at, !chipPower.on);
+				// It starts from what reset it: its power-on, its RESET, its brown-out detector, or its watchdog (D245).
+				const cause = heldBy ?? 'pin';
+				startsAt = undefined;
+				heldBy = undefined;
+				powerUp(at, false, cause);
 				changed = true;
 			}
-			// Power that comes or goes while RESET holds the chip; and the spans RESET held it.
-			if (!chipOn && supplied && holds && !chipPower.on) {
-				chipPower.up(at);
-			} else if (!chipOn && !supplied && chipPower.on) {
+			// Power that goes while the chip waits; and the spans RESET held it.
+			if (!chipOn && !supplied && chipPower.on) {
 				chipPower.down(at);
 			}
-			if (holds !== chipReset.on) {
-				if (holds) {
+			if (pinHolds !== chipReset.on) {
+				if (pinHolds) {
 					chipReset.up(at);
 				} else {
 					chipReset.down(at);
@@ -2348,6 +2408,8 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			}
 			if (!supplied) {
 				resetHeld = true;
+				brownHeld = true;
+				heldBy = undefined;
 			}
 		}
 		for (const each of logics) {
@@ -2483,8 +2545,14 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 				const at = chipTime(), base = chipBase + chip.cycles;
 				powerDown(at, false);
 				downAt = undefined;
-				powerUp(at, false, cause, base);
 				chipResets.push({ at: seconds(at), cause });
+				// With a start-up time it starts again after it, as from every reset (D245).
+				if (startUp !== undefined) {
+					heldBy = cause;
+					startsAt = at + startUp;
+				} else {
+					powerUp(at, false, cause, base);
+				}
 				solve();
 				return true;
 			}
@@ -2867,15 +2935,21 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 						waitEnds = deadline;
 					}
 				}
-				const stepsEnd = actuators.follows ? step / STEPS_A_SECOND : Infinity;
+				const stepsEnd = (actuators.follows || currents?.batteries) ? step / STEPS_A_SECOND : Infinity;
 				// A capacitor that carries a net the run reads past what changes it, before anything else at the same time (D204).
-				if (crossingAt <= Math.min(at, to, reset?.until ?? Infinity, waitEnds, sensed?.at ?? Infinity, stepsEnd)) {
+				if (crossingAt <= Math.min(at, to, reset?.until ?? Infinity, waitEnds, sensed?.at ?? Infinity, stepsEnd, startsAt ?? Infinity)) {
 					const when = crossingAt;
 					if (runChip(when)) {
 						continue;
 					}
 					moment = when;
 					crossingAt = Infinity;
+					solve();
+					continue;
+				}
+				// The chip starts once its start-up time from a reset's release has passed (D245).
+				if (startsAt !== undefined && startsAt <= at && startsAt <= to && startsAt <= (reset?.until ?? Infinity) && startsAt <= waitEnds && startsAt <= (sensed?.at ?? Infinity) && startsAt <= stepsEnd) {
+					moment = Math.max(moment, startsAt);
 					solve();
 					continue;
 				}
@@ -2913,7 +2987,7 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 					}
 					continue;
 				}
-				const stepEnds = actuators.follows ? step / STEPS_A_SECOND : Infinity;
+				const stepEnds = (actuators.follows || currents?.batteries) ? step / STEPS_A_SECOND : Infinity;
 				if (stepEnds <= at && stepEnds <= to) {
 					if (runChip(stepEnds)) {
 						continue;

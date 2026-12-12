@@ -14925,3 +14925,72 @@ the end (world physics, "Problem").
 **Checked.** The servo of `basehalfWorldRun.test.ts`, criterion 91: told past the end of a joint that moves no body, it
 comes to the end at 0.092 s, where its motor's law puts it, the run gives the end in `ends`, and the finding `stalled`
 says the end holds it. The module is 2,384,380 bytes.
+
+## D243 — A battery's voltage follows the charge it has given, behind its inside resistance (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A `supply` was a fixed voltage behind its `ohms`. A battery's `capacity` gave the report's `hours` and nothing
+else, so a board ran on the 3 V of a new coin cell for as long as it ran, and a battery that empties under its load never
+fell. The real-failure trial of 2026-12-12 counts "battery sag, a supply past its amps" among the abilities whose lack
+decided its misses (cases e02 and e13). A cell's data sheet draws its discharge: Energizer's CR2032 (EBC-4120F) from
+3.0 V to 2.0 V over its 225 mAh on 10 kΩ, its E91 alkaline AA (EBC-1102Q) from 1.5 V to 0.8 V over some 2600 mAh on
+100 mA, both read on 2026-12-13.
+
+**Decision.**
+- A `supply` may give `curve`, its open-circuit voltage after each charge it has given from full, as pairs of
+  milliampere-hours and volts, as its data sheet's discharge curve has them: the first at 0, each after the one before,
+  none above the one before it. And `charge`, what it holds at the start, from 0 to its `capacity`, full unless given, an
+  expression over the parameters where `set` is to run it at its end.
+- Each pin above 0 V is at its `volts` times the curve's voltage over the curve's first, so one cell's curve serves a
+  battery of several in a row. Between points it is on straight lines; beyond the last, on the line of its last piece,
+  to 0 V at most.
+- The charge it gave is what its current carried, through each state and with what the capacitors and windings took, as
+  the report's `average` counts it. Its open-circuit voltage is followed at the run's steps of a millisecond and taken in
+  steps of a millivolt, and the circuit is worked out again where it moved, as where a motor's turning moves. Its `ohms`
+  are its inside resistance, so it sags under its load at once, as before.
+- The report says of a battery with a curve what it holds at the end, `charge`, and its open-circuit voltage then,
+  `volts`; its `hours` are what it held at the start over its average.
+- A supply without a `curve` is the ideal source it was, and its report is as before.
+
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 168 and 169: a cell whose curve falls from 3 V to 2 V over
+0.01 mAh, across 100 Ω, is at 3 e^(−t / 3.6 s), worked by hand: its report says 2.27 V after 1 s, 0.0262 A on average,
+and 0.00272 mAh held, within 5 nAh of the closed form; holding half at the start, 1.89 V. The reader refuses a curve that
+does not begin at 0 or that rises, and a `charge` without a `capacity` or above it.
+
+## D245 — A chip's brown-out detector holds it in reset at the level its fuses set, and a chip starts after its start-up time (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A microcontroller ran from 1.8 V whatever its fuses. An ATmega328P whose brown-out detector is set at 2.7 V,
+as the Arduino core sets an Uno's and a Mega 2560's (extended fuse 0xFD, `boards.txt`), ran on when a motor's start
+current pulled its battery to 2.25 V, where the chip on the desk resets and starts its firmware again: the trial's e02,
+a Mega on 6.4 V with a servo on its 5 V pin, whose real board misbehaved on its battery, was missed. MCUSR's BORF was
+never set, and a chip started at the moment its power came, where an Uno's waits 65 ms and its crystal's 16K cycles.
+The data sheets give the detector's level by BODLEVEL, its hysteresis of 50 mV, and the start-up time by the low fuse;
+read on 2026-12-13 in Atmel-42735B (the ATmega328/P), 2586Q (the ATtiny85), and DS40002211A (the ATmega2560), since
+DS40002061B was too large to be fetched then.
+
+**Decision.**
+- An AVR chip takes `fuses`, its `low`, `high`, and `extended` bytes as written to it, a number or its text in
+  hexadecimal. A fuse not given is as the chip comes, unprogrammed: a chip without `fuses` has its detector off and
+  starts at once, as before. A reserved BODLEVEL is refused; an RP2040 has no fuses.
+- Its detector's level is BODLEVEL, bits 2 to 0 of the extended fuse (of the high fuse on an ATtiny85): 1.8, 2.7, or
+  4.3 V, typical. Where the currents give its supply, it holds the chip in reset from the moment its supply falls to the
+  level less 25 mV to the moment it rises to the level and 25 mV, and from a power-up until then; the run moves to each
+  crossing as the capacitors and windings carry the supply.
+- Held, the chip is as its `RESET` holds it. Its reset keeps the working memory and the EEPROM and sets BORF beside the
+  flags MCUSR had; below 1.8 V it is a power-down, as before. A reset while it ran is in `chip.resets`, `brown-out`.
+- From every reset, a chip whose low fuse chooses a crystal (CKSEL 1000 to 1111) starts after its oscillator's start-up
+  and 14 cycles and the time-out its CKSEL0 and SUT choose, at their typical figures at 5 V: an Uno's 0xFF, 16K cycles
+  and 65 ms. The ATmega2560 takes the ATmega328P's table; other clocks and the ATtiny85 start at once.
+- Not run, and said in the limits: tBOD, the RP2040's detector, and the time-out at a supply other than 5 V.
+
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 169 to 172, with a played chip whose maker is told each
+start's cause: an Uno's fuses at 1 MHz start the chip 81.398 ms after its power; a load that leaves 2.0 V resets it at
+0.4 s and it starts again from a brown-out 81.398 ms after the load goes; at 2.7 V, between its levels, it runs on or
+stays held. A motor of 1.5 Ω switched onto 3 V with 0.5 Ω inside resets it 0.213 ms after the switch closes, worked by
+hand from the winding's 0.75 mH, and it starts again within a millisecond of 0.6327 s, when the motor's turning, 2.8 V
+× (1 − e^(−t / 0.1333 s)), has let the battery rise above 2.725 V and 81.4 ms passed.

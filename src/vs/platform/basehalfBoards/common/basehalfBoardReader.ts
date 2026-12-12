@@ -12,7 +12,8 @@ import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfW
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO } from './basehalfBoardActuators.js';
 import { baseHalfBoardSaturationOhms } from './basehalfBoardDiode.js';
-import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardAddressPins, IBaseHalfBoardBody, baseHalfBoardAddressPins } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardAddressPins, IBaseHalfBoardBody, IBaseHalfBoardFuses, baseHalfBoardAddressPins } from './basehalfBoardCircuit.js';
+import { baseHalfBoardBrownOutReserved } from './basehalfBoardBrownOut.js';
 import { baseHalfBoardTimeText } from './basehalfBoardRegisterCount.js';
 import { readBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMapReader.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
@@ -1068,11 +1069,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects', 'henries', 'pulse', 'pulseSeconds'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects', 'henries', 'pulse', 'pulseSeconds', 'curve', 'charge'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
 				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'],
 				i2c: ['address', 'registers', 'pointer', 'senses', 'multiple', 'hertz', 'ready', 'resets', 'body', 'amps', ...BASEHALF_BOARD_TIME_FIELDS],
 				spi: ['select', 'modes', 'read', 'multiple', 'registers', 'pointer', 'senses', 'hertz', 'ready', 'resets', 'body', 'amps', ...BASEHALF_BOARD_TIME_FIELDS],
-				ssd1306: ['bus', 'address', 'rows', 'pump', 'amps'], flash: ['bytes', 'amps'], atmega328p: ['clock', 'firmware', 'eeprom'], attiny85: ['clock', 'firmware', 'eeprom'], atmega2560: ['clock', 'firmware', 'eeprom'], rp2040: ['clock', 'firmware', 'eeprom'],
+				ssd1306: ['bus', 'address', 'rows', 'pump', 'amps'], flash: ['bytes', 'amps'], atmega328p: ['clock', 'firmware', 'eeprom', 'fuses'], attiny85: ['clock', 'firmware', 'eeprom', 'fuses'], atmega2560: ['clock', 'firmware', 'eeprom', 'fuses'], rp2040: ['clock', 'firmware', 'eeprom'],
 				sensor: BASEHALF_BOARD_SENSOR_FIELDS, ...BASEHALF_BOARD_HEAT_FIELDS
 			};
 			fields = typeof is === 'string' && kinds.includes(is) ? this.fields(node, path, ['is', ...own[is] ?? BASEHALF_BOARD_ACTUATOR_FIELDS[is as typeof BASEHALF_BOARD_ACTUATOR_MODELS[number]] ?? []]) : undefined;
@@ -1545,8 +1546,13 @@ class BoardReader extends BaseHalfWorldFileReader {
 						? '"ccDetects" is true for a sink that detects the current a USB-C source advertises on its CC pins, and false or left out for one that does not.'
 						: '"ccDetects" says how the sink holds its CC pins: give the pins with "cc" too, as "cc": ["CC1", "CC2"].');
 				}
+				// A battery's open-circuit voltage after each charge it has given from full, and what it holds at the start (D243).
+				const battery = this.readBattery(fields, path, rated.capacity, [...volts.values()].filter(each => each > 0).length);
+				if (battery === false) {
+					return undefined;
+				}
 				const pins = cc ? [...volts.keys(), cc[0]!, cc[1]!] : [...volts.keys()];
-				return needs(pins, 'This supply') && !wrong ? { is, volts, ...rated, ...cc ? { cc: [cc[0]!, cc[1]!] as const } : {}, ...detectsNode?.value === true ? { ccDetects: true } : {} } : undefined;
+				return needs(pins, 'This supply') && !wrong ? { is, volts, ...rated, ...cc ? { cc: [cc[0]!, cc[1]!] as const } : {}, ...detectsNode?.value === true ? { ccDetects: true } : {}, ...battery } : undefined;
 			}
 			default: {
 				// An RP2040's clock is its crystal's, whose frequency its firmware's PLLs make its own from (D208).
@@ -1566,10 +1572,107 @@ class BoardReader extends BaseHalfWorldFileReader {
 						? 'An RP2040 has no EEPROM: the Arduino core for the RP2040 keeps its EEPROM in the last sector of the flash, which the firmware writes, so "eeprom" is for the AVR chips alone.'
 						: '"eeprom" is the path of the Intel HEX file the chip\'s EEPROM is written from, whose name ends in .eep or .hex, from the folder of this file: what the Arduino command line writes beside the sketch, <sketch>.ino.eep.');
 				}
+				// An AVR chip's fuse bytes, which choose its brown-out detector's level and its start-up time (D245).
+				const fusesNode = fields?.get('fuses');
+				const fuses = fusesNode ? this.readFuses(fusesNode, `${path}.fuses`, is as BaseHalfBoardChipKind) : undefined;
+				if (fusesNode && !fuses) {
+					return undefined;
+				}
 				const supplies = [...baseHalfBoardSupplyPinsOf(is as BaseHalfBoardChipKind), 'GND'];
-				return clock !== undefined && needs(supplies, rp2040 ? 'An RP2040' : 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value, ...eepromNode ? { eeprom: eepromNode.value as string } : {} } : undefined;
+				return clock !== undefined && needs(supplies, rp2040 ? 'An RP2040' : 'A microcontroller') ? { is: 'chip', chip: is as BaseHalfBoardChipKind, clock, firmware: firmwareNode?.value, ...eepromNode ? { eeprom: eepromNode.value as string } : {}, ...fuses ? { fuses } : {} } : undefined;
 			}
 		}
+	}
+
+	/**
+	 * A battery's `curve` and `charge` (docs/specs/board-running.md, "A battery
+	 * over time", D243): its open-circuit voltage after each charge it has
+	 * given from full, as pairs of milliampere-hours and volts, the first at 0,
+	 * each after the one before and none above it; and the milliampere-hours it
+	 * holds at the start, up to its `capacity`. Nothing where neither is given,
+	 * and false where one is wrong, which is said.
+	 */
+	private readBattery(fields: Fields | undefined, path: string, capacity: number | undefined, above: number): { readonly curve?: readonly (readonly [number, number])[]; readonly charge?: number } | false | undefined {
+		const curveNode = fields?.get('curve');
+		const chargeNode = fields?.get('charge');
+		if (!curveNode && !chargeNode) {
+			return undefined;
+		}
+		const example = '"curve": [[0, 3.0], [100, 2.92], [200, 2.75], [225, 2.0]]';
+		let curve: [number, number][] | undefined;
+		if (curveNode) {
+			const points = curveNode.type === 'array' ? curveNode.children ?? [] : [];
+			curve = [];
+			for (const [index, point] of points.entries()) {
+				const pair = point.type === 'array' && (point.children ?? []).length === 2 ? point.children! : undefined;
+				const given = pair ? this.number(pair[0], `${path}.curve.${index}`) : undefined;
+				const volts = pair ? this.number(pair[1], `${path}.curve.${index}`) : undefined;
+				if (given === undefined || volts === undefined) {
+					return pair ? false : this.fail(`${path}.curve.${index}`, point, `Each point of "curve" is the milliampere-hours the battery has given from full and its open-circuit voltage there, as its data sheet's discharge curve has them: ${example}.`) ?? false;
+				}
+				curve.push([given, volts]);
+			}
+			const wrong = curve.length < 2 ? 'has two points or more'
+				: curve[0][0] !== 0 ? 'begins at 0 milliampere-hours given, the battery full'
+					: curve.some(([given], index) => index > 0 && !(given > curve![index - 1][0])) ? 'has each point after the one before it, by the charge given'
+						: curve.some(([, volts], index) => !(volts >= 0) || (index > 0 && volts > curve![index - 1][1])) ? 'has no voltage below 0 or above the one before it: a battery\'s voltage does not rise as it gives charge'
+							: curve[0][1] <= 0 ? 'begins above 0 V' : undefined;
+			if (wrong) {
+				return this.fail(`${path}.curve`, curveNode, `"curve" ${wrong}: ${example}.`) ?? false;
+			}
+			if (above === 0) {
+				return this.fail(`${path}.curve`, curveNode, 'A battery\'s "curve" moves the voltage of its pins above 0 V, and this supply has none.') ?? false;
+			}
+		}
+		let charge: number | undefined;
+		if (chargeNode) {
+			charge = this.number(chargeNode, `${path}.charge`);
+			if (charge === undefined) {
+				return false;
+			}
+			if (capacity === undefined) {
+				return this.fail(`${path}.charge`, chargeNode, '"charge" is what the battery holds at the start, out of its "capacity": give that too, as "capacity": 225.') ?? false;
+			}
+			if (!(charge >= 0) || charge > capacity) {
+				return this.fail(`${path}.charge`, chargeNode, `"charge" is what the battery holds at the start, from 0 to its "capacity" of ${capacity} milliampere-hours; it is ${charge}.`) ?? false;
+			}
+		}
+		return { ...curve ? { curve } : {}, ...charge !== undefined ? { charge } : {} };
+	}
+
+	/**
+	 * An AVR chip's `fuses` (D245): its low, high, and extended fuse bytes as
+	 * written to it, each a number from 0 to 255 or its text in hexadecimal,
+	 * as the Arduino core's boards.txt gives them, "0xFD". A brown-out level
+	 * that the chip's data sheet reserves is refused; an RP2040 has no fuses.
+	 */
+	private readFuses(node: Node, path: string, chip: BaseHalfBoardChipKind): IBaseHalfBoardFuses | undefined {
+		if (chip === 'rp2040') {
+			return this.fail(path, node, 'An RP2040 has no fuses: its brown-out detector is set by its registers, and its firmware sets it.');
+		}
+		const example = '"fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFD" }';
+		if (node.type !== 'object') {
+			return this.fail(path, node, `"fuses" is the chip's fuse bytes as written to it: ${example}.`);
+		}
+		const fuses: { low?: number; high?: number; extended?: number } = {};
+		for (const property of node.children ?? []) {
+			const name = String(property.children?.[0]?.value);
+			const valueNode = property.children?.[1];
+			if (name !== 'low' && name !== 'high' && name !== 'extended') {
+				return this.fail(`${path}.${name}`, property, `A chip's fuses are its "low", "high", and "extended" bytes: ${example}.`);
+			}
+			const value = valueNode?.type === 'string' && /^0x[0-9a-f]{1,2}$/i.test(valueNode.value) ? parseInt(valueNode.value, 16)
+				: valueNode?.type === 'number' && Number.isInteger(valueNode.value) ? valueNode.value as number : undefined;
+			if (value === undefined || value < 0 || value > 255) {
+				return this.fail(`${path}.${name}`, valueNode ?? property, `A fuse is a byte, from 0 to 255 or as "0xFD": ${example}.`);
+			}
+			fuses[name] = value;
+		}
+		const reserved = baseHalfBoardBrownOutReserved(chip, fuses);
+		if (reserved !== undefined) {
+			return this.fail(`${path}.${reserved.fuse}`, node, `BODLEVEL, bits 2 to 0 of the ${reserved.fuse} fuse, is ${reserved.code}, which the chip's data sheet reserves: 111 is the brown-out detector off, 110 is 1.8 V, 101 is 2.7 V, and 100 is 4.3 V.`);
+		}
+		return fuses;
 	}
 
 	/**
