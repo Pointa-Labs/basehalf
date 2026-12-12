@@ -142,7 +142,7 @@ export type BaseHalfBoardModel =
 	 * `VM` (D187); `channels` 2 for a driver of two bridges, as the DRV8833 is,
 	 * whose part names the pins of both (D195).
 	 */
-	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number; readonly diodeVolts?: number; readonly diodeAmps?: number; readonly channels?: 2 }
+	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number; readonly diodeVolts?: number; readonly diodeAmps?: number; readonly channels?: 2; readonly table?: 'pair' | 'halves'; readonly source?: readonly (readonly [number, number])[]; readonly sink?: readonly (readonly [number, number])[] }
 	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, the `amps` it draws while enabled, and `inputVolts` the most of its `VM` (D187). */
 	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number; readonly torque?: number; readonly rpm?: number; readonly inertia?: number; readonly detent?: number; readonly mass?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
@@ -410,7 +410,7 @@ export function baseHalfBoardBridgePins(model: Extract<BaseHalfBoardModel, { is:
 
 /** The pins a model takes where its part names them, and does without where it does not: a bridge's enable, a step driver's enable and its pins of microsteps. */
 export const BASEHALF_BOARD_MODEL_OPTIONAL_PINS: Readonly<Partial<Record<BaseHalfBoardModel['is'], readonly string[]>>> = {
-	bridge: ['EN'],
+	bridge: ['EN', 'VCC'],
 	stepper: ['EN', 'MS1', 'MS2', 'MS3'],
 	// A display's reset (D207).
 	ssd1306: ['RES']

@@ -14838,3 +14838,32 @@ whose VM and GND are on two supplies has no power; the reader refuses a supply w
 law: the ground's copper finding of `basehalfBoardCopperCurrent.test.ts` is now at the MOSFET's source, since the chip's
 current goes back to its own supply and no longer through the heater supply's ground pin.
 
+## D235 — A bridge as its data sheet has it: its table, its switches' drop, and its logic's supply (NEW, 2026-12-13)
+
+**Asked.** The round of the laws of electricity (D234): "我们现在要做的是电学的物理规律". Of the eighteen trials of real
+failures, e05 (a 3 V motor behind an L293) missed because the engine's bridge dropped nothing but a MOSFET's resistance.
+
+**Found.** Every bridge was the DRV8833: switches of 0.18 ohms that carry either way, and its truth table, both inputs low
+coasting. The L298 and the L293, the bridges of most hobby builds, are bipolar: each switch is a transistor in saturation
+that carries one way and drops some 0.7 V of junction and a resistance besides (L298, ST DS0218 Rev 5, Table 4, p. 5:
+1.35 V at 1 A and 2 V at 2 A from VS, 1.2 V and 1.7 V to ground; L293D, TI SLRS008D, 6.5: VCC2 − 1.4 V and 1.2 V at
+0.6 A). Their each half-bridge follows its own input, so both inputs low brake (L298 Table 5, p. 8; L293 Table 1), and
+their logic has its own supply.
+
+**Decision.**
+- A bridge's `table` is `pair` (unless given, the DRV8833's) or `halves` (each output follows its own input; only `EN`
+  low lets go).
+- A bipolar bridge gives `source` and `sink`, one or two points of its switches' drops at a current, in place of `ohms`.
+  Its switch is a junction's curve through the first, with the diode's slope, and the resistance that the second puts
+  beside it; with one point, a diode's share of resistance. It carries one way: a current back through a switch that
+  drives goes through its clamp diode across it, `diodeVolts` at `diodeAmps`. The reader refuses one without the other,
+  either beside `ohms`, and a second drop that grows less than a junction's would.
+- With `VCC` named, the bridge drives only while its logic's supply has power, and told to drive without it is
+  `no power` at its `VCC`.
+
+**Checked.** `basehalfBoardBipolarBridge.test.ts`, criterion 162: an L293D on 9 V into 10 ohms carries 0.638 A, the law's
+0.6385 A, where a DRV8833 carries 0.869 A; by halves, both inputs low drive both outputs low, and a motor driven at full
+speed and then braked turns 0.35 turns in the next 0.25 s, against 0.69 coasting by the DRV8833's table: it brakes
+through a sink and the other output's clamp while its turning makes more than their two drops; a bridge whose `VCC`
+nothing powers is `no power` there; the reader's refusals.
+

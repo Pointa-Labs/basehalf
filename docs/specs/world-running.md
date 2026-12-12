@@ -64,7 +64,8 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D210](../decisions.md#d210--a-persons-hand-acts-on-a-running-world-from-outside-with-a-persons-force-and-what-the-world-does-not-model-is-given-over-time-and-said-to-be-given-new-2026-12-01),
 [D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01),
 [D215](../decisions.md#d215--the-world-view-has-two-states-arrange-and-run-shows-the-ground-the-axes-and-near-and-far-and-one-handle-moves-and-turns-what-is-selected-new-2026-12-03),
-[D217](../decisions.md#d217--in-run-the-pointer-is-a-persons-hand-that-takes-a-body-at-a-point-and-pulls-it-with-a-persons-force-new-2026-12-06)
+[D217](../decisions.md#d217--in-run-the-pointer-is-a-persons-hand-that-takes-a-body-at-a-point-and-pulls-it-with-a-persons-force-new-2026-12-06),
+[D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -384,8 +385,9 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 
 ### A motor driver
 
-The logic of the common small bridges, as the DRV8833's: two inputs for the
-two outputs.
+Its `table` is how its two inputs drive its two outputs, as its data sheet's
+truth table has it ([D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13)). `pair`, unless given, is the
+DRV8833's and the TB6612FNG's:
 
 | `IN1` | `IN2` | `OUT1` | `OUT2` | What the motor does |
 | --- | --- | --- | --- | --- |
@@ -394,12 +396,45 @@ two outputs.
 | low | high | low | high | turns back |
 | high | high | low | low | brakes |
 
+`halves` is the L298's and the L293's, whose each half-bridge follows its
+own input: `OUT1` is high while `IN1` is high and low while it is low, and
+`OUT2` so by `IN2`. So both inputs low brake the motor as both high do, and
+it coasts only while `EN` is low (ST, DS0218 Rev 5, Table 5, p. 8; TI,
+SLRS008D, Table 1).
+
 - With `EN` named, the outputs are open while `EN` is low, whatever the
-  inputs say. Without power at `VM`, they are open.
-- An output that is high is its switch of `ohms` from `VM`, one that is low
-  its switch to `GND`, and one that is open nothing. An output above `amps`
+  inputs say. Without power at `VM`, they are open. With `VCC` named, the
+  supply of its logic, as the L298's `VSS` and the L293's `VCC1`, they are
+  open too while `VCC` has no power, and told to drive so it is `no power`
+  at its `VCC` (D235).
+- An output that is high is its switch from `VM`, one that is low its
+  switch to `GND`, and one that is open nothing. An output above `amps`
   is the finding `over rating` at the bridge, as a regulator's is: a stalled
   motor draws most.
+- **Its switches.** A MOSFET bridge's switch is its resistance, `ohms`,
+  either way. A bipolar bridge's switch (D235) is a transistor in
+  saturation: it carries only from `VM` into its output, or from its output
+  into `GND`, and drops a junction's voltage and a resistance's, as its data
+  sheet gives them: `source`, what the switch from `VM` drops, and `sink`,
+  what the switch to `GND` drops, each one or two points of its volts at a
+  current. The drop is a junction's law through the first point, the
+  slope of a diode's (running a board, ["A diode"](board-running.md#a-diode)),
+  with the resistance that the second point puts beside it, or a diode's
+  share of resistance where the data sheet gives one point. The L298's
+  are 1.35 V at 1 A and 2 V at 2 A from `VM`, and 1.2 V and 1.7 V to `GND`
+  (ST, DS0218 Rev 5, Table 4, p. 5): a junction of some 0.7 V and some 0.6
+  ohms each, so a motor of 2 A has 3.7 V less than `VM` across it. The
+  L293D's are 1.4 V from `VM` and 1.2 V to `GND` at 0.6 A (TI, SLRS008D,
+  6.5): on 9 V a load of 10 ohms carries 0.638 A, where a DRV8833's 0.36
+  ohms let 0.869 A through. A current that comes back into a switch that
+  drives, as the current of a motor that brakes or turns faster than its
+  supply drives it, goes through its clamp diode across it, along the
+  curve of `diodeVolts` at `diodeAmps`: by halves both outputs low brake a
+  motor through one sink and the other's clamp, while its turning makes
+  more than their two drops, some 1.6 V for the L293D's, and below that it
+  coasts. A bridge with `source` and `sink` gives no `ohms`; the reader
+  refuses one without the other, and a second drop that grows less than a
+  junction's.
 - A motor's speed is set by a wave on one input, at the frequency the
   firmware makes: the run follows each of its edges. A wave that brakes
   between its pulses drives the motor about as its duty of the supply does;

@@ -33,7 +33,7 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 	motor: ['volts', 'rpm', 'stall', 'noLoad', 'seconds', 'cools', 'loss', 'henries', 'torque', 'rated', 'mass'],
 	// The drop of its switches' diodes at the current it is given at, by which a winding's current goes on through it along
 	// their curve (D196, D206).
-	bridge: ['ohms', 'amps', 'inputVolts', 'diodeVolts', 'diodeAmps'],
+	bridge: ['ohms', 'amps', 'inputVolts', 'diodeVolts', 'diodeAmps', 'table', 'source', 'sink'],
 	// Under physics, its holding torque, the speed at which its torque falls to none, its rotor, and its detent torque (D193).
 	stepper: ['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent', 'mass'],
 	// Under physics, its stall torque and its rotor through its gears (D193); its dead band, the change of its pulse within which it
@@ -242,9 +242,21 @@ export function followBaseHalfBoardMotor(figures: IBaseHalfBoardMotorFigures, sp
 	return { speed: turning, turns, pushing: false };
 }
 
-/** What the two outputs of a bridge do (docs/specs/world-running.md, "A motor driver"): open while it is not enabled or has no power, and by its inputs, as the DRV8833's: both low coast, both high brake. */
-export function baseHalfBoardBridgeOutputs(in1: boolean, in2: boolean, enabled: boolean): readonly [BaseHalfBoardPinState, BaseHalfBoardPinState] {
-	if (!enabled || (!in1 && !in2)) {
+/**
+ * What the two outputs of a bridge do (docs/specs/world-running.md, "A motor
+ * driver"): open while it is not enabled or has no power, and by its inputs,
+ * by its table: as the DRV8833's, both low coast and both high brake; by
+ * halves (D235), as the L298's and the L293's, each output follows its own
+ * input, so both low brake too.
+ */
+export function baseHalfBoardBridgeOutputs(in1: boolean, in2: boolean, enabled: boolean, halves = false): readonly [BaseHalfBoardPinState, BaseHalfBoardPinState] {
+	if (!enabled) {
+		return ['input', 'input'];
+	}
+	if (halves) {
+		return [in1 ? 'high' : 'low', in2 ? 'high' : 'low'];
+	}
+	if (!in1 && !in2) {
 		return ['input', 'input'];
 	}
 	return in1 && in2 ? ['low', 'low'] : in1 ? ['high', 'low'] : ['low', 'high'];
@@ -515,19 +527,22 @@ export class BaseHalfBoardActuators {
 		let changed = false;
 		for (const bridge of this.bridges) {
 			const high = (pin: string) => level(bridge, pin) === 'high';
-			const powered = high('VM') && level(bridge, 'GND') === 'low';
-			// Each of its bridges, one or two, by its own inputs (D195).
+			// Its power: its VM over its GND, and its logic's supply where its part names one (D235).
+			const powered = high('VM') && level(bridge, 'GND') === 'low' && (!bridge.nodes.has('VCC') || high('VCC'));
+			// Each of its bridges, one or two, by its own inputs (D195), and by its table (D235).
 			const channels = bridge.model.is === 'bridge' ? baseHalfBoardBridgeChannels(bridge.model) : [];
-			// Told to drive while it has no power, it drives nothing: the finding `no power` at its supply pin, once (D187).
-			if (!powered && at !== undefined && channels.some(channel => high(channel.in1) || high(channel.in2)) && (!bridge.nodes.has('EN') || high('EN'))) {
-				const [pin, wanted] = high('VM') ? ['GND', 'low'] : ['VM', 'high'];
+			const halves = bridge.model.is === 'bridge' && bridge.model.table === 'halves';
+			// Told to drive while it has no power, it drives nothing: the finding `no power` at its supply pin, once (D187). By halves
+			// it is told to drive while it is enabled, whatever its inputs.
+			if (!powered && at !== undefined && (halves || channels.some(channel => high(channel.in1) || high(channel.in2))) && (!bridge.nodes.has('EN') || high('EN'))) {
+				const [pin, wanted] = !high('VM') ? ['VM', 'high'] : level(bridge, 'GND') !== 'low' ? ['GND', 'low'] : ['VCC', 'high'];
 				const where = `${bridge.name}.${pin}`;
 				this.found('no power', where, at, `${where} does not reach a ${wanted} level, so the motor driver "${bridge.name}" has no power and drives nothing, while its inputs tell it to drive.`, [where]);
 			}
 			const enabled = powered && (!bridge.nodes.has('EN') || high('EN'));
 			const does = others.get(bridge.name) ?? new Map<string, BaseHalfBoardPinState>();
 			for (const channel of channels) {
-				const [out1, out2] = baseHalfBoardBridgeOutputs(high(channel.in1), high(channel.in2), enabled);
+				const [out1, out2] = baseHalfBoardBridgeOutputs(high(channel.in1), high(channel.in2), enabled, halves);
 				if (does.get(channel.out1) !== out1 || does.get(channel.out2) !== out2) {
 					does.set(channel.out1, out1);
 					does.set(channel.out2, out2);

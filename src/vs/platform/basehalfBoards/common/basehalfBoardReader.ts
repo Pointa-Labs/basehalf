@@ -11,6 +11,7 @@ import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfW
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
+import { baseHalfBoardSaturationOhms } from './basehalfBoardDiode.js';
 import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardAddressPins, IBaseHalfBoardBody, baseHalfBoardAddressPins } from './basehalfBoardCircuit.js';
 import { baseHalfBoardTimeText } from './basehalfBoardRegisterCount.js';
 import { readBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMapReader.js';
@@ -503,6 +504,38 @@ class BoardReader extends BaseHalfWorldFileReader {
 				return this.fail(at, child, `The volts of the sensor's output are not less than 0; they are ${pair[1]}.`);
 			}
 			points.push([pair[0], pair[1]]);
+		}
+		return points;
+	}
+
+	/**
+	 * The drops of a bipolar bridge's switch from its data sheet (D235): one
+	 * or two points, each the volts it drops at a current, the currents
+	 * rising, and the second drop more than its junction's alone would be.
+	 */
+	private readSaturation(node: Node, path: string, which: 'source' | 'sink'): readonly (readonly [number, number])[] | undefined {
+		const example = which === 'source' ? '[[1.35, 1], [2, 2]]' : '[[1.2, 1], [1.7, 2]]';
+		if (node.type !== 'array' || !(node.children ?? []).length || (node.children ?? []).length > 2) {
+			return this.fail(path, node, `"${which}" is what the switch ${which === 'source' ? 'from VM' : 'to GND'} drops, from the data sheet: one or two points, each its volts at a current, as ${example}.`);
+		}
+		const points: (readonly [number, number])[] = [];
+		for (const [index, child] of (node.children ?? []).entries()) {
+			const at = `${path}[${index}]`;
+			const pair = this.numbers(child, at, 2);
+			if (!pair) {
+				return undefined;
+			}
+			if (!(pair[0] > 0) || !(pair[1] > 0)) {
+				return this.fail(at, child, `A drop of the switch is its volts at a current, both above 0, as ${example}.`);
+			}
+			const before = points[points.length - 1];
+			if (before && !(pair[1] > before[1])) {
+				return this.fail(at, child, `The currents of the drops rise from point to point: ${pair[1]} comes after ${before[1]}.`);
+			}
+			points.push([pair[0], pair[1]]);
+		}
+		if (baseHalfBoardSaturationOhms(points) === undefined) {
+			return this.fail(path, node, `A switch drops more at more current, by its junction and its resistance: ${points[1][0]} V at ${points[1][1]} A is too little after ${points[0][0]} V at ${points[0][1]} A.`);
 		}
 		return points;
 	}
@@ -1364,7 +1397,27 @@ class BoardReader extends BaseHalfWorldFileReader {
 				const given = figures(['ohms', 'amps', 'inputVolts', 'diodeVolts', 'diodeAmps']);
 				const two = BASEHALF_BOARD_BRIDGE_TWO.some(channel => [channel.in1, channel.in2, channel.out1, channel.out2].some(has));
 				const bridges = (two ? BASEHALF_BOARD_BRIDGE_TWO : BASEHALF_BOARD_BRIDGE_ONE).flatMap(channel => [channel.in1, channel.in2, channel.out1, channel.out2]);
-				return needs([...bridges, ...BASEHALF_BOARD_MODEL_PINS.bridge], two ? 'A motor driver of two bridges' : 'A motor driver') && !wrong ? { is, ...given, ...two ? { channels: 2 as const } : {} } : undefined;
+				// Its table, and the drops of a bipolar bridge's switches from its data sheet (D235).
+				const tableNode = fields?.get('table');
+				const table = tableNode?.type === 'string' && (tableNode.value === 'pair' || tableNode.value === 'halves') ? tableNode.value as 'pair' | 'halves' : undefined;
+				if (tableNode && !table) {
+					return this.fail(`${path}.table`, tableNode, '"table" is how the inputs drive the outputs: "pair", as the DRV8833\'s, whose two inputs low let its motor coast, or "halves", as the L298\'s and the L293\'s, each output following its own input.');
+				}
+				const sourceNode = fields?.get('source'), sinkNode = fields?.get('sink');
+				if ((sourceNode === undefined) !== (sinkNode === undefined)) {
+					const [at, missing] = sourceNode ? [sourceNode, 'sink'] : [sinkNode!, 'source'];
+					return this.fail(`${path}.${sourceNode ? 'source' : 'sink'}`, at, `A bipolar bridge gives the drops of both its switches, its "source" from VM and its "sink" to GND: give its "${missing}" too, as "source": [[1.35, 1], [2, 2]], "sink": [[1.2, 1], [1.7, 2]].`);
+				}
+				const source = sourceNode && this.readSaturation(sourceNode, `${path}.source`, 'source');
+				const sink = sinkNode && this.readSaturation(sinkNode, `${path}.sink`, 'sink');
+				if ((sourceNode && !source) || (sinkNode && !sink)) {
+					return undefined;
+				}
+				if (source && given.ohms !== undefined) {
+					return this.fail(`${path}.ohms`, fields!.get('ohms')!, '"ohms" is the resistance of a MOSFET bridge\'s switches, and "source" and "sink" the drops of a bipolar one\'s: give the one its data sheet gives.');
+				}
+				return needs([...bridges, ...BASEHALF_BOARD_MODEL_PINS.bridge], two ? 'A motor driver of two bridges' : 'A motor driver') && !wrong
+					? { is, ...given, ...two ? { channels: 2 as const } : {}, ...table ? { table } : {}, ...source && sink ? { source, sink } : {} } : undefined;
 			}
 			case 'mosfet': {
 				// Its heat: the time its drain takes to switch, the most temperature of its junction, and the heat it takes (D191).

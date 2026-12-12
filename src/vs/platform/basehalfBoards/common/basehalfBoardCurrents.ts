@@ -6,7 +6,7 @@
 import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves } from './basehalfBoardActuators.js';
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc, baseHalfBoardDcOver } from './basehalfBoardDc.js';
-import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve } from './basehalfBoardDiode.js';
+import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve, baseHalfBoardSaturationCurve } from './basehalfBoardDiode.js';
 import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateBound, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateMemberWeights, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
 import { IBaseHalfBoardFreewheel, IBaseHalfBoardFreewheelCarrier, IBaseHalfBoardFreewheelWay, baseHalfBoardFreewheelAfter, baseHalfBoardFreewheelVolts, baseHalfBoardFreewheelWay } from './basehalfBoardWinding.js';
@@ -139,10 +139,14 @@ interface ITag {
 }
 
 
+/** A curve of a light, a diode, or a switch: the points of its straight pieces, each a voltage and a current. */
+type BaseHalfBoardCurve = readonly (readonly [number, number])[];
+
 /** The actuators and the sensed parts of a board, as the currents take them, each with its figures. */
 interface IActuated {
 	readonly motors: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly henries: number }[];
-	readonly bridges: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly amps: number | undefined }[];
+	/** A bipolar bridge's switches are curves, its source's and its sink's, with its clamp diode across each switch that drives (D235). */
+	readonly bridges: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly ohms: number; readonly amps: number | undefined; readonly bipolar?: { readonly source: BaseHalfBoardCurve; readonly sink: BaseHalfBoardCurve; readonly clamp: BaseHalfBoardCurve } }[];
 	/** A stepper and a servo draw what they draw from their supply, as a resistance that draws it at the supply that holds it. */
 	readonly draws: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly supply: 'VM' | 'VCC'; readonly ohms: number }[];
 	readonly mosfets: readonly { readonly part: IBaseHalfBoardCircuitPart; readonly volts: number; readonly ohms: number; readonly amps: number | undefined; readonly pulse: number | undefined; readonly pulseSeconds: number | undefined }[];
@@ -641,7 +645,16 @@ export class BaseHalfBoardCurrents {
 				}
 				case 'bridge':
 					// Its switches are a typical bridge's where its part gives none; its ratings are its own, or none (D196).
-					actuated.bridges.push({ part, ohms: model.ohms ?? BASEHALF_BOARD_BRIDGE.ohms, amps: model.amps });
+					// A bipolar bridge's switches drop what its data sheet says, along a junction's curve and a resistance (D235).
+					actuated.bridges.push({
+						part, ohms: model.ohms ?? BASEHALF_BOARD_BRIDGE.ohms, amps: model.amps,
+						...model.source && model.sink ? {
+							bipolar: {
+								source: baseHalfBoardSaturationCurve(model.source), sink: baseHalfBoardSaturationCurve(model.sink),
+								clamp: baseHalfBoardDiodeCurve(model.diodeVolts ?? BASEHALF_BOARD_BRIDGE.diodeVolts, model.diodeAmps ?? BASEHALF_BOARD_BRIDGE.diodeAmps)
+							}
+						} : {}
+					});
 					// What its outputs do is a state's.
 					this.others.push(part);
 					if (model.inputVolts !== undefined) {
@@ -2913,13 +2926,20 @@ export class BaseHalfBoardCurrents {
 			// circuit is what this element gives.
 			all.push({ element: { is: 'source', plus: nodeOf(part, '1'), minus: nodeOf(part, '2'), volts: variables?.get(part.name) ?? 0, ohms }, tag: { part: part.name, role: 'motor' } });
 		}
-		for (const { part, ohms } of bridges) {
+		for (const { part, ohms, bipolar } of bridges) {
 			for (const [pin, state] of others.get(part.name) ?? []) {
-				if (state === 'high') {
-					all.push({ element: { is: 'resistor', a: nodeOf(part, 'VM'), b: nodeOf(part, pin), ohms }, tag: { part: part.name, pin, role: 'bridge' } });
-				} else if (state === 'low') {
-					all.push({ element: { is: 'resistor', a: nodeOf(part, pin), b: nodeOf(part, 'GND'), ohms }, tag: { part: part.name, pin, role: 'bridge' } });
+				if (state !== 'high' && state !== 'low') {
+					continue;
 				}
+				const [from, to] = state === 'high' ? [nodeOf(part, 'VM'), nodeOf(part, pin)] : [nodeOf(part, pin), nodeOf(part, 'GND')];
+				if (!bipolar) {
+					// A MOSFET's switch: its resistance, both ways.
+					all.push({ element: { is: 'resistor', a: from, b: to, ohms }, tag: { part: part.name, pin, role: 'bridge' } });
+					continue;
+				}
+				// A bipolar switch carries one way, along its curve; the current back goes through its clamp diode across it (D235).
+				all.push({ element: { is: 'light', a: from, k: to, curve: state === 'high' ? bipolar.source : bipolar.sink }, tag: { part: part.name, pin, role: 'bridge' } });
+				all.push({ element: { is: 'light', a: to, k: from, curve: bipolar.clamp }, tag: { part: part.name, pin, role: 'bridge' } });
 			}
 		}
 		for (const { part, supply, ohms } of draws) {
@@ -3256,7 +3276,7 @@ export class BaseHalfBoardCurrents {
 					partOf[index] = slotOf(tag.part);
 					pinOfElement[index] = pinOf(tag.part, tag.pin!);
 					const bridge = this.actuated.bridges.find(each => each.part.name === tag.part)!;
-					fromVm[index] = element.is === 'resistor' && element.a === nodeOf(bridge.part, 'VM') ? 1 : 0;
+					fromVm[index] = (element.is === 'resistor' || element.is === 'light') && element.a === nodeOf(bridge.part, 'VM') ? 1 : 0;
 					break;
 				}
 				case 'own':
@@ -3320,6 +3340,7 @@ export class BaseHalfBoardCurrents {
 	 */
 	private carry(plan: IRecordPlan, placed: readonly IPlaced[], currents: readonly number[], volt: (node: string) => number | undefined, modes: readonly BaseHalfBoardDcMode[]): void {
 		const { amps: carried, watts, set, pinAmps, vcc, gnd, supplied } = plan;
+		const bridgePins = new Set<number>();
 		set.fill(0);
 		vcc.fill(0);
 		gnd.fill(0);
@@ -3379,8 +3400,10 @@ export class BaseHalfBoardCurrents {
 					}
 					break;
 				case 'bridge': {
-					// The current of each output, and what the bridge takes from its VM: what its switches from VM give.
-					pinAmps[plan.pinOf[index]] = Math.abs(amps);
+					// The current of each output, and what the bridge takes from its VM: what its switches from VM give. A bipolar
+					// output's switch and its clamp diode carry one way each, never both (D235).
+					pinAmps[plan.pinOf[index]] = (bridgePins.has(plan.pinOf[index]) ? pinAmps[plan.pinOf[index]] : 0) + Math.abs(amps);
+					bridgePins.add(plan.pinOf[index]);
 					const fromVm = plan.fromVm[index] ? amps : 0;
 					put(slot, (set[slot] ? carried[slot] : 0) + Math.abs(fromVm), undefined);
 					break;

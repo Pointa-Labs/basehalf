@@ -130,7 +130,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D212](../decisions.md#d212--a-chip-does-what-its-silicon-does-and-says-what-the-run-does-not-run-its-eeprom-its-watchdog-the-rp2040s-usb-boot-and-usb-as-a-host-reads-it-new-2026-12-01),
 [D213](../decisions.md#d213--a-parts-registers-are-as-wide-as-its-data-sheet-says-and-a-part-that-keeps-time-counts-it-on-its-crystal-and-its-battery-new-2026-12-01)
 [D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12),
-[D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12)
+[D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
+[D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -6365,6 +6366,14 @@ A row not yet kept is the next round's work, before any new part model
      reads its own low with no finding. With its VM from one supply and its
      GND on the other's 0 V, it is `no power` when told to drive. A supply
      with no pin at 0 V is refused.
+162. (D235) An L293D, by halves, its switches 1.4 V from `VM` and 1.2 V to
+     `GND` at 0.6 A, on 9 V into 10 ohms carries 0.638 A, the law's, where a
+     DRV8833's switches let 0.869 A through. Its inputs both low drive both
+     outputs low, and a motor driven at full speed and then so braked turns
+     about half as far as it coasts by the DRV8833's table. With its `VCC`
+     named and unpowered it is `no power` at its `VCC`. The reader refuses a
+     `source` without its `sink`, either beside `ohms`, and a second drop
+     that grows less than a junction's.
 
 ## Verification
 
@@ -6374,6 +6383,8 @@ A row not yet kept is the next round's work, before any new part model
   `basehalfBoardCurrents.test.ts`.
 - A level over its own ground (D234): criterion 160 in
   `basehalfBoardDc.test.ts`, 161 in `basehalfBoardGrounds.test.ts`.
+- A bridge as its data sheet has it (D235): criterion 162 in
+  `basehalfBoardBipolarBridge.test.ts`.
 - A test of the command with the adapter and the measured firmware, which
   is written in the test's folder as the lines of its HEX file with what it
   does beside it: criteria 1 to 5, and the same for an ATtiny85 behind a
