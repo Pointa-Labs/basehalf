@@ -15014,9 +15014,14 @@ DS40002061B was too large to be fetched then.
 - Held, the chip is as its `RESET` holds it. Its reset keeps the working memory and the EEPROM and sets BORF beside the
   flags MCUSR had; below 1.8 V it is a power-down, as before. A reset while it ran is in `chip.resets`, `brown-out`, and
   the spans it held the chip in `chip.brownOut`, as `chip.reset` has those of `RESET`.
-- From every reset, a chip whose low fuse chooses a crystal (CKSEL 1000 to 1111) starts after its oscillator's start-up
-  and 14 cycles and the time-out its CKSEL0 and SUT choose, at their typical figures at 5 V: an Uno's 0xFF, 16K cycles
-  and 65 ms. The ATmega2560 takes the ATmega328P's table; other clocks and the ATtiny85 start at once.
+- From every reset, a chip whose file gives its low fuse starts after the start-up of the clock source its CKSEL
+  chooses, in cycles of its oscillator, and the delay its SUT chooses, 14 cycles and a time-out of 0, 512, or 8K cycles
+  of the watchdog's oscillator: 0, 4.1, or 65 ms on the ATmegas at 5 V, 0, 4, or 64 ms on the ATtiny85, each from its
+  own data sheet's tables of a crystal, a low-frequency crystal, the calibrated internal RC, the 128 kHz oscillator, and
+  an external clock. The oscillator runs at eight times the `clock` where CKDIV8 is programmed. An Uno's 0xFF is 16K
+  cycles and 65 ms; a chip as it comes, 0x62, 6 and 14 cycles of 8 MHz and 65 ms. A reserved CKSEL or SUT is refused.
+  The ATtiny85's PLL and ATtiny15 mode start at once.
+- A chip at or below its brown-out level less half its hysteresis is held there, and is no `low supply`.
 - Not run, and said in the limits: tBOD, the RP2040's detector, and the time-out at a supply other than 5 V.
 
 **Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 169, 170, and 172, with a played chip whose maker is told
@@ -15024,7 +15029,8 @@ each start's cause: an Uno's fuses at 1 MHz start the chip 81.398 ms after its p
 0.4 s and it starts again from a brown-out 81.398 ms after the load goes; at 2.7 V, between its levels, it runs on or
 stays held. A motor of 1.5 Ω switched onto 3 V with 0.5 Ω inside resets it 0.213 ms after the switch closes, worked by
 hand from the winding's 0.75 mH, and it starts again within a millisecond of 0.6327 s, when the motor's turning, 2.8 V
-× (1 − e^(−t / 0.1333 s)), has let the battery rise above 2.725 V and 81.4 ms passed. In
+× (1 − e^(−t / 0.1333 s)), has let the battery rise above 2.725 V and 81.4 ms passed. On its internal 8 MHz, 0xE2, it starts again 65.0025 ms after the battery
+rises, and is no `low supply` at the 2.28 V the held motor would leave. In
 `basehalfBoardBrownOutRunning.test.ts` the engine's microcontroller at 16 MHz, with an Uno's fuses and a firmware that
 counts its starts in its working memory, prints `start 2 mode 0 mcusr 04` after a load pulls its 5 V to 2.2 V: BORF, its
 count kept; without fuses it prints one start.

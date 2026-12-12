@@ -2519,28 +2519,53 @@ it, each a number or its text in hexadecimal, as the Arduino core's
 - **Its start-up time.** Once every reset lets it go, a chip waits for the
   time-out its low fuse chooses and for its oscillator to start, and runs
   its first instruction then (P §13.2.2, p. 50): after its power-on, its
-  `RESET`, its watchdog, and its brown-out detector alike. For a crystal, a
-  low fuse whose CKSEL, bits 3 to 0, is 1000 to 1111, the time is the
-  oscillator's start-up and 14 cycles of its clock, and the time-out, by
-  CKSEL0, bit 0, and SUT, bits 5 and 4 (P Table 13-4, p. 52), each at its
-  typical figure at 5 V (P Table 13-2, p. 50):
+  `RESET`, its watchdog, and its brown-out detector alike. Its low fuse's
+  CKSEL, bits 3 to 0, chooses its clock source (P Table 13-1, p. 49; M
+  Table 10-1, p. 40; T Table 6-1, p. 25), and the source's table gives,
+  by SUT, bits 5 and 4, and for a crystal by CKSEL0, bit 0, its start-up
+  in cycles of its oscillator and a delay of 14 cycles more and a time-out
+  of 0, 512, or 8K cycles of the watchdog's oscillator: 0, 4.1, or 65 ms
+  on an ATmega328P and an ATmega2560 at 5 V (P Table 13-2, p. 50; M Table
+  10-2, p. 41), and 0, 4, or 64 ms on an ATtiny85 (T Table 6-2, p. 25).
+  Where an ATmega's table prints 4 ms and 64 ms for the same counts, as
+  its 128 kHz oscillator's does, the time-out table's 4.1 and 65 ms are
+  taken.
+
+  | Clock source | CKSEL | Start-up, by SUT 00, 01, 10 | Time-out, by SUT 00, 01, 10 | Tables |
+  | --- | --- | --- | --- | --- |
+  | Crystal, low power or full swing, ATmega | 1000–1111, 0110–0111 | by CKSEL0 and SUT, below | below | P 13-4, p. 52, 13-6, p. 53; M 10-4, p. 42, 10-6, p. 43 |
+  | Crystal, ATtiny85 | 1000–1111 | by CKSEL0 and SUT, below | below | T 6-13, p. 30 |
+  | Low frequency crystal, ATmega | 0100–0101 | 1K + 14 cycles, or 32K + 14 where CKSEL0 is 1 | 0, 512, 8K | P 13-9, 13-10, p. 54; M 10-8, p. 44 |
+  | Low-frequency crystal, ATtiny85 | 0110 | 1K, 1K, 32K cycles | 512, 8K, 8K | T 6-10, p. 29 |
+  | Calibrated internal RC | 0010 | 6 + 14 cycles | 0, 512, 8K | P 13-12, p. 55; M 10-10, p. 45; T 6-7, p. 28 |
+  | 128 kHz internal | 0011 (ATtiny85 0100) | 6 + 14 cycles | 0, 512, 8K | P 13-14, p. 56; M 10-12, p. 46; T 6-9, p. 28 |
+  | External clock | 0000 | 6 + 14 cycles | 0, 512, 8K | P 13-16, pp. 56–57; M 10-14, p. 46; T 6-3, p. 26 |
+
+  A crystal's start-up and time-out, by CKSEL0 and SUT, with its 14 cycles
+  more:
 
   | CKSEL0 | SUT | Start-up | Time-out |
   | --- | --- | --- | --- |
-  | 0 | 00 | 258 cycles | 4.1 ms |
-  | 0 | 01 | 258 cycles | 65 ms |
+  | 0 | 00 | 258 cycles | 512 |
+  | 0 | 01 | 258 cycles | 8K |
   | 0 | 10 | 1K cycles | 0 |
-  | 0 | 11 | 1K cycles | 4.1 ms |
-  | 1 | 00 | 1K cycles | 65 ms |
+  | 0 | 11 | 1K cycles | 512 |
+  | 1 | 00 | 1K cycles | 8K |
   | 1 | 01 | 16K cycles | 0 |
-  | 1 | 10 | 16K cycles | 4.1 ms |
-  | 1 | 11 | 16K cycles | 65 ms |
+  | 1 | 10 | 16K cycles | 512 |
+  | 1 | 11 | 16K cycles | 8K |
 
-  So an Uno's low fuse, 0xFF, starts it (16384 + 14) / 16 MHz + 65 ms =
-  66.025 ms after each reset. The ATmega2560 takes the ATmega328P's table,
-  which was not read for it. A chip whose file gives no low fuse starts at
-  once, as before, and so do an ATtiny85 and a chip whose clock is no
-  crystal, whose tables the run does not hold ([limits](#limits)).
+  The cycles are its oscillator's, which runs at the chip's `clock`, or at
+  eight times it where CKDIV8, bit 7, is programmed, as it comes (P
+  §13.12.2, p. 60; §13.2.2 counts the oscillator's output). So an Uno's low
+  fuse, 0xFF, starts it (16384 + 14) / 16 MHz + 65 ms = 66.025 ms after
+  each reset; a chip as it comes, 0x62, its internal 8 MHz divided to
+  1 MHz, (6 + 14) / 8 MHz + 65 ms = 65.0025 ms; and the same undivided,
+  0xE2, at 8 MHz, the same. A CKSEL or an SUT its data sheet reserves (0001
+  on an ATmega, 0101 and 0111 on an ATtiny85, and SUT 11 beside a source
+  whose table reserves it) is refused. A chip whose file gives no low fuse
+  starts at once, as before, and so does an ATtiny85 on its PLL, 0001, or
+  in its ATtiny15 mode, 0011 ([limits](#limits)).
 - **Worked by hand** (criterion 172). A motor of 3 V that draws 2 A held,
   1.5 Ω, switched onto a battery of 3 V with 0.5 Ω inside draws 1.5 A and
   leaves 2.25 V. An ATmega328P on the same battery, at 1 MHz with an Uno's
@@ -4229,7 +4254,9 @@ drivers hold a net to different levels.
   1.8 V does not run at all ([power over time](#power-over-time)), and is
   not `low supply`. The message
   gives the clock, the supply, and the least supply, and the fix: a clock
-  the supply allows, where one does, or a supply of the least or more:
+  the supply allows, where one does, or a supply of the least or more. A
+  chip at or below the level at which its brown-out detector holds it in
+  reset does not run there either, and is not `low supply` (D245):
   "U1 runs at 16 MHz on 3.3 V, below the 3.78 V its data sheet asks at
   that clock. A clock of 13.3 MHz or less, or a supply of 3.78 V or more,
   keeps it within its data sheet." and "U2 runs at 8 MHz on 2.4 V, below
@@ -5633,11 +5660,12 @@ A row not yet kept is the next round's work, before any new part model
   most of its table (2.5 to 2.9 V at 2.7 V); a fall shorter than tBOD,
   2 µs, which the detector does not see, resets it all the same; its
   start-up's time-out is its typical figure at 5 V at any supply, where the
-  table gives 4.3 and 69 ms at 3 V for 4.1 and 65 ms; the start-up of a
-  clock that is no crystal, and every start-up of the ATtiny85, are not
-  run, and such a chip starts at once; the ATmega2560's start-up is the
-  ATmega328P's table, not read for it; and the RP2040's brown-out detector
-  is not run. A chip without `fuses` has its detector off, as an
+  table gives 4.3 and 69 ms at 3 V for 4.1 and 65 ms, and the watchdog
+  oscillator's spread over the chip's warmth and supply is not followed;
+  the ATtiny85's start-up on its PLL and in its ATtiny15 mode is not run,
+  and such a chip starts at once, nor the longer time-out its internal
+  oscillator's table gives where RSTDISBL is programmed; and the RP2040's
+  brown-out detector is not run. A chip without `fuses` has its detector off, as an
   unprogrammed chip has, and starts at once, where an unprogrammed one waits
   for the start-up of the oscillator its low fuse comes with, which the run
   does not hold against its `clock`. A part's supply is followed by the levels of the circuit and, for the
@@ -6643,10 +6671,13 @@ A row not yet kept is the next round's work, before any new part model
 169. (D243, D245) The reader refuses a curve that does not begin at 0 or
      that rises, a `charge` without a `capacity` or above it, a fuse that
      is no byte, a field of `fuses` other than `low`, `high`, and
-     `extended`, and a BODLEVEL the data sheet reserves. An Uno's fuses
-     set its brown-out detector at 2.7 V, from 2.675 V to 2.725 V, and its
-     start-up at 66.025 ms at 16 MHz; an ATtiny85's level is in its high
-     fuse.
+     `extended`, a BODLEVEL the data sheet reserves, and a CKSEL or an SUT
+     it reserves. An Uno's fuses set its brown-out detector at 2.7 V, from
+     2.675 V to 2.725 V, and its start-up at 66.025 ms at 16 MHz; 0xDE
+     starts it in 65.017 ms; a chip as it comes, 0x62 at 1 MHz, and its
+     internal 8 MHz undivided, 0xE2, in 65.0025 ms; a crystal of
+     32.768 kHz, 0xE5, in 1.0654 s; an ATtiny85's 0xFF in 65.025 ms and its
+     0x62 in 64.0025 ms; an ATtiny85's level is in its high fuse.
 170. (D245) An ATmega328P at 1 MHz with an Uno's fuses on 3 V with 1 ohm
      inside starts 81.398 ms after its power comes; 2 ohms across the
      battery from 0.4 s to 0.6 s leave 2.0 V, and it is reset by its
@@ -6672,6 +6703,9 @@ A row not yet kept is the next round's work, before any new part model
      inside resets the chip on the same battery 0.213 ms after it closes,
      and the chip starts again 151.3 ms and 81.4 ms later, as its turning
      lets the battery rise above 2.725 V, within the motor's step of 1 ms.
+     On its internal 8 MHz, 0xE2, it starts again 65.0025 ms after the
+     battery rises, and is no `low supply` at the 2.28 V the held motor
+     would leave, below its brown-out level.
 
 ## Verification
 

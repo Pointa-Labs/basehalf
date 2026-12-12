@@ -104,13 +104,29 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 			[['parts[0].model.fuses.lock', 'A chip\'s fuses are its "low", "high", and "extended" bytes: "fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFD" }.']]);
 		assert.deepStrictEqual(errors(chip('{ "low": 256 }')),
 			[['parts[0].model.fuses.low', 'A fuse is a byte, from 0 to 255 or as "0xFD": "fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFD" }.']]);
-		// An Uno's fuses as the Arduino core writes them: BODLEVEL 101, 2.7 V, reset below 2.675 V and let go above 2.725 V; and
-		// its crystal of slowly rising power, 16K cycles and 14 and 65 ms, 66.025 ms at 16 MHz; 0xDE, CKSEL0 0 and SUT 01, 258
-		// cycles and 65 ms; the factory's 0x62, its own oscillator, is not run. The ATtiny85's level is in its high fuse.
+		assert.deepStrictEqual(errors(chip('{ "low": "0xF1" }')),
+			[['parts[0].model.fuses.low', 'CKSEL, bits 3 to 0 of the low fuse, is 0001, which the chip\'s data sheet reserves: an Uno\'s low fuse is "0xFF", a crystal with its slowest start-up, and a chip as it comes has "0x62", its internal 8 MHz oscillator divided by 8.']]);
+		assert.deepStrictEqual(errors(chip('{ "low": "0xF2" }', 'attiny85'))?.map(([path, message]) => [path, message.slice(0, 63)]),
+			[['parts[0].model.fuses.low', 'SUT, bits 5 and 4 of the low fuse, is 11 beside CKSEL 0010, whi']]);
+		// An Uno's fuses as the Arduino core writes them: BODLEVEL 101, 2.7 V, reset below 2.675 V and let go above 2.725 V. The
+		// ATtiny85's level is in its high fuse.
 		assert.deepStrictEqual([baseHalfBoardBrownOut('atmega328p', { extended: 0xFD }), baseHalfBoardBrownOut('attiny85', { high: 0xDC }), baseHalfBoardBrownOut('atmega2560', { extended: 0xFF }), baseHalfBoardBrownOut('atmega328p', undefined)],
 			[{ level: 2.7, falls: 2.675, rises: 2.725 }, { level: 4.3, falls: 4.275, rises: 4.325 }, undefined, undefined]);
-		assert.deepStrictEqual([baseHalfBoardStartUp('atmega328p', { low: 0xFF }, 16e6), baseHalfBoardStartUp('atmega328p', { low: 0xDE }, 16e6), baseHalfBoardStartUp('atmega328p', { low: 0x62 }, 16e6), baseHalfBoardStartUp('attiny85', { low: 0xFF }, 16e6)].map(each => each === undefined ? each : Math.round(each * 1e9) / 1e9),
-			[0.066024875, 0.065017, undefined, undefined]);
+		// Start-ups worked by hand from the tables. The Uno's 0xFF, a low power crystal of slowly rising power, CKSEL0 1 and SUT 11:
+		// 16K cycles and 14 and 65 ms, 66.025 ms at 16 MHz; 0xDE, CKSEL0 0 and SUT 01, 258 cycles and 14 and 65 ms. The chip as it
+		// comes, 0x62, its calibrated internal RC with SUT 10 and CKDIV8 programmed, at 1 MHz: 6 and 14 cycles of its 8 MHz and
+		// 65 ms; 0xE2, the same undivided, at 8 MHz, the same. A low frequency crystal of 32.768 kHz, 0xE5, CKSEL0 1 and SUT 10:
+		// 32K cycles and 14 and 65 ms. The ATmega2560 as the ATmega328P. The ATtiny85's time-out is 64 ms: its crystal 0xFF, 16K
+		// cycles and 14 and 64 ms at 16 MHz; as it comes, 0x62, 6 and 14 cycles of 8 MHz and 64 ms; its PLL, 0xF1, is not run.
+		const startUps = [
+			baseHalfBoardStartUp('atmega328p', { low: 0xFF }, 16e6), baseHalfBoardStartUp('atmega328p', { low: 0xDE }, 16e6),
+			baseHalfBoardStartUp('atmega328p', { low: 0x62 }, 1e6), baseHalfBoardStartUp('atmega328p', { low: 0xE2 }, 8e6),
+			baseHalfBoardStartUp('atmega328p', { low: 0xE5 }, 32768), baseHalfBoardStartUp('atmega2560', { low: 0xFF }, 16e6),
+			baseHalfBoardStartUp('attiny85', { low: 0xFF }, 16e6), baseHalfBoardStartUp('attiny85', { low: 0x62 }, 1e6),
+			baseHalfBoardStartUp('attiny85', { low: 0xF1 }, 16e6), baseHalfBoardStartUp('atmega328p', undefined, 16e6)
+		];
+		assert.deepStrictEqual(startUps.map(each => each === undefined ? each : Math.round(each * 1e9) / 1e9),
+			[0.066024875, 0.065017, 0.0650025, 0.0650025, 1.065427246, 0.066024875, 0.065024875, 0.0640025, undefined, undefined]);
 	});
 
 	/** 3 V with 1 ohm inside; the chip on it with its fuses; its light; and loads that buttons put across the battery. */
@@ -241,5 +257,11 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 		const on = report.lights.D1.on ?? [];
 		assert.deepStrictEqual([on.length, on[0], on[1]?.[1], report.chip?.powered], [2, [0.331398, reset], 1, undefined]);
 		assert.ok(Math.abs(on[1][0] - 0.8827) < 0.002, `started again at ${on[1][0] - 0.25}`);
+		// On its internal 8 MHz oscillator, 0xE2, it waits 6 and 14 cycles of it and 65 ms from each reset, 65.0025 ms, and lights
+		// 250,000 cycles, 31.25 ms, after each start: from 0.0963 s, and again 0.4 + 0.1513 + 0.0650 + 0.0313 = 0.6476 s.
+		const internal = run(text.replace('"clock": 1000000, "fuses": { "low": "0xFF"', '"clock": 8000000, "fuses": { "low": "0xE2"'), [{ part: 'SW1', at: 0.4, for: 0.6 }], 1);
+		const lit = internal.report.lights.D1.on ?? [];
+		assert.deepStrictEqual([kinds(internal.report), internal.causes, lit.length, lit[0]?.[0]], [[], ['power', 'brown-out'], 2, 0.096253]);
+		assert.ok(Math.abs(lit[1][0] - 0.6476) < 0.002, `started again at ${lit[1][0] - 0.03125}`);
 	});
 });

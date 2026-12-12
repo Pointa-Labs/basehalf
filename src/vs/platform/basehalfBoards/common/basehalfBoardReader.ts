@@ -13,7 +13,7 @@ import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHAL
 import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO } from './basehalfBoardActuators.js';
 import { baseHalfBoardSaturationOhms } from './basehalfBoardDiode.js';
 import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardAddressPins, IBaseHalfBoardBody, IBaseHalfBoardFuses, baseHalfBoardAddressPins } from './basehalfBoardCircuit.js';
-import { baseHalfBoardBrownOutReserved } from './basehalfBoardBrownOut.js';
+import { baseHalfBoardBrownOutReserved, baseHalfBoardStartUpReserved } from './basehalfBoardBrownOut.js';
 import { baseHalfBoardTimeText } from './basehalfBoardRegisterCount.js';
 import { readBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMapReader.js';
 import { BASEHALF_BOARD_TOLERANCE, baseHalfBoardOutlinePolygon, baseHalfBoardOutlinesMeet } from './basehalfBoardGeometry.js';
@@ -1675,6 +1675,11 @@ class BoardReader extends BaseHalfWorldFileReader {
 		const reserved = baseHalfBoardBrownOutReserved(chip, fuses);
 		if (reserved !== undefined) {
 			return this.fail(`${path}.${reserved.fuse}`, node, `BODLEVEL, bits 2 to 0 of the ${reserved.fuse} fuse, is ${reserved.code}, which the chip's data sheet reserves: 111 is the brown-out detector off, 110 is 1.8 V, 101 is 2.7 V, and 100 is 4.3 V.`);
+		}
+		// A clock source or a start-up its data sheet reserves (D245).
+		const start = baseHalfBoardStartUpReserved(chip, fuses);
+		if (start !== undefined) {
+			return this.fail(`${path}.low`, node, `${start}, which the chip's data sheet reserves: an Uno's low fuse is "0xFF", a crystal with its slowest start-up, and a chip as it comes has "0x62", its internal 8 MHz oscillator divided by 8.`);
 		}
 		return fuses;
 	}

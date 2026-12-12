@@ -3,6 +3,7 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { baseHalfBoardBrownOut } from './basehalfBoardBrownOut.js';
 import { BASEHALF_BOARD_BATTERY_SHARE, BASEHALF_BOARD_MILLIAMPERE_HOURS, baseHalfBoardBatteryShare, baseHalfBoardBatteryVolts } from './basehalfBoardBattery.js';
 import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO_TURNING, BASEHALF_BOARD_STEPPER, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves, baseHalfBoardServoFigures } from './basehalfBoardActuators.js';
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
@@ -4010,8 +4011,10 @@ export class BaseHalfBoardCurrents {
 			const vcc = volt(own.vcc), gnd = volt(own.gnd);
 			const supply = vcc !== undefined && gnd !== undefined ? vcc - gnd : undefined;
 			// Its supply against what its clock needs, by its data sheet's safe operating area: what is within it says nothing.
-			// A chip below the least supply that runs it does not run, and is no `low supply` (D187).
-			if (part.model.is === 'chip' && supply !== undefined && supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9 && (own.least === undefined || Math.max(0, supply) < own.least - 1e-9) && !this.said.has(own.low)) {
+			// A chip below the least supply that runs it does not run, and is no `low supply` (D187); nor one at or below the level
+			// at which its brown-out detector holds it in reset (D245).
+			const brownOut = part.model.is === 'chip' ? baseHalfBoardBrownOut(part.model.chip, part.model.fuses) : undefined;
+			if (part.model.is === 'chip' && supply !== undefined && supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9 && !(brownOut && supply <= brownOut.falls + 1e-9) && (own.least === undefined || Math.max(0, supply) < own.least - 1e-9) && !this.said.has(own.low)) {
 				const message = lowSupply(part.name, part.model.clock, Math.max(0, supply), figures);
 				if (message) {
 					this.find(findings, 'low supply', `${part.name}.${driver.vcc}`, [`${part.name}.${driver.vcc}`], message);
