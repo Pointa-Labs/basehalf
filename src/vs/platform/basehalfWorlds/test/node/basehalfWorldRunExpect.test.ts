@@ -154,7 +154,12 @@ suite('BaseHalf worlds: a run says whether the machine did what it was built for
 			{ finding: 'stalled', is: 'absent' },
 			{ finding: 'over rating', is: 'present' },
 			// 20: the light's resistor, a part that is no motor.
-			{ current: 'pcb.R1', within: [0.005, 0.012], from: 1, to: 2 }
+			{ current: 'pcb.R1', within: [0.005, 0.012], from: 1, to: 2 },
+			// 21-24: what touches: the parcel on the belt, and at the plate.
+			{ touch: ['parcel', 'frame'], is: 'touching' },
+			{ touch: ['endPlate', 'parcel'], is: 'touching', by: 4 },
+			{ touch: ['parcel', 'endPlate'], is: 'apart', to: 3 },
+			{ touch: ['parcel', 'endPlate'], is: 'apart', from: 3.5 }
 		];
 		const { exitCode, report, text } = await run({ run: 'conveyor.world.json', for: 4, press, expect });
 		assert.strictEqual(exitCode, 2, text);
@@ -162,7 +167,7 @@ suite('BaseHalf worlds: a run says whether the machine did what it was built for
 		// Each says itself again, as the request gave it.
 		assert.deepStrictEqual(expected.map(each => { const { result: _r, when: _w, value: _v, ...given } = each; return given; }), expect);
 		const results = expected.map(each => each.result);
-		assert.deepStrictEqual(results, ['held', 'failed', 'held', 'failed', 'held', 'held', 'held', 'failed', 'held', 'failed', 'held', 'held', 'held', 'failed', 'held', 'held', 'held', 'failed', 'held', 'failed', 'held'], JSON.stringify(expected));
+		assert.deepStrictEqual(results, ['held', 'failed', 'held', 'failed', 'held', 'held', 'held', 'failed', 'held', 'failed', 'held', 'held', 'held', 'failed', 'held', 'held', 'held', 'failed', 'held', 'failed', 'held', 'held', 'held', 'held', 'failed'], JSON.stringify(expected));
 		const closed = (plain.report.senses!['pcb.J4'] as { readonly closed: readonly (readonly [number, number])[] }).closed;
 
 		// The belt: first above 280 at the millisecond its samples put it there; first at 100 or more at the moment it went past, at the
@@ -206,6 +211,12 @@ suite('BaseHalf worlds: a run says whether the machine did what it was built for
 		// it, 8.23 mA, whose 2.716 V over its 330 ohms is its 0.0224 W.
 		const resistor = plain.report.boards['pcb'].currents!.parts!['R1'];
 		assert.deepStrictEqual([expected[20].value, resistor.amps, Math.round(resistor.amps * resistor.amps * 330 * 1e4) / 1e4], [0.00823, 0.00823, resistor.watts]);
+		// The parcel lies on the belt from the start to the end, and meets the plate at the moment the report's contact begins, after 3 s;
+		// it presses the plate to the end.
+		const met = plain.report.contacts!.find(contact => contact.a === 'endPlate' && contact.b === 'parcel')!;
+		const lies = plain.report.contacts!.find(contact => [contact.a, contact.b].includes('parcel') && [contact.a, contact.b].includes('frame'))!;
+		assert.deepStrictEqual([lies.from, lies.to, met.to], [[0], [4], [4]]);
+		assert.deepStrictEqual(verdicts(expected.slice(21)), [['held', undefined, undefined], ['held', met.from[0], 'touching'], ['held', undefined, undefined], ['failed', 3.5, 'touching']]);
 
 		// Looking at the run changes nothing of it: its report is the one without `expect`, with `expected` after `ran`.
 		const { expected: _expected, ...rest } = report;
@@ -246,6 +257,7 @@ suite('BaseHalf worlds: a run says whether the machine did what it was built for
 		assert.match((await refused([{ joint: 'belt', above: 1 }, { joint: 'belt', object: 'parcel', above: 1 }]))!, /^expect\[1\] names two quantities, "joint" and "object"/);
 		assert.match((await refused([{ joint: 'lid', above: 1 }]))!, /^expect\[0\]: "lid" is no joint of the world: its joints are "belt"\./);
 		assert.match((await refused([{ object: 'frame', of: 'z', above: 1 }]))!, /^expect\[0\]: "frame" is no body of the world that lies loose, by its first object: "parcel"/);
+		assert.match((await refused([{ touch: ['parcel', 'floor'], is: 'touching' }]))!, /^expect\[0\]: "floor" is no object of the world: its objects are "frame", "parcel", "endPlate", "startButton", "pcb"\./);
 		assert.match((await refused([{ net: 'pcb.VCC', is: 'high' }]))!, /^expect\[0\]: "VCC" is no net of "pcb": its nets are "VM", "5V"/);
 		assert.match((await refused([{ current: 'other.J2', below: 1 }]))!, /^expect\[0\]: "other.J2" names no board of the world before its part: its boards are "pcb"\./);
 		assert.match((await refused([{ sense: 'pcb.J4', above: 1 }]))!, /^expect\[0\]: "pcb.J4" is a contact, "closed" or "open", which "is" says\./);
@@ -280,12 +292,16 @@ suite('BaseHalf worlds: a run says whether the machine did what it was built for
 			problem({ joint: 'z', above: 1, from: 1.5, to: 1 }),
 			problem({ joint: 'z', above: 1, by: 0.0005 }),
 			problem({ current: 'pcb.J2', above: 1, at: 0 }),
-			problem({ joint: 'z', above: '1' })
+			problem({ joint: 'z', above: '1' }),
+			problem({ touch: ['wheel'], is: 'touching' }),
+			problem({ touch: ['wheel', 'wheel'], is: 'touching' }),
+			problem({ touch: ['wheel', 'floor'], is: 'closed' }),
+			problem({ touch: ['wheel', 'floor'], is: 'apart', at: 0 })
 		];
 		assert.deepStrictEqual(said, [
 			'expect[0] is an expectation in braces, a quantity, a bound, and a time: {"joint": "z", "above": 39.9, "from": 0.8}.',
-			'expect[0]: "near" is no field of an expectation. Its fields are "joint", "object", "current", "net", "sense", "finding", "of", "where", "above", "below", "within", "is", "at", "from", "to", "by".',
-			'expect[0] names no quantity: it reads one, a "joint" by its parameter, an "object" that lies loose with "of", a part\'s "current" as "pcb.J2", a "net" as "pcb.VM", a "sense" by its part as "pcb.J4", or a kind of "finding".',
+			'expect[0]: "near" is no field of an expectation. Its fields are "joint", "object", "touch", "current", "net", "sense", "finding", "of", "where", "above", "below", "within", "is", "at", "from", "to", "by".',
+			'expect[0] names no quantity: it reads one, a "joint" by its parameter, an "object" that lies loose with "of", two objects that "touch", a part\'s "current" as "pcb.J2", a "net" as "pcb.VM", a "sense" by its part as "pcb.J4", or a kind of "finding".',
 			'expect[0]: "of" says what of the object is read: "x", "y", "z", "turned", the place of the centre of its mass in millimetres, or the degrees it turned by from the start.',
 			'expect[0]: "of" says what of the object is read: "x", "y", "z", "turned", the place of the centre of its mass in millimetres, or the degrees it turned by from the start.',
 			'expect[0]: "of" goes with an "object" alone.',
@@ -302,7 +318,11 @@ suite('BaseHalf worlds: a run says whether the machine did what it was built for
 			'expect[0]: "to" comes before "from".',
 			'expect[0]: "by" is a time of the run in seconds, a whole number of milliseconds from 0 to the time of the run, 2.',
 			'expect[0]: a current is its mean over the millisecond that ends at its moment, and the first ends at 0.001 s: its time is not 0 alone.',
-			'expect[0]: "above" is a number.'
+			'expect[0]: "above" is a number.',
+			'expect[0]: "touch" names two objects of the world, whose bodies touch or are apart: ["rearWheel", "floor"].',
+			'expect[0]: "touch" names two objects of the world, whose bodies touch or are apart: ["rearWheel", "floor"].',
+			'expect[0]: "is" of a touch is "touching" or "apart".',
+			'expect[0]: what touches is what the physics finds after each of its steps, and the first ends at 0.001 s: its time is not 0 alone.'
 		]);
 	});
 });

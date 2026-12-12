@@ -14943,6 +14943,7 @@ are, and as the request's presses and hand are.
 **Decision.**
 - The request takes `expect`, at most 200 expectations. Each reads one quantity the report already gives: a `joint`'s
   value; a loose `object`'s place, `x`, `y`, or `z` of the centre of its mass, or how far it `turned` from the start;
+  whether two objects `touch`, as the physics finds them after each step and the report's `contacts` counts a pair;
   a part's `current`, its mean over the millisecond that ends at the moment, as a meter that reads each millisecond, a
   motor's the mean of its winding's current by which the physics turned it, another part's what its board's run counts
   it carried (D194), which holds a part's current from the start of each state and each millisecond to the next;
@@ -14974,7 +14975,8 @@ wave's period of 1.024 ms giving a millisecond a little more or less of a pulse;
 3.196 s, 0.673 A, as the firmware brakes it at the switch and its turning drives a current back through its winding,
 less than its 4.54 V over 6.36 ohms, 0.713 A; the light's resistor carries 8.23 mA, the most its board's report gives
 it, whose 0.0224 W is that current through 330 ohms; the light's net is high at 0.501 s, the millisecond the report's
-light came on in; the end switch is closed at 3.194 s, its span's first millisecond. The run exits with 2, and its
-report is the one without `expect` but for `expected`. On the belt with ends, the stall is present at its finding's
-moment with its message, exit 1; expected absent, exit 2. A spring of 100 N/mm on a block of 1 g leaves physics at
+light came on in; the end switch is closed at 3.194 s, its span's first millisecond; the parcel touches the belt at
+every step of the run, and the plate first at the moment the report's contact with it begins. The run exits with 2,
+and its report is the one without `expect` but for `expected`. On the belt with ends, the stall is present at its
+finding's moment with its message, exit 1; expected absent, exit 2. A spring of 100 N/mm on a block of 1 g leaves physics at
 0.001 s: exit 1, what it did not reach `undecided`, what failed at 0 failed.

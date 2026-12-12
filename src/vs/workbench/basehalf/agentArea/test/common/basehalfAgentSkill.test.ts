@@ -786,13 +786,13 @@ suite('BaseHalfAgentSkill', () => {
 			quantities: read.expectations?.map(each => each.quantity),
 			untold: [
 				'**What the machine is for.**', BASEHALF_AGENT_EXPECT, 'never into the world or the board file, which say what exists',
-				'a `joint`\'s value', '`"turned"`, the degrees it turned from the start', 'its mean over each millisecond as a size', '`"is": "high"`', 'a switch `"is": "closed"`', '`"is": "present"` or `"absent"`', '`"where": "pcb.J2"`',
+				'a `joint`\'s value', '`"turned"`, the degrees it turned from the start', 'whether two objects `touch`, `"is": "touching"` or `"apart"`', 'its mean over each millisecond as a size', '`"is": "high"`', 'a switch `"is": "closed"`', '`"is": "present"` or `"absent"`', '`"where": "pcb.J2"`',
 				'`within` as `[least, most]`', '`at` a moment', 'throughout, the whole run unless given', '`by` a moment, once', 'Times are whole milliseconds',
 				'`expected` in the report, right after `ran`', '`held`, `failed`, or `undecided`', '`when` and `value`', 'the moment it came nearest its bound',
 				'The command exits with 2 when an expectation failed', '`ok` says only that nothing was found', 'by its place (`expect[2]`)',
 				'with 2 when an expectation failed in a run that kept to physics to its end'
 			].filter(word => !world.includes(word))
-		}, { problem: undefined, quantities: ['joint', 'object', 'current', 'sense', 'finding'], untold: [] });
+		}, { problem: undefined, quantities: ['joint', 'object', 'touch', 'current', 'sense', 'finding'], untold: [] });
 	});
 
 	test('tells agents of a trail made on an object, several trails of one object, a feed of any speed, layers that keep their length, lines sent a line at a time, a MOSFET\'s notes, and an export that makes its folder, with fragments the readers read (world running and board running, D190)', () => {

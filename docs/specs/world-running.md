@@ -2272,7 +2272,7 @@ request's, the outside of the machine, as a test bench's limits are, given
 beside the presses and the hand that drive it.
 
 `expect` is a list of at most 200 expectations. Each names one quantity
-that the report gives, by one of six fields:
+that the report gives, by one of seven fields:
 
 - `joint`: a joint of the world, by its parameter: its value, in millimetres
   of a slide or degrees of a hinge, as `joints` gives it.
@@ -2280,6 +2280,11 @@ that the report gives, by one of six fields:
   `objects` gives it: `x`, `y`, or `z`, where the centre of its mass stands,
   in the world's millimetres, or `turned`, the angle in degrees it is turned
   by from how it stood at the start.
+- `touch`: two objects of the world, as `["rearWheel", "floor"]`: whether
+  their bodies touch, `touching` or `apart` by `is`, as the physics finds
+  them after each of its steps and the report's `contacts` counts a pair
+  that touched. A pair apart for a step is apart then, where the report's
+  spans join two less than 10 ms apart.
 - `current`: a part of a board, as `pcb.J2`: the current it carries in
   amperes, its mean over the millisecond that ends at the moment, as a meter
   that reads each millisecond does, as a size whichever way it flows. Of a
@@ -2316,7 +2321,8 @@ is one of three:
 
 Each time is a whole number of milliseconds, from 0 to the run's `for`, as
 the physics steps; `to` and `by` are not before `from`. A current's moment
-is 0.001 s or later: its first millisecond ends then. A finding is made
+and a touch's are 0.001 s or later: the first millisecond, and the first
+step of the physics, end then. A finding is made
 once for each kind at each place, at the moment it was first so: `present`
 holds where one of its kind, at its place where it names one, was made at
 a moment of its time, and `absent` where none was.
@@ -2352,6 +2358,7 @@ its order, with:
 ```json
 "expect": [{ "joint": "z", "above": 39.9, "from": 0.8, "to": 2 },
            { "object": "robot", "of": "turned", "below": 5, "to": 6 },
+           { "touch": ["rearWheel", "board"], "is": "touching", "from": 0.5 },
            { "current": "pcb.J2", "below": 1.5 },
            { "finding": "stalled", "is": "absent" }]
 ```
@@ -2359,6 +2366,7 @@ its order, with:
 ```json
 "expected": [{ "joint": "z", "above": 39.9, "from": 0.8, "to": 2, "result": "failed", "when": 0.912, "value": 39.81 },
              { "object": "robot", "of": "turned", "below": 5, "to": 6, "result": "held", "when": 6, "value": 0.007 },
+             { "touch": ["rearWheel", "board"], "is": "touching", "from": 0.5, "result": "failed", "when": 3.862, "value": "apart" },
              { "current": "pcb.J2", "below": 1.5, "result": "held", "when": 0.503, "value": 0.6123 },
              { "finding": "stalled", "is": "absent", "result": "held" }]
 ```
@@ -2369,15 +2377,17 @@ physics to the end of its time, whether or not something was found
 `expect` is not so is refused before the run, as its other fields are, in
 words that name the expectation by its place, `expect[2]`, and say what is
 wrong: an entry that is no object in braces, a field it does not have, none
-or two of the six quantities, an `object` without `of` or an `of` that is
+or two of the seven quantities, a `touch` that is not two objects, an
+`object` without `of` or an `of` that is
 none of the four, a `where` beside no `finding`, none or two of the bounds,
 a `within` that is not two numbers, the least first, an `is` that is no
 state of its quantity, a bound of numbers of a finding, `at` beside
 `from`, `to`, or `by`, `to` beside `by`, a time that is no whole number of
 milliseconds within the run or that comes before `from`, and a current's
-moment at 0. And once the world and its boards are read, before the run:
-a joint that is no joint of the world, an object that is no loose body, a
-board that is none of the world's, a part or a net that is none of its
+moment or a touch's at 0. And once the world and its boards are read, before the run:
+a joint that is no joint of the world, an object that is no loose body, an
+object of a touch that is none of the world's, a board that is none of the
+world's, a part or a net that is none of its
 board's, a part of a board whose currents are not worked out, a sense the
 run has none of, a state of a sense that reads a number or a bound of one
 that reads a contact, and a kind that is no finding the run makes, each
@@ -3247,12 +3257,14 @@ after its key and START were pressed with the pointer:
     what is wrong, as [what a run is expected to
     do](#what-a-run-is-expected-to-do) lists; a name that is none of the
     world's or of its boards' is refused with what there is.
-72. (D249) On a conveyor and an axis run by their firmware, each of the six
-    quantities holds and fails: a joint by a time, throughout, and at a
-    moment; a loose parcel's place and turn; a motor's current; a net's
-    level and its voltage; a switch's contact; and a finding present and
-    absent; each with the moment and the value that decided it, which agree
-    with the report's own samples, spans, and findings.
+72. (D249) On a conveyor run by its firmware, each of the seven quantities
+    holds and fails: a joint by a time, throughout, and at a moment; a loose
+    parcel's place and turn; the parcel on the belt and at the plate; a
+    motor's current and a resistor's; a net's level and its voltage; a
+    switch's contact; and a finding present and absent; each with the moment
+    and the value that decided it, which agree with the report's own
+    samples, spans, contacts, currents, and findings, and with the motor's
+    current worked by hand.
 73. (D249) A run in which an expectation failed exits with 2, one whose
     expectations held and which found nothing with 0, and one that found
     something with each expectation held with 1; and one that left physics
@@ -3261,7 +3273,7 @@ after its key and START were pressed with the pointer:
 74. (D249) A request without `expect` gives the report and the exit code it
     gave before, byte for byte; and with `expect`, the report is the same as
     without it but for `expected`.
-75. (D249) The skill says `expect`: its six quantities, its bounds and its
+75. (D249) The skill says `expect`: its seven quantities, its bounds and its
     times, `expected` with `result`, `when`, and `value`, and the exit code
     2, with an example that the reader of the request reads.
 
@@ -3407,8 +3419,8 @@ after its key and START were pressed with the pointer:
   `world-hand-pulls-a-loose-body` of the smoke's suite `worlds`: in a
   window, a crate of 100 g pulled up by 90 pixels hangs under the pointer,
   and let go it falls back (criteria 65 and 68).
-- D249: a test of the command with the conveyor's and the axis's firmware
-  and a world that leaves physics, and of the reader of `expect`
+- D249: a test of the command with the conveyor's firmware and a world
+  that leaves physics, and of the reader of `expect`
   (`basehalfWorldRunExpect.test.ts`): criteria 71 to 74; the skill's test:
   criterion 75.
 

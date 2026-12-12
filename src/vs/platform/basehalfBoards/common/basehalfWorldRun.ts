@@ -271,6 +271,8 @@ export interface IBaseHalfWorldRunner {
 	 * world drives.
 	 */
 	winding(part: string): number | undefined;
+	/** Whether the bodies of two objects touch after the last step of the physics, as the report's `contacts` counts a pair that touched (D249). */
+	touching(a: string, b: string): boolean;
 	/** How long the world has run, in seconds: the time it was last advanced to. */
 	readonly time: number;
 	advance(to: number): void;
@@ -2184,6 +2186,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		loose: free.map(entry => entry.name),
 		place: object => free.some(entry => entry.name === object) ? physics.placeOf(object) : undefined,
 		winding: part => windings.get(part),
+		touching: (a, b) => physics.touches().some(touch => (touch.a === a && touch.b === b) || (touch.a === b && touch.b === a)),
 		get time() {
 			return time;
 		},
@@ -2417,7 +2420,7 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 	try {
 		// What the machine is expected to do is looked at as the run goes, each quantity at each millisecond of its time, after what the
 		// request does at that moment; its names are held against the world and its boards before the run (D249).
-		const expecting = request.expect && request.expect.length > 0 ? startBaseHalfWorldExpect(request.expect, runner, boards) : undefined;
+		const expecting = request.expect && request.expect.length > 0 ? startBaseHalfWorldExpect(request.expect, runner, boards, world.objects.map(object => object.name)) : undefined;
 		if (expecting?.problem !== undefined) {
 			throw new BaseHalfWorldRunError(expecting.problem);
 		}

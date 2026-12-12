@@ -21,7 +21,7 @@ import type { BaseHalfWorldRunFindingKind, IBaseHalfWorldRunBoard, IBaseHalfWorl
 export const BASEHALF_WORLD_EXPECT_MOST = 200;
 
 /** The quantities an expectation reads, each by the field that names it. */
-const QUANTITIES = ['joint', 'object', 'current', 'net', 'sense', 'finding'] as const;
+const QUANTITIES = ['joint', 'object', 'touch', 'current', 'net', 'sense', 'finding'] as const;
 type Quantity = typeof QUANTITIES[number];
 
 /** What an object's place is read as: where the centre of its mass stands, in millimetres, and how far it turned from the start, in degrees. */
@@ -34,7 +34,7 @@ const BOUNDS = ['above', 'below', 'within', 'is'] as const;
 const FIELDS: readonly string[] = [...QUANTITIES, 'of', 'where', ...BOUNDS, 'at', 'from', 'to', 'by'];
 
 /** The states of a quantity that `is` takes; a quantity without any takes a bound of numbers alone. */
-const STATES: Readonly<Record<Quantity, readonly string[]>> = { joint: [], object: [], current: [], net: ['high', 'low'], sense: ['closed', 'open'], finding: ['present', 'absent'] };
+const STATES: Readonly<Record<Quantity, readonly string[]>> = { joint: [], object: [], touch: ['touching', 'apart'], current: [], net: ['high', 'low'], sense: ['closed', 'open'], finding: ['present', 'absent'] };
 
 /**
  * Every kind of finding a run makes, of the world and of a board: an
@@ -57,8 +57,10 @@ export interface IBaseHalfWorldExpectation {
 	/** The expectation as the request gave it, which the report says again. */
 	readonly given: Readonly<Record<string, unknown>>;
 	readonly quantity: Quantity;
-	/** The joint, the object, the part, the net, the sense, or the kind of finding. */
+	/** The joint, the object, the part, the net, the sense, or the kind of finding; of a touch, its first object. */
 	readonly name: string;
+	/** The two objects of a touch. */
+	readonly pair?: readonly [string, string];
 	readonly of?: Place;
 	readonly where?: string;
 	readonly above?: number;
@@ -100,7 +102,7 @@ export function readBaseHalfWorldExpectations(field: unknown, time: number): { r
 		return { expectations: [] };
 	}
 	if (!Array.isArray(field) || field.length === 0 || field.length > BASEHALF_WORLD_EXPECT_MOST) {
-		return { problem: `"expect" is a list of what the machine is expected to do, ${BASEHALF_WORLD_EXPECT_MOST} at most, each a quantity the report gives ("joint", "object" with "of", "current", "net", "sense", or "finding"), a bound ("above", "below", "within", or "is"), and a time ("at"; "from" and "to"; or "by"): [{"joint": "z", "above": 39.9, "from": 0.8}].` };
+		return { problem: `"expect" is a list of what the machine is expected to do, ${BASEHALF_WORLD_EXPECT_MOST} at most, each a quantity the report gives ("joint", "object" with "of", "touch", "current", "net", "sense", or "finding"), a bound ("above", "below", "within", or "is"), and a time ("at"; "from" and "to"; or "by"): [{"joint": "z", "above": 39.9, "from": 0.8}].` };
 	}
 	const end = Math.floor(time * STEPS_A_SECOND + 1e-6);
 	const expectations: IBaseHalfWorldExpectation[] = [];
@@ -116,10 +118,14 @@ export function readBaseHalfWorldExpectations(field: unknown, time: number): { r
 		}
 		const named = QUANTITIES.filter(key => fields[key] !== undefined);
 		if (named.length !== 1) {
-			return { problem: `${name} names ${named.length === 0 ? 'no quantity' : `two quantities, ${named.map(key => `"${key}"`).join(' and ')}`}: it reads one, a "joint" by its parameter, an "object" that lies loose with "of", a part's "current" as "pcb.J2", a "net" as "pcb.VM", a "sense" by its part as "pcb.J4", or a kind of "finding".` };
+			return { problem: `${name} names ${named.length === 0 ? 'no quantity' : `two quantities, ${named.map(key => `"${key}"`).join(' and ')}`}: it reads one, a "joint" by its parameter, an "object" that lies loose with "of", two objects that "touch", a part's "current" as "pcb.J2", a "net" as "pcb.VM", a "sense" by its part as "pcb.J4", or a kind of "finding".` };
 		}
 		const quantity = named[0];
-		const what = fields[quantity];
+		const pair = fields['touch'];
+		if (quantity === 'touch' && !(Array.isArray(pair) && pair.length === 2 && pair.every(each => typeof each === 'string' && each.length > 0) && pair[0] !== pair[1])) {
+			return { problem: `${name}: "touch" names two objects of the world, whose bodies touch or are apart: ["rearWheel", "floor"].` };
+		}
+		const what = quantity === 'touch' ? (pair as string[])[0] : fields[quantity];
 		if (typeof what !== 'string' || what.length === 0) {
 			return { problem: `${name}: "${quantity}" is a name in quotes.` };
 		}
@@ -184,12 +190,16 @@ export function readBaseHalfWorldExpectations(field: unknown, time: number): { r
 		if (quantity === 'current' && to === 0) {
 			return { problem: `${name}: a current is its mean over the millisecond that ends at its moment, and the first ends at 0.001 s: its time is not 0 alone.` };
 		}
+		if (quantity === 'touch' && to === 0) {
+			return { problem: `${name}: what touches is what the physics finds after each of its steps, and the first ends at 0.001 s: its time is not 0 alone.` };
+		}
 		expectations.push({
 			given: fields, quantity, name: what,
+			...quantity === 'touch' ? { pair: [(pair as string[])[0], (pair as string[])[1]] as const } : {},
 			...of !== undefined ? { of: of as Place } : {},
 			...where !== undefined ? { where: where as string } : {},
 			...bound === 'within' ? { within: [(value as number[])[0], (value as number[])[1]] as const } : { [bound]: value },
-			from: quantity === 'current' ? Math.max(1, from) : from, to, once: fields['by'] !== undefined
+			from: quantity === 'current' || quantity === 'touch' ? Math.max(1, from) : from, to, once: fields['by'] !== undefined
 		});
 	}
 	return { expectations };
@@ -267,7 +277,7 @@ function reported(expectation: IBaseHalfWorldExpectation, value: number | string
  * start, before it is advanced. A name that is none of them is a problem,
  * said with what there is.
  */
-export function startBaseHalfWorldExpect(expectations: readonly IBaseHalfWorldExpectation[], runner: IBaseHalfWorldRunner, boards: readonly IBaseHalfWorldRunBoard[]): { readonly judge: IBaseHalfWorldExpectJudge; readonly problem?: undefined } | { readonly judge?: undefined; readonly problem: string } {
+export function startBaseHalfWorldExpect(expectations: readonly IBaseHalfWorldExpectation[], runner: IBaseHalfWorldRunner, boards: readonly IBaseHalfWorldRunBoard[], objects: readonly string[]): { readonly judge: IBaseHalfWorldExpectJudge; readonly problem?: undefined } | { readonly judge?: undefined; readonly problem: string } {
 	const joints = [...runner.values().keys()];
 	const senses = runner.senses;
 	const boardOf = (written: string) => {
@@ -288,6 +298,13 @@ export function startBaseHalfWorldExpect(expectations: readonly IBaseHalfWorldEx
 					return { problem: `${name}: "${expectation.name}" is no body of the world that lies loose, by its first object: ${listed(runner.loose, 'the world has none')}. A joint's object is read by its joint.` };
 				}
 				break;
+			case 'touch': {
+				const other = expectation.pair!.find(each => !objects.includes(each));
+				if (other !== undefined) {
+					return { problem: `${name}: "${other}" is no object of the world: its objects are ${listed(objects, 'none')}.` };
+				}
+				break;
+			}
 			case 'current':
 			case 'net': {
 				const { index: board, rest } = boardOf(expectation.name);
@@ -360,6 +377,8 @@ export function startBaseHalfWorldExpect(expectations: readonly IBaseHalfWorldEx
 				const now = runner.senses.get(expectation.name);
 				return typeof now === 'boolean' ? (now ? 'closed' : 'open') : now;
 			}
+			case 'touch':
+				return runner.touching(expectation.pair![0], expectation.pair![1]) ? 'touching' : 'apart';
 		}
 		return undefined;
 	};
