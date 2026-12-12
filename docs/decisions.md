@@ -15001,7 +15001,12 @@ edition, section 8-2) follows from it: the torque to raise and to lower a load, 
 row of its own. So a Coulomb friction of the joint whose bound is μ' N / sin λ needs N from the forces of the step, and
 N follows from the friction itself: a bound taken from the step before alone made a loop that grew where the screw
 locks itself, since there the friction a load raises is more than the load (μ' / (sin λ (cos λ + μ' sin λ)) > 1). And
-lowering a load by a screw that locks itself has two flanks either of which the law allows, chosen by the load.
+lowering a load by a screw that locks itself has two flanks either of which the law allows, chosen by the load. And a
+screw that locks itself, turned down by a rotor heavier through the thread than its nut, J k² (μ' − tan λ) / (tan λ
+(1 + μ' tan λ)) > m, has no motion of rigid parts: the push of the screw, and the friction with it, fall as the rotor
+speeds up, and the joint's inertia comes out less than none. A stepper's rotor on a Tr8x2 is so beside any carriage of
+less than 37 kg; there a motor's spring that lowered the carriage went and stood by turns, a step each, at 1.3 times
+Shigley's torque to lower it.
 
 **Decision.**
 - A drive may have a `thread`: its `size` by its standard (a trapezoidal one of ISO 2904, `Tr8x2`; a metric one of ISO
@@ -15016,6 +15021,8 @@ lowering a load by a screw that locks itself has two flanks either of which the 
   way the joint may go and each flank, taking the one that agrees; where none from rest does, the joint stands, held
   by as much friction as is needed. The solver holds that friction in the joint's row beside the joint's own and its
   actuator's (D209).
+- Where rigid parts have no motion, the step takes the friction of the steady motion: the screw's push that holds the
+  nut steady against what pushes it. The joint starts where its rotor's push goes beyond that push.
 - `0018-the-force-a-joints-motor-and-friction-gave.diff`: the bindings give JavaScript the impulses of a joint's
   motor and friction rows in the last substep, as 0017 gave its end's. The solver is not changed.
 - A stepper's detent stays a friction of its rotor while its coils are off: through the thread it holds a load where it
@@ -15026,7 +15033,10 @@ a rotor of 54 g·cm²: on a Tr8x2, which locks itself (tan λ 0.091 against μ' 
 on a Tr8x8 (tan λ 0.364) it falls as (m + J k² / η') a = −F within 1%; a rotor's friction of 1.03 times F d2/2 (l −
 π μ' d2) / (π d2 + μ' l) holds it, and 0.9 times lets it fall as the law gives; on both, 0.98 times Shigley's torque to
 raise the load leaves it standing and 1.1 times raises it as (m + η J k²) a = η k T − F within 1%; on the Tr8x2, 0.95
-times the torque to lower it leaves it standing and 1.2 times lowers it. The Node tests of the laws, the joints'
+times the torque to lower it leaves it standing and 1.2 times lowers it. A motor's spring of 14 N·m a radian, critically
+damped, that carries the carriage at 10 mm/s gives 0.030010 N·m up the Tr8x2 against Shigley's 0.030010 and 0.066020 up
+the Tr8x8 against 0.066020; down, 0.007609 N·m on the Tr8x2 against the 0.007620 to lower it, and on the Tr8x8 it holds
+back with 0.023789 against the 0.023789 its load turns the screw back with. The Node tests of the laws, the joints'
 friction, the hand, and the world's runs pass as before.
 
 ## D253 — A stepper's detent is its magnets' pull, periodic in its rotor's angle with a full step's period (NEW, 2026-12-13)

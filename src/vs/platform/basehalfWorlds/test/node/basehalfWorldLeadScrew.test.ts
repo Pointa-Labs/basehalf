@@ -92,6 +92,37 @@ suite('BaseHalf worlds: a lead screw\'s thread (D252)', function () {
 		return z;
 	}
 
+	/**
+	 * A carriage carried at `speed` mm/s by its actuator's motor, a spring of 14 N·m a radian of the shaft critically damped, as a
+	 * stepper's coils hold its rotor (D238), whose place moves at that speed: the torque the spring gives at the end of `seconds`.
+	 */
+	async function carry(lead: number, size: string, seconds: number, speed: number): Promise<number> {
+		const reading = readBaseHalfWorld(JSON.stringify({
+			world: 1,
+			parameters: { z: { value: 40, range: [0, 100] } },
+			objects: [
+				{ name: 'frame', steps: [{ name: 'back', do: 'box', from: [-60, 30, -20], to: [60, 45, 200] }] },
+				{ name: 'screw', steps: [{ name: 'rod', do: 'cylinder', from: [0, 20, 0], to: [0, 20, 180], radius: 4 }] },
+				{ name: 'carriage', mass: mass * 1000, at: [0, 0, 'z'], steps: [{ name: 'plate', do: 'box', from: [-40, 0, 0], to: [40, 10, 60] }] }
+			],
+			pairs: [{ objects: ['screw', 'carriage'], friction: mu }]
+		}));
+		const thread: IBaseHalfWorldDriveThread = { size, pitch: 2, pitchDiameter: 7, flank: 15, screw: 'screw', nut: 'carriage' };
+		const world = { ...reading.world!, drives: [{ line: 1, path: 'drives[0]', part: { object: 'pcb', part: 'M1' }, joint: 'z', per: lead, thread }] };
+		const { meshes } = await buildBaseHalfWorldMeshes(world, 'screw.world.json', async () => undefined, undefined);
+		const physics = new BaseHalfWorldPhysics({ world, meshes, actuators: [{ name: 'M1', drives: [{ joint: 'z', per: lead }], rotor }], engine });
+		const turning = speed / lead * 2 * Math.PI, stiffness = 14;
+		const damping = 2 * Math.sqrt(stiffness * physics.shaftInertia(0));
+		const steps = Math.round(seconds * 1000);
+		for (let step = 0; step < steps; step++) {
+			physics.motor(0, { position: turning * step / 1000, speed: turning, stiffness, damping, most: 0.4 });
+			physics.step();
+		}
+		const shaft = physics.shaft(0);
+		physics.dispose();
+		return stiffness * (turning * steps / 1000 - shaft.angle) + damping * (turning - shaft.speed);
+	}
+
 	/** The acceleration of a run over its last 100 ms, from where it was at their start, middle, and end, in m/s². */
 	const accelerationOf = (z: readonly number[]) => (z[z.length - 1] - 2 * z[z.length - 51] + z[z.length - 101]) / 1000 / Math.pow(0.05, 2);
 
@@ -144,6 +175,11 @@ suite('BaseHalf worlds: a lead screw\'s thread (D252)', function () {
 			const rises = await run(lead, size, 0.3, () => 1.1 * screw.raise);
 			const a = accelerationOf(rises), expected = (screw.etaForward * screw.k * 1.1 * screw.raise - load) / (mass + screw.etaForward * screw.rotorAtJoint);
 			assert.ok(Math.abs(a - expected) < 0.01 * expected, JSON.stringify([lead, a, expected]));
+			// A motor's spring that carries the carriage up at a steady 10 mm/s gives the torque to raise it, and down, the torque to lower
+			// it, or where the screw does not lock itself, holds it back with the torque its load turns the screw back with.
+			const up = await carry(lead, size, 0.3, 10), down = await carry(lead, size, 0.3, -10);
+			const lowering = screw.locks ? -screw.lower : load * d2 / 2 * (lead / 1000 - Math.PI * screw.muN * d2) / (Math.PI * d2 + screw.muN * lead / 1000);
+			assert.ok(Math.abs(up - screw.raise) < 0.02 * screw.raise && Math.abs(down - lowering) < 0.02 * Math.abs(lowering), JSON.stringify([lead, up, screw.raise, down, lowering]));
 			if (screw.locks) {
 				// A screw that locks itself has to be turned down: short of the torque to lower its load it stands, beyond it, it goes down.
 				const stays = await run(lead, size, 0.3, () => -0.95 * screw.lower);

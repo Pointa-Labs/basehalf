@@ -1311,6 +1311,19 @@ follows from its lead, its flank, and the friction of its two surfaces.
   and a load that back-drives the screw against its rotor's friction T_r as
   (m + J k² / η') a = k T_r / η' − F: the rotor's inertia, too, is seen
   through the thread.
+- **Where rigid parts have no motion.** A screw that locks itself, turned
+  down by its rotor, presses its nut with a push the rotor's own speeding up
+  takes part of, and the thread's friction grows with that push: the joint's
+  inertia, m + J k² (1 + s), s = μ' / (cos λ (sin λ − μ' cos λ)) less than
+  −1, comes out less than none where the rotor through the thread is the
+  heavier, J k² (μ' − tan λ) / (tan λ (1 + μ' tan λ)) > m. A stepper's
+  rotor of 54 g·cm² on a Tr8x2 of μ 0.15 is so beside any carriage of less
+  than 37 kg. Rigid parts have no motion there: a rotor that sped up would
+  ask the thread for less friction than holds it back. The step then takes
+  the friction of the steady motion, the push of the screw that holds the
+  nut steady against what pushes it, so a rotor turned down at a steady
+  speed lowers the load with Shigley's torque to lower it; the joint starts
+  where the rotor's push goes beyond that push.
 - **Where it is taken.** A thread is its actuator's own joint's, a slide;
   the thread of a drive whose joint is not the slide its actuator turns is
   not taken, and the report's notes say so.
@@ -2824,6 +2837,9 @@ limits.
     coefficient at rest;
   - a screw that locks itself holds with a friction of up to 1e9 N, more than
     any force of a run's bodies;
+  - where rigid parts have no motion, the friction of the steady motion is
+    taken: how a real screw goes there is decided by how its parts give, its
+    thread, its shaft, and its motor's spring, which may make it chatter;
   - a ball screw rolls and is no sliding thread: it is not modelled, and a
     `thread` of one is no size of the standards above;
   - the thread of a drive whose joint follows its actuator's first joint,
@@ -3249,7 +3265,12 @@ limits.
 96. (D252) On both screws a torque 0.98 times Shigley's torque to raise the
     load leaves the carriage standing and 1.1 times raises it as (m + η J
     k²) a = η k T − F within 1%; on the Tr8x2, 0.95 times the torque to
-    lower it leaves it standing, and 1.2 times lowers it.
+    lower it leaves it standing, and 1.2 times lowers it. A motor's spring
+    of 14 N·m a radian that carries the carriage at 10 mm/s gives Shigley's
+    torque to raise it within 2%, and down, on the Tr8x2, where its rotor
+    through the thread is heavier than the carriage, the torque to lower it,
+    and on the Tr8x8 the torque its load turns the screw back with, within
+    2%.
 97. (D253) The typical stepper, its coils off, on an upright slide of 8 mm
     a turn of no friction but the slide's own 0.1 N: a carriage of 1 kg sinks
     to where its magnets meet its load, 3.844 µm, within what the slide's

@@ -1774,12 +1774,22 @@ export class BaseHalfWorldPhysics {
 						continue;
 					}
 					const share = mu * pressed / (cos * across);
-					// The rotor: G + J a = drive - way its friction; the nut: m a - G + way u = outside - way own, u = share G.
-					const accel = (outside - way * own + (1 - way * share) * (drive - way * ofActuator)) / (inertia - rotor + (1 - way * share) * rotor);
-					const push = drive - way * ofActuator - rotor * accel;
+					// The rotor: G + J a = drive - way its friction; the nut: m a - G + way u = outside - way own, u = share G. So the joint
+					// moves as its nut and its rotor seen through the thread, `rotor (1 - way share)`, and as what pushes it beyond what
+					// holds it steady.
+					const through = 1 - way * share;
+					const mass = inertia - rotor + through * rotor;
+					const beyond = outside - way * own + through * (drive - way * ofActuator);
+					// A screw that locks itself turned down by a rotor heavier through its thread than its nut, J k^2 (mu' - tan) / (tan
+					// (1 + mu' tan)) > m, has no motion of rigid parts here: its inertia comes out less than none. The step takes the
+					// friction of its steady motion, the screw's push that holds its nut steady against what pushes it, and it starts
+					// where its rotor's push goes beyond that.
+					const accel = mass > 0 ? beyond / mass : 0;
+					const push = mass > 0 ? drive - way * ofActuator - rotor * accel : -(outside - way * own) / through;
+					const starts = mass > 0 ? way * accel > 0 : way * (drive - way * ofActuator - push) > 0;
 					const friction = share * push;
 					const normal = -way * friction * cos + push / cos;
-					if (friction >= 0 && Math.sign(normal) !== -pressed && (moving || way * accel > 0)) {
+					if (friction >= 0 && Math.sign(normal) !== -pressed && (moving || starts)) {
 						found = { friction, pressed };
 						break;
 					}
