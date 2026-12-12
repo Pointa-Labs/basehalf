@@ -65,14 +65,14 @@ suite('BaseHalf worlds: a lead screw\'s thread (D252)', function () {
 	}
 
 	/** A carriage on an upright slide `z`, its nut on a screw of `lead` mm a turn, and a torque on the screw's shaft each step. */
-	async function run(lead: number, size: string, seconds: number, torque: (step: number) => number, detent = 0): Promise<readonly number[]> {
+	async function run(lead: number, size: string, seconds: number, torque: (step: number) => number, detent = 0, kilograms = mass): Promise<readonly number[]> {
 		const reading = readBaseHalfWorld(JSON.stringify({
 			world: 1,
 			parameters: { z: { value: 40, range: [0, 100] } },
 			objects: [
 				{ name: 'frame', steps: [{ name: 'back', do: 'box', from: [-60, 30, -20], to: [60, 45, 200] }] },
 				{ name: 'screw', steps: [{ name: 'rod', do: 'cylinder', from: [0, 20, 0], to: [0, 20, 180], radius: 4 }] },
-				{ name: 'carriage', mass: mass * 1000, at: [0, 0, 'z'], steps: [{ name: 'plate', do: 'box', from: [-40, 0, 0], to: [40, 10, 60] }] }
+				{ name: 'carriage', mass: kilograms * 1000, at: [0, 0, 'z'], steps: [{ name: 'plate', do: 'box', from: [-40, 0, 0], to: [40, 10, 60] }] }
 			],
 			pairs: [{ objects: ['screw', 'carriage'], friction: mu }]
 		}));
@@ -186,6 +186,10 @@ suite('BaseHalf worlds: a lead screw\'s thread (D252)', function () {
 				assert.ok(Math.abs(stays[stays.length - 1] - 40) < 1e-3, JSON.stringify([lead, stays.slice(-2)]));
 				const lowers = await run(lead, size, 0.3, () => -1.2 * screw.lower);
 				assert.ok(lowers[lowers.length - 1] < 40 - 0.1, JSON.stringify([lead, lowers.slice(-2)]));
+				// A carriage of 100 kg on it, through the thread heavier than the rotor (m > J k^2 tan (1 + mu' tan) / (mu' - tan), 76 kg),
+				// turned down with 0.9 times the torque to lower it, has motions of rigid parts that go down; the thread holds it at rest.
+				const heavy = await run(lead, size, 0.3, () => -0.9 * screw.lower * 100 / mass, 0, 100);
+				assert.ok(Math.abs(heavy[heavy.length - 1] - 40) < 1e-3, JSON.stringify([lead, heavy.slice(-2)]));
 			}
 		}
 	});

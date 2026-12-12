@@ -15002,11 +15002,14 @@ row of its own. So a Coulomb friction of the joint whose bound is μ' N / sin λ
 N follows from the friction itself: a bound taken from the step before alone made a loop that grew where the screw
 locks itself, since there the friction a load raises is more than the load (μ' / (sin λ (cos λ + μ' sin λ)) > 1). And
 lowering a load by a screw that locks itself has two flanks either of which the law allows, chosen by the load. And a
-screw that locks itself, turned down by a rotor heavier through the thread than its nut, J k² tan λ (1 + μ' tan λ) /
-(μ' − tan λ) > m, has no motion of rigid parts: the push of the screw, and the friction with it, fall as the rotor
-speeds up, and the joint's inertia comes out less than none. A stepper's rotor on a Tr8x2 is so beside any carriage of
-less than 76 kg; there a motor's spring that lowered the carriage went and stood by turns, a step each, at 1.3 times
-Shigley's torque to lower it.
+screw that locks itself, turned down by its rotor, moves as (J k² − m q) a = T − q F in the joint's units, q = (μ' −
+tan λ) / (tan λ (1 + μ' tan λ)): where its rotor through the thread is the heavier, J k² > m q, the step has one
+motion, which goes where T is more than the torque to lower the load. Where its nut and load are the heavier, m q >
+J k², a motion of rigid parts that goes down solves the step beside rest under less than that torque; a stepper's
+rotor of 54 g·cm² on a Tr8x2 of μ 0.15 is so beside a carriage of more than 76 kg. Taking the first motion that
+solved the step, the run lowered such a carriage under a torque a real thread stands against. And the solver gives a
+row's push in its last substep: under a motor's stiff spring that lowered a carriage, what one step measured as
+pushing from outside, the next took back, and the joint went and stood by turns, a step each.
 
 **Decision.**
 - A drive may have a `thread`: its `size` by its standard (a trapezoidal one of ISO 2904, `Tr8x2`; a metric one of ISO
@@ -15021,8 +15024,10 @@ Shigley's torque to lower it.
   way the joint may go and each flank, taking the one that agrees; where none from rest does, the joint stands, held
   by as much friction as is needed. The solver holds that friction in the joint's row beside the joint's own and its
   actuator's (D209).
-- Where rigid parts have no motion, the step takes the friction of the steady motion: the screw's push that holds the
-  nut steady against what pushes it. The joint starts where its rotor's push goes beyond that push.
+- A joint at rest stands on where its frictions can hold it so: its rotor's within its rotor's friction, its nut's
+  within the joint's own, and the thread's within its coefficient at rest of the flank's force. Only where they cannot
+  does the step take a motion. So where m q > J k² it stands, as a real thread does as its parts give.
+- What pushed the joint from outside is the mean of what the last two steps measured.
 - `0018-the-force-a-joints-motor-and-friction-gave.diff`: the bindings give JavaScript the impulses of a joint's
   motor and friction rows in the last substep, as 0017 gave its end's. The solver is not changed.
 - A stepper's detent stays a friction of its rotor while its coils are off: through the thread it holds a load where it
@@ -15035,8 +15040,9 @@ on a Tr8x8 (tan λ 0.364) it falls as (m + J k² / η') a = −F within 1%; a ro
 raise the load leaves it standing and 1.1 times raises it as (m + η J k²) a = η k T − F within 1%; on the Tr8x2, 0.95
 times the torque to lower it leaves it standing and 1.2 times lowers it. A motor's spring of 14 N·m a radian, critically
 damped, that carries the carriage at 10 mm/s gives 0.030010 N·m up the Tr8x2 against Shigley's 0.030010 and 0.066020 up
-the Tr8x8 against 0.066020; down, 0.007609 N·m on the Tr8x2 against the 0.007620 to lower it, and on the Tr8x8 it holds
-back with 0.023789 against the 0.023789 its load turns the screw back with. The Node tests of the laws, the joints'
+the Tr8x8 against 0.066020; down, 0.007620 N·m on the Tr8x2 against the 0.007620 to lower it, and on the Tr8x8 it holds
+back with 0.023789 against the 0.023789 its load turns the screw back with. A carriage of 100 kg on the Tr8x2, turned
+down with 0.9 times the torque to lower it, 0.196 N·m, stands within 0.001 mm. The Node tests of the laws, the joints'
 friction, the hand, and the world's runs pass as before.
 
 ## D253 — A stepper's detent is its magnets' pull, periodic in its rotor's angle with a full step's period (NEW, 2026-12-13)
@@ -15059,24 +15065,35 @@ on 8 mm a turn gives up 0.34 J, of which such a friction takes 0.30 J and the ma
 - With its coils off a stepper's magnets pull its rotor by −detent sin(steps x), x its angle from the nearest of their
   places, a full step apart, its places its full steps from where the run started it: the first term of the series of
   a pull of a full step's period, and `detent` its most. With its coils on they are not added.
-- Each step the run gives its shaft their work over the way it goes in the step, over that way: from its angle as the
-  step begins, at its speed then and its change of speed in the step before. So a rotor at rest is pulled by
-  −detent sin(steps x), and one that passes several places in a step meets what they do over them, nothing over a whole
-  full step. A torque given at the step's start, taken over the way at its speed alone, grew a rotor's ringing until it
-  turned on; with the change of speed of the step before it rings out.
-- Near a place they are a spring of `detent` times `steps` a radian. Where that rings on its rotor and what it moves
-  faster than once in 2π steps of 1 ms, they are taken that strong, and the notes say so.
+- While the rotor's energy of motion and in its magnets, J ω² / 2 − (detent / steps) cos(steps x), is at most what it
+  has at the top between two places, detent / steps, the solver holds it in its motor row, as its coils hold it: a
+  spring toward the nearest place, as stiff as the sine is over the way from it as the step starts, detent sin(steps x)
+  / x, its push at most `detent`. The row is implicit, so the whole detent holds a rotor of any inertia, and it stands
+  where the sine meets its load. The sine grows less than the way from a place, so the spring pulls more than the sine
+  where the rotor goes from the place and less where it comes back, and it gains no energy as it swings.
+- A rotor with more passes the places: over each full step they give back what they take, and the run gives it their
+  mean over full steps, nothing. The ripple they give its speed within a full step is left out.
+- First the run gave the shaft, as a torque, their mean over the way its speed and its change of speed in the step
+  before put it on. A review of that rule found it gave energy: the rotor locked to a whole number of full steps a
+  step, and a frictionless one at 150 turns a minute went to 300 within some 0.7 s, its energy 4.6 times. And rotors
+  too light for a step of 1 ms were given weaker magnets than the data sheet's, which let a load turn a shaft a real
+  one holds; the implicit row needs none. A spring as stiff as the sine where the rotor ends the step gave energy
+  over the solver's substeps: a rotor of 72 g·cm² under 0.70 of its detent, the trial printer's Z axis with its
+  drivers off, went over the top and fell.
 - The physics layer holds the law (`detent` of a shaft); a stepper's actuator has no friction of its own.
 
 **Checked.** `basehalfWorldStepperDetent.test.ts`, criteria 97 and 98, the typical stepper: with its coils off on an
-upright slide of 8 mm a turn, a carriage of 1 kg sinks 3.88 µm, where the law puts it at 3.84 and the slide's 0.1 N
-holds it between 3.80 and 3.89; one of 2 kg falls 17.5 mm in 0.1 s, and its rotor and carriage keep 0.34057 J of the
-0.34064 it gives up less the slide's friction, the magnets holding the other 0.00007 within their 0.00022 between
-places. A disc on a hinge its coils leave at 3 eighths of a full step goes back to 0.007 degrees from its place, and at 5
-eighths on to 1.791, the next place at 1.8, both within the 0.026 degrees its bearing's 0.002 N·m holds; a rotor of
-0.5 g·cm² that moves nothing is taken with 0.00025 N·m, which the notes say, and rings out about its place. With the
-thread of D252, a Tr8x8 of μ 0.15 whose driver is disabled: 2 kg, which turns it back with 0.62 of the detent, sinks
-9.1 µm and stands, between where the magnets meet the load (4.3 µm) and where they took all it gave (9.6 µm), since
+upright slide of 8 mm a turn, a carriage of 1 kg sinks 3.831 µm, where the law puts it at 3.844 and the slide's 0.1 N
+holds it between 3.799 and 3.889; one of 2 kg falls 17.08 mm in 0.1 s, and its rotor and carriage keep 0.33311 J of the
+0.33334 it gives up less the slide's friction, the magnets holding the other 0.00023, within the 0.00022 they hold
+between places and 0.5%. A disc on a hinge its coils leave at 3 eighths of a full step goes back to 0.026 degrees from its place, and at
+5 eighths on to 1.826, the next place at 1.8, both within the 0.026 degrees its bearing's 0.002 N·m holds; a rotor of
+0.5 g·cm² that moves nothing goes back to its place, with nothing in the notes. Frictionless rotors of 54 and 540
+g·cm² spun to 150 turns a minute keep 15.70796 radians a second over 2 s and never go faster; at 30 turns a minute the
+54 g·cm² one swings 0.003 radians about its place and its energy falls from −7.67e-5 J to no more than −8.82e-5. A
+rotor of 0.5 g·cm² under 0.01 N·m stands where the sine meets it, 0.0023593 radians, and under 0.03 N·m turns on. With
+the thread of D252, a Tr8x8 of μ 0.15 whose driver is disabled: 2 kg, which turns it back with 0.62 of the detent, sinks
+7.74 µm and stands, between where the magnets meet the load (4.24 µm) and where they took all it gave (9.51 µm), since
 raising it back takes 0.038 N·m; 5 kg falls to the slide's end within 0.3 s; on a Tr8x2, which locks itself, 5 kg stands.
 The stepper's coils (criterion 92), the runs, the lead screw, and the trials' printer pass as before.
 

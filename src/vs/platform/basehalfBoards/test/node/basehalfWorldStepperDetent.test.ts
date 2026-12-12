@@ -7,7 +7,7 @@ import assert from 'assert';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import { IBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldFormat.js';
 import { IBaseHalfWorldPhysicsEngine } from '../../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
-import { baseHalfWorldDetentTorque } from '../../../basehalfWorlds/common/basehalfWorldPhysics.js';
+import { BaseHalfWorldPhysics } from '../../../basehalfWorlds/common/basehalfWorldPhysics.js';
 import { readBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldReader.js';
 import { loadBaseHalfWorldPhysics } from '../../../basehalfWorlds/node/basehalfWorldPhysicsLoader.js';
 import { baseHalfBoardStepperFigures } from '../../common/basehalfBoardActuators.js';
@@ -71,12 +71,58 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 		return runBaseHalfWorld(lifting, [{ object: 'pcb', circuit, firmware: new Uint8Array(2) }], chip, { engine, meshes: meshesOfBoxes(objects) }, { for: seconds, presses: [] }, { every: 0.001 });
 	};
 
-	test('the magnets\' torque over a step is their work over the way the rotor goes', () => {
-		// At rest, -detent sin(steps x); over a whole full step, nothing; over half of one from a place, the mean of the sine.
-		const step = 2 * Math.PI / figures.steps;
-		assert.ok(Math.abs(baseHalfWorldDetentTorque(0.022, 200, step / 4, 0) + 0.022) < 1e-12);
-		assert.ok(Math.abs(baseHalfWorldDetentTorque(0.022, 200, 0.3 * step, 3 * step)) < 1e-12);
-		assert.ok(Math.abs(baseHalfWorldDetentTorque(0.022, 200, 0, step / 2) + 0.022 * 2 / Math.PI) < 1e-12);
+	/**
+	 * A rotor of `inertia` g·cm² on a joint that moves no body, its magnets on from the start, and a torque on its shaft each step:
+	 * its angle (radians) and speed (radians a second) at each step.
+	 */
+	const rotorAlone = (inertia: number, seconds: number, torque: (step: number) => number, from = 0) => {
+		const turning = world({ world: 1, parameters: { spin: { value: 0, range: [-1e6, 1e6] } }, objects: [{ name: 'frame', steps: [{ name: 'foot', do: 'box', from: [-10, -10, -10], to: [10, 10, 0] }] }] });
+		const physics = new BaseHalfWorldPhysics({ world: turning, meshes: meshesOfBoxes([]), actuators: [{ name: 'M1', drives: [{ joint: 'spin', per: 360 }], rotor: inertia * 1e-7 }], engine });
+		const angles: number[] = [], speeds: number[] = [];
+		for (let step = 0; step < seconds * 1000; step++) {
+			physics.detent(0, step >= from ? { torque: figures.detent, steps: figures.steps } : undefined);
+			physics.torque(0, torque(step));
+			physics.step();
+			angles.push(physics.shaft(0).angle);
+			speeds.push(physics.shaft(0).speed);
+		}
+		const notes = physics.notes.map(note => note.message);
+		physics.dispose();
+		return { angles, speeds, notes };
+	};
+
+	test('a rotor that passes its magnets\' places keeps its speed, and they give it no energy', () => {
+		// Frictionless rotors of 54 and 540 g·cm², brought to 150 turns a minute in 0.1 s and then let go with their coils off: their
+		// energy of motion, 6.7e-4 and 6.7e-3 J, is more than the magnets' barrier, 2 x 0.022 / 200 = 2.2e-4 J. Over 2 s they keep
+		// their speed, and their energy of motion never grows.
+		for (const inertia of [54, 540]) {
+			const top = 150 / 60 * 2 * Math.PI, push = inertia * 1e-7 * top / 0.1;
+			const { speeds } = rotorAlone(inertia, 2.1, step => step < 100 ? push : 0, 100);
+			const start = speeds[100];
+			assert.ok(Math.abs(start - top) < 0.01 * top, `${start}`);
+			const last = speeds.slice(-500), mean = last.reduce((sum, each) => sum + each, 0) / last.length;
+			assert.ok(Math.abs(mean - start) < 0.001 * start, `${inertia}: ${mean} against ${start}`);
+			assert.ok(speeds.slice(100).every(speed => Math.abs(speed) <= Math.abs(start) * (1 + 1e-9)), `${inertia}: ${Math.max(...speeds.slice(100))} against ${start}`);
+		}
+		// At 30 turns a minute the 54 g·cm² rotor's energy, 2.7e-5 J, is less than the barrier: the magnets hold it, it swings in
+		// the hollow it was let go in, and its energy of motion and in the magnets never grows.
+		const slow = rotorAlone(54, 1.1, step => step < 100 ? 54e-7 * Math.PI / 0.1 : 0, 100);
+		const energy = (step: number) => 54e-7 * slow.speeds[step] ** 2 / 2 - figures.detent / figures.steps * Math.cos(figures.steps * slow.angles[step]);
+		const place = Math.round(slow.angles[100] * figures.steps / (2 * Math.PI)) * 2 * Math.PI / figures.steps;
+		assert.ok(slow.angles.slice(100).every(angle => Math.abs(angle - place) < Math.PI / figures.steps), `${slow.angles.slice(-3)} about ${place}`);
+		assert.ok(slow.speeds.slice(101).every((_, step) => energy(step + 101) <= energy(100) + 1e-9), `${energy(100)} ${Math.max(...slow.speeds.slice(101).map((_, step) => energy(step + 101)))}`);
+	});
+
+	test('a rotor of any inertia is held by its whole detent, and none of it is taken away', () => {
+		// A rotor of 0.5 g·cm², whose magnets ring it some 9,400 times a second, far faster than a step of 1 ms: a load of 0.01 N·m,
+		// less than its detent of 0.022, turns it to where the sine meets it, asin(0.01 / 0.022) / 200 radians, and it stands there; a
+		// load of 0.03 N·m turns it on. Nothing is said of its magnets in the notes.
+		const held = rotorAlone(0.5, 0.3, () => -0.01);
+		const at = -Math.asin(0.01 / figures.detent) / figures.steps;
+		assert.ok(held.angles.slice(-50).every(angle => Math.abs(angle - at) < 0.02 * Math.abs(at)), `${held.angles.slice(-3)} against ${at}`);
+		assert.ok(!held.notes.some(note => note.includes('detent')), JSON.stringify(held.notes));
+		const turned = rotorAlone(0.5, 0.3, () => -0.03);
+		assert.ok(turned.angles[turned.angles.length - 1] < -2 * Math.PI, `${turned.angles[turned.angles.length - 1]}`);
 	});
 
 	test('criterion 97: with its coils off, a carriage stands where the magnets\' torque meets its load, and a heavier one falls with nothing taken by them over whole full steps', () => {
@@ -153,12 +199,11 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 			assert.ok(Math.abs(shaft.samples[45] - edges * full / 8) < 0.05, `${edges}: ${shaft.samples[45]} degrees held`);
 			assert.ok(Math.abs(shaft.end - place) <= within, `${edges}: ${shaft.end} degrees, ${place} within ${within}`);
 		}
-		// A rotor of 0.5 g·cm² that moves nothing would ring on its magnets faster than once in pi steps of the run: they are taken
-		// weaker, as the notes say, and it rings about its place, no farther from it than its coils left it.
+		// A rotor of 0.5 g·cm² that moves nothing, its coils off at 3 eighths of a full step: its whole detent takes it back to its place.
 		const alone = world({ world: 1, parameters: { spin: { value: 0, range: [-360, 360] } }, objects: objects.filter(object => object.name !== 'disc'), drives: [{ part: 'pcb.U2', joint: 'spin', per: 360 }] });
 		const { circuit, chip } = stepping(3, 0.05, 0.5);
 		const light = runBaseHalfWorld(alone, [{ object: 'pcb', circuit, firmware: new Uint8Array(2) }], chip, { engine, meshes: meshesOfBoxes(objects) }, { for: 0.2, presses: [] }, { every: 0.001 });
-		assert.ok(light.notes?.some(note => note.startsWith('The detent of ')), JSON.stringify(light.notes));
-		assert.ok(light.joints['spin'].samples.slice(50).every(angle => Math.abs(angle) <= 3 * full / 8 + 0.01), JSON.stringify(light.joints['spin'].samples.slice(50, 70)));
+		assert.ok(!light.notes?.some(note => note.startsWith('The detent of ')), JSON.stringify(light.notes));
+		assert.ok(Math.abs(light.joints['spin'].end) < 0.01 * full, `${light.joints['spin'].end}`);
 	});
 });

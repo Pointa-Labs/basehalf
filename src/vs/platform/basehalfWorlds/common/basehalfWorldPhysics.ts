@@ -33,14 +33,6 @@ export const BASEHALF_WORLD_GRAVITY: BaseHalfWorldVec3 = [0, 0, -9810];
 const THREAD_LOCKED = 1e9;
 /** A thread slides, and takes its surfaces' coefficient while they slide, where its joint moved faster than this in the last step, metres a second (D252). */
 const THREAD_SLIDING = 1e-6;
-/**
- * The most a stepper's magnets, a spring of its detent times its full steps a
- * radian near a place of rest, are taken as, over its shaft's inertia times
- * the step squared (D253): the square of the step times the spring's
- * frequency. A torque given as the step begins, over the way the shaft goes in
- * it, rings without growing up to some 2.5; 1 is a period of 2 pi steps.
- */
-const DETENT_RINGING = 1;
 
 /** A surface's friction and bounce unless its object gives them. */
 export const BASEHALF_WORLD_FRICTION = 0.5;
@@ -436,6 +428,8 @@ interface IThreadRun {
 	/** The joint's speed where the step before the last left it, and the steps it has taken, for its change of speed. */
 	speed: number;
 	steps: number;
+	/** What pushed the joint from outside by the measure of the step before, N. */
+	outside: number;
 	/** The force the actuator was given along the joint in the last step, N. */
 	given: number;
 	/** The flank its nut presses: 1 where the screw pushes the nut along the joint's axis, -1 against it. */
@@ -483,27 +477,8 @@ interface IShaft {
 	motor: BaseHalfWorldShaftMotor | undefined;
 	/** A stepper's magnets while its coils carry nothing, from the next step on (D253): its detent torque and its full steps a turn. */
 	detent?: { readonly torque: number; readonly steps: number };
-	/** Its speed as the step before began, in radians a second, by which the way it goes in a step is taken (D253). */
-	speedBefore?: number;
-}
-
-/**
- * The torque a stepper's magnets give its rotor while its coils carry
- * nothing (D253; docs/specs/world-physics.md, "A stepper"), in N·m: its
- * detent torque, periodic in its rotor's angle with a period of one full
- * step, -detent sin(steps angle), which pulls its rotor toward the nearest of
- * its places of rest, a whole number of full steps from where its run started
- * it. It is the mean over the way its rotor goes in a step, `turn` radians
- * from `angle`: the magnets' work on that way over its length, so a rotor that
- * passes several places in a step is given what they do over them, which is
- * nothing over a whole full step.
- */
-export function baseHalfWorldDetentTorque(detent: number, steps: number, angle: number, turn: number): number {
-	const from = steps * angle, by = steps * turn;
-	if (Math.abs(by) < 1e-6) {
-		return -detent * Math.sin(from + by / 2);
-	}
-	return detent * (Math.cos(from + by) - Math.cos(from)) / by;
+	/** The motor row its magnets are in the next step, while they hold it (D253). */
+	magnets?: BaseHalfWorldShaftMotor;
 }
 
 /** The friction of a surface: its coefficient at rest, and while it slides (D197). */
@@ -696,8 +671,6 @@ export class BaseHalfWorldPhysics {
 	private readonly shafts: IShaft[] = [];
 	/** The threads of the lead screws that drives are (D252). */
 	private readonly threads: IThreadRun[] = [];
-	/** The actuators whose magnets were taken weaker than their detent, which the notes have said (D253). */
-	private readonly detentsTaken = new Set<number>();
 	private readonly bodies: IBody[] = [];
 	private readonly bodyOfObject = new Map<string, IBody>();
 	/** The start placement of each object, by its name. */
@@ -1354,7 +1327,7 @@ export class BaseHalfWorldPhysics {
 			}
 			const lead = Math.atan(Math.abs(drive.per) / (Math.PI * drive.thread.pitchDiameter));
 			const flank = Math.atan(Math.tan(drive.thread.flank * Math.PI / 180) * Math.cos(lead));
-			this.threads.push({ shaft, lead, flank, friction, sliding, speed: 0, steps: 0, given: 0, pressed: 1 });
+			this.threads.push({ shaft, lead, flank, friction, sliding, speed: 0, steps: 0, given: 0, outside: 0, pressed: 1 });
 		}
 
 		// A belt and the rollers that drive it are one mechanism: the bodies that its surface's actuator moves touch it nowhere, as the
@@ -1696,9 +1669,7 @@ export class BaseHalfWorldPhysics {
 
 	/**
 	 * A stepper's magnets from the next step on, while its coils carry nothing
-	 * (D253), or nothing: in each step they turn its shaft by
-	 * `baseHalfWorldDetentTorque` over the way its shaft goes in the step, as
-	 * its speed and its change of speed in the step before have it.
+	 * (D253), or nothing: its detent torque and its full steps a turn.
 	 */
 	detent(actuator: number, detent: { readonly torque: number; readonly steps: number } | undefined): void {
 		this.shafts[actuator].detent = detent;
@@ -1754,8 +1725,12 @@ export class BaseHalfWorldPhysics {
 			// Before its first step, the weight of its body along it.
 			const body = this.bodies.find(each => each.id === dof.body);
 			const speed = this.speedOf(dof);
-			const outside = thread.steps > 0 ? inertia * (speed - thread.speed) / dt - held.motor - thread.given - held.friction
+			const measured = thread.steps > 0 ? inertia * (speed - thread.speed) / dt - held.motor - thread.given - held.friction
 				: (body ? body.mass * body.gravity * dot(this.gravity, dof.axis) * MM : 0);
+			// The solver gives the push of its rows in the last of the step's substeps, not their mean over it: under a stiff motor what
+			// one step's measure lays on the outside, the next one's takes back. The mean of the last two steps' is taken.
+			const outside = thread.steps > 1 ? (measured + thread.outside) / 2 : measured;
+			thread.outside = measured;
 			thread.speed = speed;
 			thread.steps++;
 			// What turns the rotor in this step: its motor's push (a stepper's magnets as the solver last held them) and the torque given.
@@ -1766,7 +1741,12 @@ export class BaseHalfWorldPhysics {
 			const mu = (moving ? thread.sliding : thread.friction) / Math.cos(thread.flank);
 			const ofActuator = dof.ofActuator ?? 0, own = dof.friction;
 			let found: { readonly friction: number; readonly pressed: number } | undefined;
-			for (const way of moving ? [Math.sign(dof.speed)] : [1, -1]) {
+			// At rest it stands where its frictions can hold it so: the rotor's within its friction, the nut's within the joint's own, and
+			// the thread's within its surfaces' coefficient at rest of its flank's force. Where they can, rest is what happens, as it is
+			// where the parts give: a screw that locks itself turned down by a rotor lighter through its thread than its nut and load,
+			// J k^2 tan (1 + mu' tan) / (mu' - tan) < m, has motions of rigid parts beside it that a real thread does not take.
+			const holds = !moving && this.threadHolds(sin, cos, thread.friction / Math.cos(thread.flank), drive, outside, ofActuator, own);
+			for (const way of moving ? [Math.sign(dof.speed)] : holds ? [] : [1, -1]) {
 				for (const pressed of [thread.pressed, -thread.pressed]) {
 					// The slip on this flank: (sin + way pressed mu cos) u = mu pressed G / cos, u the thread's friction against the way.
 					const across = sin + way * pressed * mu * cos;
@@ -1780,16 +1760,11 @@ export class BaseHalfWorldPhysics {
 					const through = 1 - way * share;
 					const mass = inertia - rotor + through * rotor;
 					const beyond = outside - way * own + through * (drive - way * ofActuator);
-					// A screw that locks itself turned down by a rotor heavier through its thread than its nut, J k^2 tan (1 + mu' tan) /
-					// (mu' - tan) > m, has no motion of rigid parts here: its inertia comes out less than none. The step takes the
-					// friction of its steady motion, the screw's push that holds its nut steady against what pushes it, and it starts
-					// where its rotor's push goes beyond that.
-					const accel = mass > 0 ? beyond / mass : 0;
-					const push = mass > 0 ? drive - way * ofActuator - rotor * accel : -(outside - way * own) / through;
-					const starts = mass > 0 ? way * accel > 0 : way * (drive - way * ofActuator - push) > 0;
+					const accel = beyond / mass;
+					const push = drive - way * ofActuator - rotor * accel;
 					const friction = share * push;
 					const normal = -way * friction * cos + push / cos;
-					if (friction >= 0 && Math.sign(normal) !== -pressed && (moving || starts)) {
+					if (friction >= 0 && Math.sign(normal) !== -pressed && (moving || way * accel > 0)) {
 						found = { friction, pressed };
 						break;
 					}
@@ -1804,6 +1779,30 @@ export class BaseHalfWorldPhysics {
 			dof.ofThread = Math.min(THREAD_LOCKED, found ? found.friction : THREAD_LOCKED);
 			this.holdJoint(dof);
 		}
+	}
+
+	/**
+	 * Whether a thread's nut and screw can stand (D252): its rotor at rest with
+	 * the screw's push G = drive - r, |r| up to the rotor's friction; its nut at
+	 * rest with the thread's friction w = -(outside + G + f), |f| up to the
+	 * joint's own; and w within what the flank holds at rest, |w| sin <= mu'
+	 * |w cos + G / cos|. That is so where some of these has w = 0, or at a
+	 * corner of the two frictions' ranges, where the flank's margin is most.
+	 */
+	private threadHolds(sin: number, cos: number, mu: number, drive: number, outside: number, rotor: number, own: number): boolean {
+		if (Math.abs(outside + drive) <= rotor + own) {
+			return true;
+		}
+		for (const r of [rotor, -rotor]) {
+			for (const f of [own, -own]) {
+				const push = drive - r;
+				const w = -(outside + push + f);
+				if (Math.abs(w) * sin <= mu * Math.abs(w * cos + push / cos)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/** The joint an actuator turns, and whether it stands at an end of its range now, and which. */
@@ -2331,27 +2330,35 @@ export class BaseHalfWorldPhysics {
 				this.beltLoads.set(actuator, (this.beltLoads.get(actuator) ?? 0) + dot(onBelt, belt.along) * per * MM / (2 * Math.PI));
 			}
 		}
-		// A stepper's magnets turn its shaft over the way it goes in the step (D253): from its angle as the step begins, at its speed
-		// then, and as fast speeding up as it did in the step before, which is none where it stands. Near a place of rest they are a
-		// spring of its detent times its full steps a radian, which the step follows where its rotor and what it moves ring on it
-		// slower than once in 2 pi steps (DETENT_RINGING); a lighter rotor's magnets are taken as strong as that, and the notes say so.
+		// A stepper's magnets (D253): -detent sin(steps x), x its rotor's angle from the nearest of their places of rest. They hold
+		// it in the solver's motor row, as its coils do, stable at any inertia: a spring toward that place, as stiff as the sine is
+		// over the way from it as the step starts, detent sin(steps x) / x, at most its detent. So it stands where the sine meets
+		// its load; and since the sine over the way from a place grows less than the way, the spring pulls it back more than the
+		// sine where it goes from the place and less where it comes back, and a rotor that swings gains no energy. A rotor whose
+		// energy of motion and in them, J w^2 / 2 - (detent / steps) cos(steps x), is more than at the top between two places,
+		// detent / steps, passes them, and over each full step they give back what they take: the step, which may pass several,
+		// gives it their mean over full steps, nothing. Their pull on its speed within a full step is left out (world-physics.md,
+		// a stepper).
 		this.shafts.forEach((shaft, index) => {
-			const speed = this.speedOf(shaft.dof) / shaft.ratio;
-			const speeding = shaft.speedBefore === undefined ? 0 : (speed - shaft.speedBefore) / dt;
-			shaft.speedBefore = speed;
-			if (shaft.detent) {
-				const most = DETENT_RINGING * this.shaftInertia(index) / (shaft.detent.steps * dt * dt);
-				if (shaft.detent.torque > most && !this.detentsTaken.has(index)) {
-					this.detentsTaken.add(index);
-					this.notes.push({ object: shaft.dof.name, message: `The detent of ${shaft.actuator.name} is taken as ${most.toPrecision(3)} N·m: its rotor and what it moves ring on its magnets faster than a step of the run follows.` });
-				}
-				shaft.torque += baseHalfWorldDetentTorque(Math.min(shaft.detent.torque, most), shaft.detent.steps, shaft.dof.coordinate / shaft.ratio, speed * dt + speeding * dt * dt / 2);
+			shaft.magnets = undefined;
+			if (!shaft.detent) {
+				return;
 			}
+			const { torque, steps } = shaft.detent;
+			const speed = this.speedOf(shaft.dof) / shaft.ratio;
+			const angle = shaft.dof.coordinate / shaft.ratio;
+			if (this.shaftInertia(index) * speed * speed / 2 - torque / steps * Math.cos(steps * angle) > torque / steps) {
+				return;
+			}
+			const place = Math.round(angle * steps / (2 * Math.PI)) * 2 * Math.PI / steps;
+			const off = angle - place;
+			const stiffness = Math.abs(steps * off) > 1e-9 ? torque * Math.sin(steps * off) / off : torque * steps;
+			shaft.magnets = { position: place, speed: 0, stiffness, damping: 0, most: torque };
 		});
 		this.threadFrictions();
 		for (const shaft of this.shafts) {
 			const dof = shaft.dof;
-			const motor = shaft.motor;
+			const motor = shaft.motor ?? shaft.magnets;
 			const ratio = shaft.ratio;
 			if (motor) {
 				// The solver has a hinge's angle within a half turn either way and takes a motor's place within a turn of it: the place goes to
