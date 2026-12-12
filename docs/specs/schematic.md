@@ -4,7 +4,8 @@ Status: Draft (2026-11-30, D194: the schematic of a board, a projection of
 Card Detail that BaseHalf draws from the board file's parts and nets, pointed
 in as the board view is, seen working while the board runs, and written as a
 picture for agents)
-Decision: [D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30)
+Decision: [D194](../decisions.md#d194--a-board-has-a-schematic-that-basehalf-draws-from-its-parts-and-nets-and-that-shows-the-circuit-working-while-the-board-runs-new-2026-11-30),
+[D248](../decisions.md#d248--a-parts-mean-current-is-what-it-carried-by-the-states-own-exponential-new-2026-12-13)
 Related: [boards](boards.md), [running a board](board-running.md),
 [the selection agents can see](selection-for-agents.md),
 [agent skill](agent-skill.md), [each part zooms by itself](zoom.md),
@@ -486,8 +487,10 @@ their place, closing Card Detail, and Stop end it.
   is selected. A part's current is its mean since the frame before, as a
   meter reads it: a light that a wave of a quarter on dims says a quarter of
   what it carries while on, not what the moment of the frame found. The run
-  adds up what each part carries over each stretch of a state, at a
-  winding's current at each moment the run follows it.
+  adds up what each part carried over each stretch of a state exactly, by
+  the state's own exponential where capacitors and windings move its
+  currents, so a motor under a wave reads its mean
+  ([what a meter reads](board-running.md#capacitors-and-windings-in-one-state), D248).
 - **What the worker sends.** With each frame of a run, at most 30 a second
   as the board view's frames are, the worker sends the nets whose level or
   voltage changed, or whose share of the time high changed while they

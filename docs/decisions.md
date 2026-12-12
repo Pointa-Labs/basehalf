@@ -15001,3 +15001,35 @@ that trial's summary. The schematic shows each net's voltage in the board view, 
 pin switches on at 0.2 s gives its rail 5 V at 0 s and 4.9 V at least from 0.2 s, 5 × 49.72 / 50.72 by hand with the
 chip's own 7692 ohms beside the load; the drain 4.7 mV; the gate 0 to 4.9 V; the ground 0 V alone. The whole reports of
 the currents test and of the firmware runs of the measured board, the ATmega2560, and the buses hold their nets.
+
+## D248 — A part's mean current is what it carried, by the state's own exponential (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** The meter of a run (D194), by which the schematic gives each part's mean current over a frame, took each
+stretch of a state at its parts' currents at its start. Within a state a winding's current follows its exponential
+(D204, D206), so under a wave it moves within every state, and each stretch, a millisecond at most, was read at one end.
+A held motor of 6 ohms and 3 mH on a bridge's switches of 0.18 ohm, driven and braked at 490 Hz, read 0.304 A where it
+carried 0.236 A at a quarter on (+29%), 0.640 A for 0.708 A at three quarters (−9.6%), and within 0.02% at a half only
+because the two ends cancel there; at 980 Hz +29%, −1.3%, and −11%; turning against 2 V at 980 Hz and three quarters,
+−19%; coasting on the bridge's diodes between the pulses, +64% at a quarter; its supply read a quarter of what it gave;
+and asked every 0.7 ms it read 0.37% from what it read asked at the ends. A motor on a MOSFET of 0.05 ohm with a diode
+of 0.7 V across it, worked by hand at 490 Hz and 980 Hz from a tenth to nine tenths on, read from −54% to +161%. What a supply gave, a supply's average,
+and a motor's mean current that turns it were exact already, by the charges of D206.
+
+**Decision.**
+- Each stretch adds what each part carried over it: each element's current is its rest and its answer to the members'
+  drives, so its mean over the stretch is its rest and its answer to their means, which the exponential gives exactly,
+  H D^-1 times how far a group moved, as a winding's mean current is. A winding on its diodes carries its own charge,
+  and what it gives back into a bridge's rail, or takes through a clamp from a supply's, is that supply's, as the
+  supply's charge has it. Not by sampling finer: the same answer at any span.
+- Each stretch's mean is taken as a size, as a part's current is at a moment.
+- No heat is taken from the meter, so its mean square is not worked out.
+
+**Checked.** `basehalfBoardMeter.test.ts`, criteria 178 to 180: the held motor under 490.196 Hz and 976.5625 Hz at a
+quarter, a half, and three quarters reads its duty times 6 V over 6.36 ohms within a nanoampere, the closed form of a
+winding under a wave over whole periods, and with a turning of 2 V (4.5 − 2) / 6.36 A; its supply reads what the
+supply gave; the meter asked every 0.7 ms reads what it reads asked at the ends within a picocoulomb; and coasting on
+the bridge's diodes it reads the winding's charge, and the supply what it gave less what came back. The other tests of
+the boards read as before.

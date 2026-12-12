@@ -650,6 +650,60 @@ export function baseHalfBoardStateIntegral(ways: IBaseHalfBoardStateWays, rest: 
 }
 
 /**
+ * The mean of each member and of each member's drive between two times from
+ * a state's start (D248), as `baseHalfBoardStateAfter` gives them at one
+ * time: each voltage and current of the state is its rest and its answer to
+ * the drives, so it is linear in them, and its mean over the span is its
+ * rest and its answer to their means. How far a group stands from rest adds
+ * up over the span to H D^-1 times how far it moved, and each drive is H^-1
+ * times how far its group stands from rest; a member alone has its own
+ * exponential's. Over no span, the state at its start.
+ */
+export function baseHalfBoardStateMean(ways: IBaseHalfBoardStateWays, rest: Float64Array, from: Float64Array, begin: number, end: number): { readonly x: Float64Array; readonly drive: Float64Array } {
+	const span = end - begin;
+	if (!(span > 0)) {
+		return baseHalfBoardStateAfter(ways, rest, from, begin);
+	}
+	const x = from.slice();
+	const drive = new Float64Array(from.length);
+	for (const group of ways.groups) {
+		const n = group.members.length;
+		if (n === 1) {
+			const k = group.members[0];
+			if (Number.isNaN(rest[k])) {
+				continue;
+			}
+			const away = from[k] - rest[k];
+			const mean = away * group.tau * ((begin > 0 ? Math.exp(-begin / group.tau) : 1) - Math.exp(-end / group.tau)) / span;
+			x[k] = rest[k] + mean;
+			drive[k] = mean / group.h[0];
+			continue;
+		}
+		const before = awayAt(group, rest, from, begin), after = awayAt(group, rest, from, end);
+		const mean = new Float64Array(n);
+		for (let r = 0; r < n; r++) {
+			let moved = 0;
+			for (let c = 0; c < n; c++) {
+				moved += group.h[r * n + c] * group.inertia[c] * (after[c] - before[c]);
+			}
+			mean[r] = moved / span;
+			const k = group.members[r];
+			if (!Number.isNaN(rest[k])) {
+				x[k] = rest[k] + mean[r];
+			}
+		}
+		for (let r = 0; r < n; r++) {
+			let sum = 0;
+			for (let c = 0; c < n; c++) {
+				sum += group.inverse![r * n + c] * mean[c];
+			}
+			drive[group.members[r]] = sum;
+		}
+	}
+	return { x, drive };
+}
+
+/**
  * The integral of the square of a member's drive between two times from a
  * state's start (D206): a capacitor's current squared, in A^2 s, by which its
  * ripple is held. For a group it is (c x c) . K . (d x d), d how far the

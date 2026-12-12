@@ -133,7 +133,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
 [D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
 [D246](../decisions.md#d246--an-adc-reads-what-its-sample-and-hold-took-new-2026-12-13),
-[D247](../decisions.md#d247--the-report-gives-the-voltage-of-each-net-a-parts-pin-is-on-new-2026-12-13)
+[D247](../decisions.md#d247--the-report-gives-the-voltage-of-each-net-a-parts-pin-is-on-new-2026-12-13),
+[D248](../decisions.md#d248--a-parts-mean-current-is-what-it-carried-by-the-states-own-exponential-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -3517,6 +3518,30 @@ windings are carried together, as one linear system with one exponential
   L·Δi: exactly, whatever the span. A winding's mean current over a span is
   its rest and what the exponential gives it, by *H*·*D*⁻¹ times how far its
   group moved over the span.
+- **What a meter reads** ([D248](../decisions.md#d248--a-parts-mean-current-is-what-it-carried-by-the-states-own-exponential-new-2026-12-13)). A part's current in the
+  schematic is its mean since the frame before, as a meter in its way reads
+  it (D194). Each voltage and current of a state is its rest and its answer
+  to the members' drives, a winding's own current on its way, so its mean
+  over a stretch is its rest and its answer to the means of the members and
+  their drives over it, which the exponential gives exactly: how far a
+  group stood from rest adds up to *H*·*D*⁻¹ times how far it moved, and
+  each drive is *H*⁻¹ times that. A winding on its diodes carries its own
+  charge over the stretch, and what it gives back into a bridge's rail is
+  taken from that supply's, as the supply's charge has it. So a part's mean
+  is what it carried, however often the run is asked between, and a
+  supply's is what it gave.
+  - Each stretch's mean is taken as a size, as a part's current is at a
+    moment: a part whose current turns within a stretch of a state, as a
+    motor's that a bridge reverses, reads what it carried net over it.
+  - Before D248 each stretch was taken at its value at its start, and a
+    winding's current under a wave moves within each state. A held motor of
+    6 ohms and 3 mH on a bridge's switches of 0.18 ohm, driven and braked
+    at 490 Hz, read 0.304 A where it carried 0.236 A at a quarter on
+    (+29%), and 0.640 A for 0.708 A at three quarters (−9.6%); at 980 Hz
+    +29% and −11%; turning against 2 V at 980 Hz and three quarters, −19%;
+    coasting on the bridge's diodes between the pulses at 490 Hz, +64% at a
+    quarter; and its supply read a quarter of what it gave. Asked every
+    0.7 ms, it read 0.37% from what it read asked at the ends.
 - **Crossings.** A level that a sum of voltages reaches within a state, as
   a pin that reads its net, is found exactly for one capacitor or one
   winding alone, and for a group of two with two real modes: from where it
@@ -6514,6 +6539,20 @@ A row not yet kept is the next round's work, before any new part model
      reads 260: 4.3733 V left by A11's 187.5 ns through 100 kΩ, then 19.3
      µs on A10 (260.4 by hand), where A11 over the whole time between the
      conversions would give 250, and A3 alone 261.
+178. (D248) A held motor of the defaults, 6 ohms and 3 mH, on a bridge's two
+     switches of 0.18 ohm from 6 V, driven and braked at 490.196 Hz and at
+     976.5625 Hz, an ATmega328P's `analogWrite` at 16 MHz, at a quarter, a
+     half, and three quarters, the run's moments at the wave's edges and at
+     each millisecond: the meter reads over a hundred whole periods its duty
+     times 6 V over 6.36 ohms within a nanoampere, 0.235849, 0.471698, and
+     0.707547 A, and its supply what the supply gave; turning against 2 V at
+     976.5625 Hz and three quarters, (4.5 − 2) / 6.36 A.
+179. (D248) Asked every 0.7 ms, the meter reads what it reads asked at the
+     ends of the span, within a picocoulomb.
+180. (D248) The motor coasting on the bridge's diodes into its `VM` between
+     the pulses, at 490.196 Hz and a quarter and three quarters: the meter
+     reads the charge its winding carried, and its supply what it gave less
+     what came back, within a nanoampere.
 
 ## Verification
 
@@ -6530,6 +6569,8 @@ A row not yet kept is the next round's work, before any new part model
   `basehalfBoardSampleHoldRunning.test.ts`.
 - The voltage of each net (D247): criterion 176 in
   `basehalfBoardNetVolts.test.ts`.
+- What a meter reads (D248): criteria 178 to 180 in
+  `basehalfBoardMeter.test.ts`.
 - A test of the command with the adapter and the measured firmware, which
   is written in the test's folder as the lines of its HEX file with what it
   does beside it: criteria 1 to 5, and the same for an ATtiny85 behind a
