@@ -569,7 +569,9 @@ export class BaseHalfBoardCurrents {
 	 * worked out, in ampere-seconds, and that time, by which the schematic
 	 * reads a part's mean current over a frame, as a meter reads it (D194).
 	 * Each stretch is taken at its parts' mean over it, by the state's own
-	 * exponential where capacitors and windings move its currents (D248).
+	 * exponential where capacitors and windings move its currents, with its
+	 * sign, so that the meter reads the size of what a part carried over the
+	 * frame, however often it is asked (D248).
 	 */
 	private readonly carried = new Map<string, number>();
 	private carriedTime = 0;
@@ -2494,10 +2496,11 @@ export class BaseHalfBoardCurrents {
 	/**
 	 * What each part that carries carried from the start of the run to a
 	 * time, in ampere-seconds, and the time of the states that were worked
-	 * out up to it: the difference of two is the mean current of each part
-	 * between them (docs/specs/schematic.md, "A run in the schematic", D194).
-	 * They are added up from the first time they are asked for. Nothing where
-	 * no state was worked out.
+	 * out up to it: the size of the difference of two over their time is the
+	 * mean current of each part between them, as a meter in its way reads it
+	 * (docs/specs/schematic.md, "A run in the schematic", D194, D248). Each
+	 * part's charge has its sign. They are added up from the first time they
+	 * are asked for. Nothing where no state was worked out.
 	 */
 	carriedTo(at: number): { readonly time: number; readonly charge: ReadonlyMap<string, number> } | undefined {
 		if (!this.worked) {
@@ -2840,9 +2843,9 @@ export class BaseHalfBoardCurrents {
 	 * its currents (D248): each element's current is its rest and its answer
 	 * to the members' drives, a winding's own on its way, so its mean is its
 	 * rest and its answer to their means over the span; a winding on its
-	 * diodes carries its own charge over the span. Each part's is the size of
-	 * its mean, as a meter in its way reads it. Nothing where the state has
-	 * no capacitors or windings, whose currents stand still.
+	 * diodes carries its own charge over the span. Each part's is its mean with
+	 * its sign, as `carry` gives it signed. Nothing where the state has no
+	 * capacitors or windings, whose currents stand still.
 	 */
 	private ampsOver(from: number, to: number): ReadonlyMap<string, number> | undefined {
 		const state = this.current;
@@ -2864,14 +2867,15 @@ export class BaseHalfBoardCurrents {
 
 	/**
 	 * The current of each part that carries with its elements' currents as
-	 * given, and its capacitors' members and drives: each capacitor's own with
-	 * its leakage (D204), and a supply's less what a winding on a bridge's
+	 * given, with its sign as `carry` gives it signed (D248), and its
+	 * capacitors' members and drives: each capacitor's own with its leakage
+	 * (D204), and a supply's less what a winding on a bridge's
 	 * diodes gives back into its rail, or with what it gives through a
 	 * clamp whose way closes through it, as its charge has them (D211).
 	 */
 	private ampsWith(state: IState, currents: readonly number[], carried: { readonly x: Float64Array; readonly drive: Float64Array } | undefined, at: number): Map<string, number> {
 		const plan = this.recordPlanOf(state.structure!);
-		this.carry(plan, state.placed!, currents, this.voltOf(state, at), state.modes!);
+		this.carry(plan, state.placed!, currents, this.voltOf(state, at), state.modes!, true);
 		const amps = new Map<string, number>();
 		for (let slot = 0; slot < plan.parts.length; slot++) {
 			if (plan.set[slot]) {
@@ -2888,7 +2892,7 @@ export class BaseHalfBoardCurrents {
 				for (const member of unit.members) {
 					const part = this.capacitors[member.index].part;
 					const leak = leaks.get(part);
-					amps.set(part, Math.abs(member.sign * member.share * carried.drive[place] + (leak !== undefined ? currents[leak] : 0)));
+					amps.set(part, member.sign * member.share * carried.drive[place] + (leak !== undefined ? currents[leak] : 0));
 				}
 			});
 		}
@@ -3513,10 +3517,15 @@ export class BaseHalfBoardCurrents {
 	 * What each part carried in a state with its elements' currents, with its
 	 * power where it heats: by its current at rest, or with the windings
 	 * where they are (D187). And what each supply gave. It is written into the
-	 * plan's places, for the record that reads it next.
+	 * plan's places, for the record that reads it next. With `signed`, as the
+	 * meter adds it up (D248), a part of one way carries its current with its
+	 * sign; a part of several, as a servo's draws, the sizes of its ways.
 	 */
-	private carry(plan: IRecordPlan, placed: readonly IPlaced[], currents: readonly number[], volt: (node: string) => number | undefined, modes: readonly BaseHalfBoardDcMode[]): void {
+	private carry(plan: IRecordPlan, placed: readonly IPlaced[], currents: readonly number[], volt: (node: string) => number | undefined, modes: readonly BaseHalfBoardDcMode[], signed = false): void {
 		const { amps: carried, watts, set, pinAmps, vcc, gnd, supplied } = plan;
+		// A part of one way carries its current with its sign, its element's from its first end to its second, where it is signed
+		// (D248); otherwise its size.
+		const sized = (amps: number) => signed ? amps : Math.abs(amps);
 		const bridgePins = new Set<number>();
 		set.fill(0);
 		vcc.fill(0);
@@ -3545,7 +3554,7 @@ export class BaseHalfBoardCurrents {
 					}
 					break;
 				case 'resistor':
-					put(slot, Math.abs(amps), element.is === 'resistor' ? amps * amps * element.ohms : undefined);
+					put(slot, sized(amps), element.is === 'resistor' ? amps * amps * element.ohms : undefined);
 					break;
 				case 'light':
 				case 'diode':
@@ -3557,7 +3566,7 @@ export class BaseHalfBoardCurrents {
 				case 'button':
 				case 'motor':
 					// A motor's element gives its current out of pin 1: the motor carries it from pin 1 to pin 2 the other way.
-					put(slot, Math.abs(amps), undefined);
+					put(slot, signed ? -amps : Math.abs(amps), undefined);
 					break;
 				case 'draw':
 					// A servo draws for its electronics and for its motor, both from its VCC (D236).
@@ -3571,7 +3580,7 @@ export class BaseHalfBoardCurrents {
 					break;
 				case 'inductor':
 					// An inductor carries its winding's current, and turns into heat its square times its resistance (D206).
-					put(slot, Math.abs(amps), element.is === 'source' ? amps * amps * element.ohms : undefined);
+					put(slot, sized(amps), element.is === 'source' ? amps * amps * element.ohms : undefined);
 					break;
 				case 'sensor':
 					// What its outputs give, beside what it draws (D195): each output's stage gives what its resistance carries (D211).
@@ -3585,13 +3594,13 @@ export class BaseHalfBoardCurrents {
 					pinAmps[plan.pinOf[index]] = (bridgePins.has(plan.pinOf[index]) ? pinAmps[plan.pinOf[index]] : 0) + Math.abs(amps);
 					bridgePins.add(plan.pinOf[index]);
 					const fromVm = plan.fromVm[index] ? amps : 0;
-					put(slot, (set[slot] ? carried[slot] : 0) + Math.abs(fromVm), undefined);
+					put(slot, (set[slot] ? carried[slot] : 0) + sized(fromVm), undefined);
 					break;
 				}
 				case 'heater':
 				case 'thermistor':
 					// What it turns into heat, as a resistor does: a heater's heats its body.
-					put(slot, Math.abs(amps), element.is === 'resistor' ? amps * amps * element.ohms : 0);
+					put(slot, sized(amps), element.is === 'resistor' ? amps * amps * element.ohms : 0);
 					break;
 				case 'capacitor':
 					// A capacitor's leakage is recorded with what it carries (D204).
@@ -3620,10 +3629,10 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		for (const slot of plan.mosfetSlots) {
-			carried[slot] = Math.abs(carried[slot]);
+			carried[slot] = sized(carried[slot]);
 		}
 		for (let driver = 0; driver < plan.driverSlots.length; driver++) {
-			put(plan.driverSlots[driver], plan.drives[driver] ? Math.abs(vcc[driver]) : 0, undefined);
+			put(plan.driverSlots[driver], plan.drives[driver] ? sized(vcc[driver]) : 0, undefined);
 		}
 		for (let supply = 0; supply < plan.supplySlots.length; supply++) {
 			put(plan.supplySlots[supply], supplied[supply], undefined);

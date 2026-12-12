@@ -609,9 +609,10 @@ export interface IBaseHalfBoardRunner {
 	highFor(net: string): { readonly time: number; readonly rises: number } | undefined;
 	/**
 	 * What each part that carries carried since this was first asked, in
-	 * ampere-seconds, and the time of the run whose currents were worked out:
-	 * the difference of two is each part's mean current between them. Nothing
-	 * where the currents are not worked out (D194).
+	 * ampere-seconds with its sign, and the time of the run whose currents
+	 * were worked out: the size of the difference of two over their time is
+	 * each part's mean current between them, as a meter in its way reads it.
+	 * Nothing where the currents are not worked out (D194, D248).
 	 */
 	carried(): { readonly time: number; readonly charge: ReadonlyMap<string, number> } | undefined;
 	/** What the serial lines sent so far, by the pin each leaves on. */

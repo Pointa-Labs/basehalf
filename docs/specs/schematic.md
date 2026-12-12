@@ -489,7 +489,9 @@ their place, closing Card Detail, and Stop end it.
   what it carries while on, not what the moment of the frame found. The run
   adds up what each part carried over each stretch of a state exactly, by
   the state's own exponential where capacitors and windings move its
-  currents, so a motor under a wave reads its mean
+  currents, with its sign, and the view says the size of what it carried
+  over the frame: a motor under a wave reads its mean, and one that gives
+  back for part of each period its net
   ([what a meter reads](board-running.md#capacitors-and-windings-in-one-state), D248).
 - **What the worker sends.** With each frame of a run, at most 30 a second
   as the board view's frames are, the worker sends the nets whose level or
