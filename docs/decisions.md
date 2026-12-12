@@ -14983,412 +14983,6 @@ past a turn: within a half turn of the solver's angle, which it measures from by
 **Checked.** Criterion 92's disc on 24 V turns its six and a quarter turns with every step, where it ran four turns
 ahead.
 
-## D252 — A lead screw's thread holds its nut or lets it go by its lead, its flank, and the friction of its two surfaces (NEW, 2026-12-13)
-
-**Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and "我们只做引擎相关的建设，并不修具体的项目。"
-
-**Found.** A drive's `per` was a screw of no friction: whatever its lead, a load turned it back, and only a joint's
-`friction` or a stepper's detent, a friction of the rotor, held a carriage up. D196's audit listed it as a shortcut, a
-stepper's detent standing for the screw's own friction. The real-failure trial of 2026-12-12 (its summary's fourth
-missing ability) met it twice: a Z axis on a four-start Tr8x8 that falls when its driver idles off was found only
-because its builder wrote the thread's law of self-locking into a joint's friction by hand, and a bed on two Tr8x8
-screws that drops when switched off was missed. Without that hand-made law a single-start screw, the usual cure, fell
-too. A thread's law is two forces at its flank: the normal force N that the flank presses the nut with, and its
-friction, up to μ N against the slip along the helix. Shigley's power screw (Mechanical Engineering Design, 10th
-edition, section 8-2) follows from it: the torque to raise and to lower a load, and a screw that locks itself where
-μ' > tan λ. N is a force inside the drive: in the solver the rotor and the nut are one motion, and their screw has no
-row of its own. So a Coulomb friction of the joint whose bound is μ' N / sin λ needs N from the forces of the step, and
-N follows from the friction itself: a bound taken from the step before alone made a loop that grew where the screw
-locks itself, since there the friction a load raises is more than the load (μ' / (sin λ (cos λ + μ' sin λ)) > 1). And
-lowering a load by a screw that locks itself has two flanks either of which the law allows, chosen by the load. And a
-screw that locks itself, turned down by its rotor, moves as (J k² − m q) a = T − q F in the joint's units, q = (μ' −
-tan λ) / (tan λ (1 + μ' tan λ)): where its rotor through the thread is the heavier, J k² > m q, the step has one
-motion, which goes where T is more than the torque to lower the load. Where its nut and load are the heavier, m q >
-J k², a motion of rigid parts that goes down solves the step beside rest under less than that torque; a stepper's
-rotor of 54 g·cm² on a Tr8x2 of μ 0.15 is so beside a carriage of more than 76 kg. Taking the first motion that
-solved the step, the run lowered such a carriage under a torque a real thread stands against. And the solver gives a
-row's push in its last substep: under a motor's stiff spring that lowered a carriage, what one step measured as
-pushing from outside, the next took back, and the joint went and stood by turns, a step each.
-
-**Decision.**
-- A drive may have a `thread`: its `size` by its standard (a trapezoidal one of ISO 2904, `Tr8x2`; a metric one of ISO
-  68-1, `M8x1`, or one of the table of holes by its coarse pitch, metric or inch), and its `screw` and `nut`, objects
-  of the file. Its pitch diameter and flank are the standard's (ISO 2904's d − 0.5 P and 15 degrees; ISO 724's
-  d − 0.649519 P and 30); its lead is the drive's `per`, a whole number of pitches.
-- Its friction is the pair of its screw and nut, or the mean of their own, as a contact of the two takes it; the
-  typical 0.5 where neither gives one, said in the notes (D227).
-- In each step, the run takes what pushed the joint from outside in the step before (its inertia times its change of
-  speed, less what its motor, a given torque, and its friction gave it), the actuator's push and its rotor's friction,
-  and works out the step's motion, the screw's push, the flank's force, and the thread's friction together, for each
-  way the joint may go and each flank, taking the one that agrees; where none from rest does, the joint stands, held
-  by as much friction as is needed. The solver holds that friction in the joint's row beside the joint's own and its
-  actuator's (D209).
-- A joint at rest stands on where its frictions can hold it so: its rotor's within its rotor's friction, its nut's
-  within the joint's own, and the thread's within its coefficient at rest of the flank's force. Only where they cannot
-  does the step take a motion. So where m q > J k² it stands, as a real thread does as its parts give.
-- What pushed the joint from outside is the mean of what the last two steps measured: a smoothing of the one-step lag,
-  which adds half a step to it. What is right is the balance of impulse and momentum over the whole step, each row's
-  impulse summed over the step's substeps, which the bindings (0018) do not give.
-- `0018-the-force-a-joints-motor-and-friction-gave.diff`: the bindings give JavaScript the impulses of a joint's
-  motor and friction rows in the last substep, as 0017 gave its end's. The solver is not changed.
-- A stepper's detent stays a friction of its rotor while its coils are off: through the thread it holds a load where it
-  is at least the torque the load turns the screw back with, F l η' / 2π.
-
-**Checked.** `basehalfWorldLeadScrew.test.ts`, criteria 93 to 95, a carriage of 3.5 kg on an upright Tr8 of μ 0.15 and
-a rotor of 54 g·cm²: on a Tr8x2, which locks itself (tan λ 0.091 against μ' 0.155), it stands within 0.001 mm for 1 s;
-on a Tr8x8 (tan λ 0.364) it falls as (m + J k² / η') a = −F within 1%; a rotor's friction of 1.03 times F d2/2 (l −
-π μ' d2) / (π d2 + μ' l) holds it, and 0.9 times lets it fall as the law gives; on both, 0.98 times Shigley's torque to
-raise the load leaves it standing and 1.1 times raises it as (m + η J k²) a = η k T − F within 1%; on the Tr8x2, 0.95
-times the torque to lower it leaves it standing and 1.2 times lowers it. A motor's spring of 14 N·m a radian, critically
-damped, that carries the carriage at 10 mm/s gives 0.030010 N·m up the Tr8x2 against Shigley's 0.030010 and 0.066020 up
-the Tr8x8 against 0.066020; down, 0.007620 N·m on the Tr8x2 against the 0.007620 to lower it, and on the Tr8x8 it holds
-back with 0.023789 against the 0.023789 its load turns the screw back with. A carriage of 100 kg on the Tr8x2, turned
-down with 0.9 times the torque to lower it, 0.196 N·m, stands within 0.001 mm. The Node tests of the laws, the joints'
-friction, the hand, and the world's runs pass as before.
-
-## D253 — A stepper's detent is its magnets' pull, periodic in its rotor's angle with a full step's period (NEW, 2026-12-13)
-
-**Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and "我们只做引擎相关的建设，并不修具体的项目。"
-
-**Found.** With its coils off a stepper's `detent` held its shaft as a friction does (D193, D209): up to `detent` wherever
-the rotor stood, against its motion. A hybrid stepper's detent is its magnets' pull through its teeth. Its rotor's
-teeth face the stator's, whose poles of its two phases, both ways, stand a quarter of a tooth's pitch apart, so the
-pull comes back after each quarter of a tooth's pitch, a full step (P. Acarnley, Stepping Motors: A Guide to Theory and
-Practice, on the hybrid motor: 50 teeth make 200 full steps). A data sheet's detent torque is the most a shaft with no
-current takes without turning on. So the friction got three things wrong. A rotor stood where its coils left it,
-where a disabled stepper jumps to its nearest place. A load less than `detent` held its rotor where it stood, where it
-turns it to where the pull meets the load. And a rotor turning on lost `detent` times its angle, where the magnets
-give back over each full step what they take in it: a carriage of 2 kg that falls 17.5 mm through a stepper of 0.022 N·m
-on 8 mm a turn gives up 0.34 J, of which such a friction takes 0.30 J and the magnets nothing.
-
-**Decision.**
-- With its coils off a stepper's magnets pull its rotor by −detent sin(steps x), x its angle from the nearest of their
-  places, a full step apart, its places its full steps from where the run started it: the first term of the series of
-  a pull of a full step's period, and `detent` its most. With its coils on they are not added.
-- While the rotor's energy of motion and in its magnets, J ω² / 2 − (detent / steps) cos(steps x), is at most what it
-  has at the top between two places, detent / steps, the solver holds it in its motor row, as its coils hold it: a
-  spring toward the nearest place, as stiff as the sine is over the way from it as the step starts, detent sin(steps x)
-  / x, its push at most `detent`. The row is implicit, so the whole detent holds a rotor of any inertia, and it stands
-  where the sine meets its load. The sine grows less than the way from a place, so the spring pulls more than the sine
-  where the rotor goes from the place and less where it comes back, and it gains no energy as it swings.
-- A rotor with more passes the places: over each full step they give back what they take. While it passes them the
-  run keeps that energy, which changes by the work of what else acts on it, and gives the rotor the mean speed of a
-  rotor of that energy over a full step, π √(2 (E + B) / J) / (2 K(m)), B = detent / steps, m = 2 B / (E + B), K the
-  complete elliptic integral of the first kind; they catch it where the energy comes to B. The ripple they give its
-  speed within a full step is left out. A test of the energy at each step, with the speed the passing left and the
-  angle where the rotor is, caught at the next place a rotor whose energy was up to twice the barrier, which a review
-  found: one let go at a top at 61 turns a minute, whose energy keeps it turning, was caught a full step on.
-- First the run gave the shaft, as a torque, their mean over the way its speed and its change of speed in the step
-  before put it on. A review of that rule found it gave energy: the rotor locked to a whole number of full steps a
-  step, and a frictionless one at 150 turns a minute went to 300 within some 0.7 s, its energy 4.6 times. And rotors
-  too light for a step of 1 ms were given weaker magnets than the data sheet's, which let a load turn a shaft a real
-  one holds; the implicit row needs none. A spring as stiff as the sine where the rotor ends the step gave energy
-  over the solver's substeps: a rotor of 72 g·cm² under 0.70 of its detent, the trial printer's Z axis with its
-  drivers off, went over the top and fell.
-- The physics layer holds the law (`detent` of a shaft); a stepper's actuator has no friction of its own.
-
-**Checked.** `basehalfWorldStepperDetent.test.ts`, criteria 96 and 97, the typical stepper: with its coils off on an
-upright slide of 8 mm a turn, a carriage of 1 kg sinks 3.831 µm, where the law puts it at 3.844 and the slide's 0.1 N
-holds it between 3.799 and 3.889; one of 2 kg falls 17.26 mm in 0.1 s, and its rotor and carriage keep 0.33672 J of the
-0.33686 it gives up less the slide's friction, the magnets holding the other 0.00014, 0.64 times the 0.00022 they
-hold between places. A disc on a hinge its coils leave at 3 eighths of a full step goes back to 0.026 degrees from its place, and at
-5 eighths on to 1.826, the next place at 1.8, both within the 0.026 degrees its bearing's 0.002 N·m holds; a rotor of
-0.5 g·cm² that moves nothing goes back to its place, with nothing in the notes. Frictionless rotors of 54 and 540
-g·cm² spun to 150 turns a minute and let go between two places go at 14.2459 and 15.5769 radians a second over 2 s,
-the mean speeds of their energies, and never faster. One of 54 g·cm² let go at a top at 61 turns a minute, its energy
-1.994 times the barrier, turns on at 8.5431 radians a second, its energy's mean speed (81.73 turns a minute at twice
-the barrier); with 0.002 N·m of friction one of 4.996 barriers turns 0.22001 radians, where its energy above the
-barrier takes 0.21978, and stops; at 30 turns a minute the
-54 g·cm² one swings 0.003 radians about its place and its energy falls from −7.67e-5 J to no more than −8.82e-5. A
-rotor of 0.5 g·cm² under 0.01 N·m stands where the sine meets it, 0.0023593 radians, and under 0.03 N·m turns on. With
-the thread of D252, a Tr8x8 of μ 0.15 whose driver is disabled: 2 kg, which turns it back with 0.62 of the detent, sinks
-7.74 µm and stands, between where the magnets meet the load (4.24 µm) and where they took all it gave (9.51 µm), since
-raising it back takes 0.038 N·m; 5 kg falls to the slide's end within 0.3 s; on a Tr8x2, which locks itself, 5 kg stands.
-The stepper's coils (criterion 92), the runs, the lead screw, and the trials' printer pass as before.
-
-## D249 — The request says what a run expects of the machine, and the report and the exit code say whether it held (NEW, 2026-12-13)
-
-**Asked.** The round of the engine: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and "我们只做引擎相关的建设，并不修具体的项目。"
-
-**Found.** A run said what happened and never whether the machine did what it was built for. In the real-failure trial
-of 2026-12-12 (18 publicly documented failures, each built from a neutral description), a CNC carriage that fell when
-its driver idled (m05), a micromouse that tipped as its board tilted (m01), and a hopper whose beads arched over its
-throat (m08) each ran with `findings` empty, `ok` true, and exit code 0: the failure was found by reading samples, a
-joint's `moves`, a chassis's turn less the tilt, beads counted by their places, and every case's verdict was given by
-hand. It was the second of the trial's missing abilities. What a machine is expected to do is no quantity of anything
-that exists, so it is no field of a world or a board file (D196): it is outside the machine, as a test bench's limits
-are, and as the request's presses and hand are.
-
-**Decision.**
-- The request takes `expect`, at most 200 expectations. Each reads one quantity the report already gives: a `joint`'s
-  value; a loose `object`'s place, `x`, `y`, or `z` of the centre of its mass, or how far it `turned` from the start;
-  whether two objects `touch`, as the physics finds them after each step and the report's `contacts` counts a pair;
-  a part's `current`, its mean over the millisecond that ends at the moment, as a meter that reads each millisecond, a
-  motor's the mean of its winding's current by which the physics turned it, another part's what its board's run counts
-  it carried (D194), which holds a part's current from the start of each state and each millisecond to the next;
-  a `net`'s level or voltage; a `sense`, a switch's contact or a reading; or a kind of `finding`, present or absent,
-  at a place where `where` names one. It has one bound, `above`, `below`, `within`, or `is`, and one time: a moment
-  `at`, throughout from `from` to `to` (the whole run unless given), or once `by` a moment. Times are whole
-  milliseconds. No new physics, and no expressions: a quantity, a bound, and a time.
-- The run looks at each quantity at each millisecond of its time, after what the request does at that moment. Looking
-  changes nothing of the run: its report is the one without `expect`, with `expected` after `ran`.
-- `expected` gives each expectation as the request gave it, with `result`, `held`, `failed`, or `undecided` where the
-  run left physics before its time was over and nothing before decided it; and `when` and `value`, the moment that
-  decided it and the quantity then, or where a bound of numbers held throughout or never held by its time, the moment
-  it came nearest to its bound.
-- The command exits with 2 where an expectation failed in a run that kept to physics to the end of its time, whether
-  or not something was found; otherwise with 0 or 1 as before, 1 for a run that left physics. A request without
-  `expect` reports and exits as before, byte for byte.
-- What is wrong with an expectation is refused before the run, in words that name it by its place (`expect[2]`); a
-  name that is none of the world's or of its boards' with what there is; a kind of finding the run never makes too,
-  which would hold whatever the machine did.
-- A supply's own current is not read: a board's runner gives the charge its parts carried and not its supplies'. Its
-  most is in the board's `currents.supplies`.
-
-**Checked.** `basehalfWorldRunExpect.test.ts`, criteria 71 to 74. On the conveyor that its firmware runs, the belt is
-first above 280 mm at 3.106 s, where its samples put it between 3.1 and 3.2, and first at 100 mm or more at 1.5 s; the
-parcel is first past 300 mm at 3.15 s, and its nearest to 400 is its end at the plate, 305.001; the motor's mean
-current over a millisecond is first above 0.3 A at 0.502 s, 0.494 A, between the means of the wave's first two periods
-from rest worked by hand, 0.483 and 0.505 A; at its speed it carries at most 0.1057 A on a millisecond's mean, the
-wave's period of 1.024 ms giving a millisecond a little more or less of a pulse; and it first passes 0.5 A again at
-3.196 s, 0.673 A, as the firmware brakes it at the switch and its turning drives a current back through its winding,
-less than its 4.54 V over 6.36 ohms, 0.713 A; the light's resistor carries 8.23 mA, the most its board's report gives
-it, whose 0.0224 W is that current through 330 ohms; the light's net is high at 0.501 s, the millisecond the report's
-light came on in; the end switch is closed at 3.194 s, its span's first millisecond; the parcel touches the belt at
-every step of the run, and the plate first at the moment the report's contact with it begins. The run exits with 2,
-and its report is the one without `expect` but for `expected`. On the belt with ends, the stall is present at its
-finding's moment with its message, exit 1; expected absent, exit 2. A spring of 100 N/mm on a block of 1 g leaves physics at
-0.001 s: exit 1, what it did not reach `undecided`, what failed at 0 failed.
-
-## D246 — An ADC reads what its sample-and-hold took (NEW, 2026-12-13)
-
-**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and, for electricity, "我们现在要做的是电学的物理规律".
-
-**Found.** A chip's ADC read its pin's net at rest, as if its input took nothing. A real AVR's conversion reads a
-capacitor of its own, 14 pF behind 1 to 100 kΩ (the figure of the analog input circuitry: Atmel 7810D Figure 23-8,
-p. 212; 2586Q Figure 17-8, p. 129; DS40002211A Figure 26-8, p. 276), which the multiplexer joins to the channel it
-chooses until the conversion holds, 1.5 ADC clocks after it starts (Table 23-1). In the real-failure trial (e10), a
-divider of 820 kΩ over 270 kΩ read after a channel near 4 V printed 1.43 V for 1.266 V; the twin read 1.264 V on every
-pass and said nothing, and its `notModelled` did not name it. The data sheet's own advice, a source of 10 kΩ or less,
-is that capacitor's charge through the source's resistance, not a rule. A review of the first version found two
-faults: it held 1.5 ADC clocks after ADSC, where the conversion starts at the next rising edge of the ADC's clock,
-which the prescaler gives counting from the moment ADEN was set ("Prescaling and Conversion Timing"), so the hold is 1.5
-to 2.5 clocks after ADSC, 12.3 to 20.3 µs at 16 MHz over 128; and it charged the capacitor from the channel before the
-last choice over the whole time since the conversion before, where a choice of two writes, as `analogRead` on an
-ATmega2560 writes ADCSRB's MUX5 before ADMUX, passes through a third channel for 3 cycles: A3, then A10 by way of A11
-on the ground, charged from A11's 0 V.
-
-**Decision.**
-- The ATmega328P, the ATtiny85, and the ATmega2560 have a sample-and-hold of 14 pF behind 100 kΩ, the slowest the
-  figure allows, as it gives no typical: of its range the slowest makes a reading err the most, so a source that reads
-  its net in the run reads it on every chip within the figure; and with it the data sheet's advice of 10 kΩ or less
-  leaves a third of a step at the Arduino core's ADC clock, so the figure and the advice agree. The real print of e10
-  takes a resistance near the slowest; the run is not fitted to it.
-- The adapter tells each measurement when it holds: at the next rising edge of the ADC's clock after ADSC, by the
-  cycles since ADEN was set, and 1.5 of its cycles after, 13.5 after the first; and the conversion ends 13 cycles
-  after that edge, or 25. It tells how long it had the channel, from the moment the multiplexer chose it (ADMUX's MUX
-  bits, ADCSRB's MUX5) or from the end of the conversion before, and each channel it had before that in turn, from
-  that conversion's end; a choice written during a conversion comes into effect as it ends. Of more than 16 choices
-  between two conversions the first are left out.
-- The run carries it as one more capacitor of the state, from the pin's net to the chip's `GND` with its 100 kΩ, with
-  the board's capacitors and windings by their one exponential (D204, D206), from what it held: no rule of thumb, and a
-  capacitor at the pin gives it its charge. A voltage inside the chip, a pin on `GND`, and a given voltage charge it
-  through its own resistance alone. The reading is its voltage at the hold.
-- `analog`'s `volts` is what it held; a pin that read a step or more from its net has a note with the most it was so,
-  the time constant, and the source's resistance. It is no finding.
-- An RP2040 reads its pin at the moment: its data sheet gives about 1 pF but neither the resistance before it nor how
-  long it samples.
-- What it takes from the board's capacitors stays with them, which the Limits say.
-
-**Checked.** `basehalfBoardSampleHold.test.ts`, criteria 171 to 173: 820 kΩ over 270 kΩ on 5 V, read 12 µs after the
-ground and after 5 V, reads 238 and 299 where its net is 253, as one RC of 203 + 100 kΩ and 14 pF gives by hand (1.1653
-and 1.4610 V), and 253 after 1 ms; 10 kΩ over 3.3 kΩ reads 254 either way; 100 nF at the pin makes it read 253 after
-5 V. `basehalfBoardSampleHoldRunning.test.ts`, criterion 175: a sketch the Arduino command line built, reading A0 on
-5 V and then A1 as `analogRead` does, reads 263 and 262 on the 820 kΩ divider, 18.5 µs and a little more on it from
-5 V by where the ADC's clock stood (263.5 by hand, below 263 past 18.72 µs), 254 on the 10 kΩ one, and 253 with 100 nF
-at the pin; and an ATmega2560 whose hand-assembled firmware reads A3 on 5 V and then chooses A10 by MUX5 and ADMUX
-three cycles apart reads 260, from the 4.3733 V A11 on the ground left in its 187.5 ns (260.4 by hand), where A11 over
-the whole time would give 250. The Node tests of real firmware that measures (the chip figures, given voltages,
-currents, the ATmega2560, the night light, heat, the buses) read as before.
-
-## D247 — The report gives the voltage of each net a part's pin is on (NEW, 2026-12-13)
-
-**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and, for electricity, "我们现在要做的是电学的物理规律".
-
-**Found.** The run works out the voltage of every net in each state, and the report gave the currents of the parts and not
-one voltage. In the real-failure trial (e13), a builder who fed a radio from a 3.3 V pin could not see the voltage of
-the net it fed from, and said it could not tell; net voltages in the report are part of the fifth missing ability of
-that trial's summary. The schematic shows each net's voltage in the board view, which an agent does not see.
-
-**Decision.**
-- `currents.nets` has each net a part's pin is on, by its name in the file and in the file's order, where a source
-  reached it: over the 0 V its island's voltages are over (D234), on a board of one supply that supply's 0 V.
-- A net that stood at one voltage, to three figures, is `{ "volts": 5 }`; any other has its `least` and its `most`,
-  with `leastAt` and `mostAt`, the time it first came to each, taken as a part's most current is: in each state as it
-  is first worked out, and at the run's moments where capacitors and windings move it.
-- A net that no source reached is not listed, nor a pin in no net: the report stays as small as the board's named
-  nets.
-
-**Checked.** `basehalfBoardNetVolts.test.ts`, criterion 174: a supply of 5 V and 1 ohm under a load of 50 ohms that a
-pin switches on at 0.2 s gives its rail 5 V at 0 s and 4.9 V at least from 0.2 s, 5 × 49.72 / 50.72 by hand with the
-chip's own 7692 ohms beside the load; the drain 4.7 mV; the gate 0 to 4.9 V; the ground 0 V alone. The whole reports of
-the currents test and of the firmware runs of the measured board, the ATmega2560, and the buses hold their nets.
-
-## D248 — A part's mean current is what it carried, by the state's own exponential (NEW, 2026-12-13)
-
-**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and, for electricity, "我们现在要做的是电学的物理规律".
-
-**Found.** The meter of a run (D194), by which the schematic gives each part's mean current over a frame, took each
-stretch of a state at its parts' currents at its start. Within a state a winding's current follows its exponential
-(D204, D206), so under a wave it moves within every state, and each stretch, a millisecond at most, was read at one end.
-A held motor of 6 ohms and 3 mH on a bridge's switches of 0.18 ohm, driven and braked at 490 Hz, read 0.304 A where it
-carried 0.236 A at a quarter on (+29%), 0.640 A for 0.708 A at three quarters (−9.6%), and within 0.02% at a half only
-because the two ends cancel there; at 980 Hz +29%, −1.3%, and −11%; turning against 2 V at 980 Hz and three quarters,
-−19%; coasting on the bridge's diodes between the pulses, +64% at a quarter; its supply read a quarter of what it gave;
-and asked every 0.7 ms it read 0.37% from what it read asked at the ends. A motor on a MOSFET of 0.05 ohm with a diode
-of 0.7 V across it, worked by hand at 490 Hz and 980 Hz from a tenth to nine tenths on, read from −54% to +161%. What a supply gave, a supply's average,
-and a motor's mean current that turns it were exact already, by the charges of D206. A review of the first version
-found that it added each stretch's mean as a size, which depends on where the stretches are cut wherever a current
-turns: the held motor turning against 2 V at 490 Hz and a quarter, which gives back while braked and whose mean is
-−0.0786 A, read 0.141 A cut at the wave's edges and each millisecond, and 0.181 A asked every 0.1 ms.
-
-**Decision.**
-- Each stretch adds what each part carried over it: each element's current is its rest and its answer to the members'
-  drives, so its mean over the stretch is its rest and its answer to their means, which the exponential gives exactly,
-  H D^-1 times how far a group moved, as a winding's mean current is. A winding on its diodes carries its own charge,
-  and what it gives back into a bridge's rail, or takes through a clamp from a supply's, is that supply's, as the
-  supply's charge has it. Not by sampling finer: the same answer at any span.
-- Each stretch adds what a part carried with its sign, its element's from its first end to its second, and the meter
-  reads the size of the sum over the frame, as a meter in its way does: a current that turns reads its net, wherever
-  the stretches are cut. A part of several ways, a potentiometer's halves, a contact's, a servo's draws, a sensor's
-  outputs, adds the sizes of each a stretch at a time, so where one of those turns within a stretch it reads more than
-  its net.
-- No heat is taken from the meter, so its mean square is not worked out.
-
-**Checked.** `basehalfBoardMeter.test.ts`, criteria 176 to 178: the held motor under 490.196 Hz and 976.5625 Hz at a
-quarter, a half, and three quarters reads its duty times 6 V over 6.36 ohms within a nanoampere, the closed form of a
-winding under a wave over whole periods, and with a turning of 2 V (4.5 − 2) / 6.36 A, and at a quarter, where it
-gives back, 0.0786 A, the size of (1.5 − 2) / 6.36 A; its supply reads what the supply gave; the meter asked every
-0.7 ms reads what it reads asked at the ends within a picocoulomb, and the motor that gives back asked every 0.1 ms;
-and coasting on
-the bridge's diodes it reads the winding's charge, and the supply what it gave less what came back. The other tests of
-the boards read as before.
-
-## D243 — A battery's voltage follows the charge it has given, behind its inside resistance (NEW, 2026-12-13)
-
-**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
-
-**Found.** A `supply` was a fixed voltage behind its `ohms`. A battery's `capacity` gave the report's `hours` and nothing
-else, so a board ran on the 3 V of a new coin cell for as long as it ran, and a battery that empties under its load never
-fell. The real-failure trial of 2026-12-12 counts "battery sag, a supply past its amps" among the abilities whose lack
-decided its misses (cases e02 and e13). A cell's data sheet draws its discharge: Energizer's CR2032 (EBC-4120F) from
-3.0 V to 2.0 V over its 225 mAh on 10 kΩ, its E91 alkaline AA (EBC-1102Q) from 1.5 V to 0.8 V over some 2600 mAh on
-100 mA, both read on 2026-12-13.
-
-**Decision.**
-- A `supply` may give `curve`, its open-circuit voltage after each charge it has given from full, as pairs of
-  milliampere-hours and volts, as its data sheet's discharge curve has them: the first at 0, each after the one before,
-  none above the one before it. And `charge`, what it holds at the start, from 0 to its `capacity`, full unless given, an
-  expression over the parameters where `set` is to run it at its end.
-- Each pin above 0 V is at its `volts` times the curve's voltage over the curve's first, so one cell's curve serves a
-  battery of several in a row. Between points it is on straight lines; beyond the last, on the line of its last piece,
-  to 0 V at most.
-- The charge it gave is what its current carried, through each state and with what the capacitors and windings took, as
-  the report's `average` counts it. Its open-circuit voltage is followed at the run's steps of a millisecond and taken in
-  steps of a millivolt, and the circuit is worked out again where it moved, as where a motor's turning moves. Its `ohms`
-  are its inside resistance, so it sags under its load at once, as before.
-- The report says of a battery with a curve what it holds at the end, `charge`, and its open-circuit voltage then,
-  `volts`; its `hours` are what it held at the start over its average.
-- A supply without a `curve` is the ideal source it was, and its report is as before.
-
-**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 166 and 167: a cell whose curve falls from 3 V to 2 V over
-0.01 mAh, across 100 Ω, is at 3 e^(−t / 3.6 s), worked by hand: its report says 2.27 V after 1 s, 0.0262 A on average,
-and 0.00272 mAh held, within 5 nAh of the closed form; holding half at the start, 1.89 V. The reader refuses a curve that
-does not begin at 0 or that rises, and a `charge` without a `capacity` or above it.
-
-## D244 — A supply at its current limit gives that current, and its voltage falls to what its load takes (NEW, 2026-12-13)
-
-**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
-
-**Found.** A supply gave whatever its load took: its `amps` was a rating, said as `over rating` when passed, and a USB
-port asked for 2 A by a stalled motor gave 2 A at 5 V. On the desk a port's power switch holds its output current at its
-short-circuit current and lowers its voltage (TI SLVS514Q, the TPS2051B: §8.3.7, p. 22; 0.75 to 1.25 A at 25 °C, p. 8),
-and a bench supply crosses from holding its voltage to holding the current it is set to (Agilent E3631-90002, p. 39 and
-pp. 145–146), both read on 2026-12-13. The board on the port browns out where the run had it run on.
-
-**Decision.**
-- A `supply` may give `limitAmps`, the current it holds at each pin above 0 V once its load would draw more. While its
-  `volts` behind its `ohms` would give no more, it holds its voltage; beyond, it gives `limitAmps` whatever the voltage
-  across it, until that voltage rises back to its `volts` less what its `ohms` drop at the limit.
-- In the solve it is a piece of the supply, as a light's and a regulator's are: holding its voltage, or a current of its
-  own. The run moves to the moments its current reaches the limit and its voltage comes back, as the capacitors and
-  windings carry them.
-- A winding whose way only the supply at its limit closes carries the share of the limit its way takes, and is no member
-  of the state: no gap opens in its way. One that carries less, as a motor switched on at rest, has the supply hold its
-  voltage while its current rises to that.
-- `amps` stays the rating a run holds a supply to. A supply with `limitAmps` takes no lead's winding, and `henries` with
-  it is refused. The report says of it `limited`, the first moment it gave its limit.
-
-**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 167 and 169: 5 V of 1 Ω that holds 0.1 A gives 0.1 A into
-16.74 Ω, where without it it gives 0.282 A, worked by hand. A motor of 2.5 Ω switched onto a port of 5 V that holds 1 A
-reaches 1 A 0.353 ms after the switch closes, by its winding's time constant of 0.48 ms; the ATmega328P beside it with an
-Uno's fuses is reset then, at 2.6 V, and starts again 81.398 ms after the motor's turning, rising 22.5 V a second, lets
-the port above 2.725 V, within the motor's step of 1 ms.
-
-## D245 — A chip's brown-out detector holds it in reset at the level its fuses set, and a chip starts after its start-up time (NEW, 2026-12-13)
-
-**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
-and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
-
-**Found.** A microcontroller ran from 1.8 V whatever its fuses. An ATmega328P whose brown-out detector is set at 2.7 V,
-as the Arduino core sets an Uno's and a Mega 2560's (extended fuse 0xFD, `boards.txt`), ran on when a motor's start
-current pulled its battery to 2.25 V, where the chip on the desk resets and starts its firmware again: the trial's e02,
-a Mega on 6.4 V with a servo on its 5 V pin, whose real board misbehaved on its battery, was missed. MCUSR's BORF was
-never set, and a chip started at the moment its power came, where an Uno's waits 65 ms and its crystal's 16K cycles.
-The data sheets give the detector's level by BODLEVEL, its hysteresis of 50 mV, and the start-up time by the low fuse;
-read on 2026-12-13 in Atmel-42735B (the ATmega328/P), 2586Q (the ATtiny85), and DS40002211A (the ATmega2560), since
-DS40002061B was too large to be fetched then.
-
-**Decision.**
-- An AVR chip takes `fuses`, its `low`, `high`, and `extended` bytes as written to it, a number or its text in
-  hexadecimal. A fuse not given is as the chip comes, unprogrammed: a chip without `fuses` has its detector off and
-  starts at once, as before. A reserved BODLEVEL is refused; an RP2040 has no fuses.
-- Its detector's level is BODLEVEL, bits 2 to 0 of the extended fuse (of the high fuse on an ATtiny85): 1.8, 2.7, or
-  4.3 V, typical. Where the currents give its supply, it holds the chip in reset from the moment its supply falls to the
-  level less 25 mV to the moment it rises to the level and 25 mV, and from a power-up until then; the run moves to each
-  crossing as the capacitors and windings carry the supply.
-- Held, the chip is as its `RESET` holds it. Its reset keeps the working memory and the EEPROM and sets BORF beside the
-  flags MCUSR had; below 1.8 V it is a power-down, as before. A reset while it ran is in `chip.resets`, `brown-out`, and
-  the spans it held the chip in `chip.brownOut`, as `chip.reset` has those of `RESET`.
-- From every reset, a chip whose file gives its low fuse starts after the start-up of the clock source its CKSEL
-  chooses, in cycles of its oscillator, and the delay its SUT chooses, 14 cycles and a time-out of 0, 512, or 8K cycles
-  of the watchdog's oscillator: 0, 4.1, or 65 ms on the ATmegas at 5 V, 0, 4, or 64 ms on the ATtiny85, each from its
-  own data sheet's tables of a crystal, a low-frequency crystal, the calibrated internal RC, the 128 kHz oscillator, and
-  an external clock. The oscillator runs at eight times the `clock` where CKDIV8 is programmed. An Uno's 0xFF is 16K
-  cycles and 65 ms; a chip as it comes, 0x62, 6 and 14 cycles of 8 MHz and 65 ms. A reserved CKSEL or SUT is refused.
-  The ATtiny85's PLL and ATtiny15 mode start at once.
-- A chip at or below its brown-out level less half its hysteresis is held there, and is no `low supply`.
-- Not run, and said in the limits: tBOD, the RP2040's detector, and the time-out at a supply other than 5 V.
-
-**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 167, 168, and 170, with a played chip whose maker is told
-each start's cause: an Uno's fuses at 1 MHz start the chip 81.398 ms after its power; a load that leaves 2.0 V resets it at
-0.4 s and it starts again from a brown-out 81.398 ms after the load goes; at 2.7 V, between its levels, it runs on or
-stays held. A motor of 1.5 Ω switched onto 3 V with 0.5 Ω inside resets it 0.213 ms after the switch closes, worked by
-hand from the winding's 0.75 mH, and it starts again within a millisecond of 0.6327 s, when the motor's turning, 2.8 V
-× (1 − e^(−t / 0.1333 s)), has let the battery rise above 2.725 V and 81.4 ms passed. On its internal 8 MHz, 0xE2, it starts again 65.0025 ms after the battery
-rises, and is no `low supply` at the 2.28 V the held motor would leave. In
-`basehalfBoardBrownOutRunning.test.ts` the engine's microcontroller at 16 MHz, with an Uno's fuses and a firmware that
-counts its starts in its working memory, prints `start 2 mode 0 mcusr 04` after a load pulls its 5 V to 2.2 V: BORF, its
-count kept; without fuses it prints one start.
-
 ## D240 — A diode's surge is held by the heat of its pulse over the width its data sheet gives it for, not by its peak (NEW, 2026-12-13)
 
 **Asked.** The round of engine work: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
@@ -15554,3 +15148,409 @@ resistor's heat capacity or time constant.
 decade; a 0603 at 2 W for 1 ms, within the curve's 2.6 W, is at 135 °C and no finding, 108.7 °C 10 s on at 0.05 W;
 3 W passes at 0.79 ms; a 0603 at 0.532 W passes at 0.039888 s (0.0399 by hand) and a 2512 at 3.3 W at 0.127863 s, both
 worked by hand from the terms, where both were found at 0 before.
+
+## D243 — A battery's voltage follows the charge it has given, behind its inside resistance (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A `supply` was a fixed voltage behind its `ohms`. A battery's `capacity` gave the report's `hours` and nothing
+else, so a board ran on the 3 V of a new coin cell for as long as it ran, and a battery that empties under its load never
+fell. The real-failure trial of 2026-12-12 counts "battery sag, a supply past its amps" among the abilities whose lack
+decided its misses (cases e02 and e13). A cell's data sheet draws its discharge: Energizer's CR2032 (EBC-4120F) from
+3.0 V to 2.0 V over its 225 mAh on 10 kΩ, its E91 alkaline AA (EBC-1102Q) from 1.5 V to 0.8 V over some 2600 mAh on
+100 mA, both read on 2026-12-13.
+
+**Decision.**
+- A `supply` may give `curve`, its open-circuit voltage after each charge it has given from full, as pairs of
+  milliampere-hours and volts, as its data sheet's discharge curve has them: the first at 0, each after the one before,
+  none above the one before it. And `charge`, what it holds at the start, from 0 to its `capacity`, full unless given, an
+  expression over the parameters where `set` is to run it at its end.
+- Each pin above 0 V is at its `volts` times the curve's voltage over the curve's first, so one cell's curve serves a
+  battery of several in a row. Between points it is on straight lines; beyond the last, on the line of its last piece,
+  to 0 V at most.
+- The charge it gave is what its current carried, through each state and with what the capacitors and windings took, as
+  the report's `average` counts it. Its open-circuit voltage is followed at the run's steps of a millisecond and taken in
+  steps of a millivolt, and the circuit is worked out again where it moved, as where a motor's turning moves. Its `ohms`
+  are its inside resistance, so it sags under its load at once, as before.
+- The report says of a battery with a curve what it holds at the end, `charge`, and its open-circuit voltage then,
+  `volts`; its `hours` are what it held at the start over its average.
+- A supply without a `curve` is the ideal source it was, and its report is as before.
+
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 166 and 167: a cell whose curve falls from 3 V to 2 V over
+0.01 mAh, across 100 Ω, is at 3 e^(−t / 3.6 s), worked by hand: its report says 2.27 V after 1 s, 0.0262 A on average,
+and 0.00272 mAh held, within 5 nAh of the closed form; holding half at the start, 1.89 V. The reader refuses a curve that
+does not begin at 0 or that rises, and a `charge` without a `capacity` or above it.
+
+## D244 — A supply at its current limit gives that current, and its voltage falls to what its load takes (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A supply gave whatever its load took: its `amps` was a rating, said as `over rating` when passed, and a USB
+port asked for 2 A by a stalled motor gave 2 A at 5 V. On the desk a port's power switch holds its output current at its
+short-circuit current and lowers its voltage (TI SLVS514Q, the TPS2051B: §8.3.7, p. 22; 0.75 to 1.25 A at 25 °C, p. 8),
+and a bench supply crosses from holding its voltage to holding the current it is set to (Agilent E3631-90002, p. 39 and
+pp. 145–146), both read on 2026-12-13. The board on the port browns out where the run had it run on.
+
+**Decision.**
+- A `supply` may give `limitAmps`, the current it holds at each pin above 0 V once its load would draw more. While its
+  `volts` behind its `ohms` would give no more, it holds its voltage; beyond, it gives `limitAmps` whatever the voltage
+  across it, until that voltage rises back to its `volts` less what its `ohms` drop at the limit.
+- In the solve it is a piece of the supply, as a light's and a regulator's are: holding its voltage, or a current of its
+  own. The run moves to the moments its current reaches the limit and its voltage comes back, as the capacitors and
+  windings carry them.
+- A winding whose way only the supply at its limit closes carries the share of the limit its way takes, and is no member
+  of the state: no gap opens in its way. One that carries less, as a motor switched on at rest, has the supply hold its
+  voltage while its current rises to that.
+- `amps` stays the rating a run holds a supply to. A supply with `limitAmps` takes no lead's winding, and `henries` with
+  it is refused. The report says of it `limited`, the first moment it gave its limit.
+
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 167 and 169: 5 V of 1 Ω that holds 0.1 A gives 0.1 A into
+16.74 Ω, where without it it gives 0.282 A, worked by hand. A motor of 2.5 Ω switched onto a port of 5 V that holds 1 A
+reaches 1 A 0.353 ms after the switch closes, by its winding's time constant of 0.48 ms; the ATmega328P beside it with an
+Uno's fuses is reset then, at 2.6 V, and starts again 81.398 ms after the motor's turning, rising 22.5 V a second, lets
+the port above 2.725 V, within the motor's step of 1 ms.
+
+## D245 — A chip's brown-out detector holds it in reset at the level its fuses set, and a chip starts after its start-up time (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A microcontroller ran from 1.8 V whatever its fuses. An ATmega328P whose brown-out detector is set at 2.7 V,
+as the Arduino core sets an Uno's and a Mega 2560's (extended fuse 0xFD, `boards.txt`), ran on when a motor's start
+current pulled its battery to 2.25 V, where the chip on the desk resets and starts its firmware again: the trial's e02,
+a Mega on 6.4 V with a servo on its 5 V pin, whose real board misbehaved on its battery, was missed. MCUSR's BORF was
+never set, and a chip started at the moment its power came, where an Uno's waits 65 ms and its crystal's 16K cycles.
+The data sheets give the detector's level by BODLEVEL, its hysteresis of 50 mV, and the start-up time by the low fuse;
+read on 2026-12-13 in Atmel-42735B (the ATmega328/P), 2586Q (the ATtiny85), and DS40002211A (the ATmega2560), since
+DS40002061B was too large to be fetched then.
+
+**Decision.**
+- An AVR chip takes `fuses`, its `low`, `high`, and `extended` bytes as written to it, a number or its text in
+  hexadecimal. A fuse not given is as the chip comes, unprogrammed: a chip without `fuses` has its detector off and
+  starts at once, as before. A reserved BODLEVEL is refused; an RP2040 has no fuses.
+- Its detector's level is BODLEVEL, bits 2 to 0 of the extended fuse (of the high fuse on an ATtiny85): 1.8, 2.7, or
+  4.3 V, typical. Where the currents give its supply, it holds the chip in reset from the moment its supply falls to the
+  level less 25 mV to the moment it rises to the level and 25 mV, and from a power-up until then; the run moves to each
+  crossing as the capacitors and windings carry the supply.
+- Held, the chip is as its `RESET` holds it. Its reset keeps the working memory and the EEPROM and sets BORF beside the
+  flags MCUSR had; below 1.8 V it is a power-down, as before. A reset while it ran is in `chip.resets`, `brown-out`, and
+  the spans it held the chip in `chip.brownOut`, as `chip.reset` has those of `RESET`.
+- From every reset, a chip whose file gives its low fuse starts after the start-up of the clock source its CKSEL
+  chooses, in cycles of its oscillator, and the delay its SUT chooses, 14 cycles and a time-out of 0, 512, or 8K cycles
+  of the watchdog's oscillator: 0, 4.1, or 65 ms on the ATmegas at 5 V, 0, 4, or 64 ms on the ATtiny85, each from its
+  own data sheet's tables of a crystal, a low-frequency crystal, the calibrated internal RC, the 128 kHz oscillator, and
+  an external clock. The oscillator runs at eight times the `clock` where CKDIV8 is programmed. An Uno's 0xFF is 16K
+  cycles and 65 ms; a chip as it comes, 0x62, 6 and 14 cycles of 8 MHz and 65 ms. A reserved CKSEL or SUT is refused.
+  The ATtiny85's PLL and ATtiny15 mode start at once.
+- A chip at or below its brown-out level less half its hysteresis is held there, and is no `low supply`.
+- Not run, and said in the limits: tBOD, the RP2040's detector, and the time-out at a supply other than 5 V.
+
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 167, 168, and 170, with a played chip whose maker is told
+each start's cause: an Uno's fuses at 1 MHz start the chip 81.398 ms after its power; a load that leaves 2.0 V resets it at
+0.4 s and it starts again from a brown-out 81.398 ms after the load goes; at 2.7 V, between its levels, it runs on or
+stays held. A motor of 1.5 Ω switched onto 3 V with 0.5 Ω inside resets it 0.213 ms after the switch closes, worked by
+hand from the winding's 0.75 mH, and it starts again within a millisecond of 0.6327 s, when the motor's turning, 2.8 V
+× (1 − e^(−t / 0.1333 s)), has let the battery rise above 2.725 V and 81.4 ms passed. On its internal 8 MHz, 0xE2, it starts again 65.0025 ms after the battery
+rises, and is no `low supply` at the 2.28 V the held motor would leave. In
+`basehalfBoardBrownOutRunning.test.ts` the engine's microcontroller at 16 MHz, with an Uno's fuses and a firmware that
+counts its starts in its working memory, prints `start 2 mode 0 mcusr 04` after a load pulls its 5 V to 2.2 V: BORF, its
+count kept; without fuses it prints one start.
+
+## D246 — An ADC reads what its sample-and-hold took (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A chip's ADC read its pin's net at rest, as if its input took nothing. A real AVR's conversion reads a
+capacitor of its own, 14 pF behind 1 to 100 kΩ (the figure of the analog input circuitry: Atmel 7810D Figure 23-8,
+p. 212; 2586Q Figure 17-8, p. 129; DS40002211A Figure 26-8, p. 276), which the multiplexer joins to the channel it
+chooses until the conversion holds, 1.5 ADC clocks after it starts (Table 23-1). In the real-failure trial (e10), a
+divider of 820 kΩ over 270 kΩ read after a channel near 4 V printed 1.43 V for 1.266 V; the twin read 1.264 V on every
+pass and said nothing, and its `notModelled` did not name it. The data sheet's own advice, a source of 10 kΩ or less,
+is that capacitor's charge through the source's resistance, not a rule. A review of the first version found two
+faults: it held 1.5 ADC clocks after ADSC, where the conversion starts at the next rising edge of the ADC's clock,
+which the prescaler gives counting from the moment ADEN was set ("Prescaling and Conversion Timing"), so the hold is 1.5
+to 2.5 clocks after ADSC, 12.3 to 20.3 µs at 16 MHz over 128; and it charged the capacitor from the channel before the
+last choice over the whole time since the conversion before, where a choice of two writes, as `analogRead` on an
+ATmega2560 writes ADCSRB's MUX5 before ADMUX, passes through a third channel for 3 cycles: A3, then A10 by way of A11
+on the ground, charged from A11's 0 V.
+
+**Decision.**
+- The ATmega328P, the ATtiny85, and the ATmega2560 have a sample-and-hold of 14 pF behind 100 kΩ, the slowest the
+  figure allows, as it gives no typical: of its range the slowest makes a reading err the most, so a source that reads
+  its net in the run reads it on every chip within the figure; and with it the data sheet's advice of 10 kΩ or less
+  leaves a third of a step at the Arduino core's ADC clock, so the figure and the advice agree. The real print of e10
+  takes a resistance near the slowest; the run is not fitted to it.
+- The adapter tells each measurement when it holds: at the next rising edge of the ADC's clock after ADSC, by the
+  cycles since ADEN was set, and 1.5 of its cycles after, 13.5 after the first; and the conversion ends 13 cycles
+  after that edge, or 25. It tells how long it had the channel, from the moment the multiplexer chose it (ADMUX's MUX
+  bits, ADCSRB's MUX5) or from the end of the conversion before, and each channel it had before that in turn, from
+  that conversion's end; a choice written during a conversion comes into effect as it ends. Of more than 16 choices
+  between two conversions the first are left out.
+- The run carries it as one more capacitor of the state, from the pin's net to the chip's `GND` with its 100 kΩ, with
+  the board's capacitors and windings by their one exponential (D204, D206), from what it held: no rule of thumb, and a
+  capacitor at the pin gives it its charge. A voltage inside the chip, a pin on `GND`, and a given voltage charge it
+  through its own resistance alone. The reading is its voltage at the hold.
+- `analog`'s `volts` is what it held; a pin that read a step or more from its net has a note with the most it was so,
+  the time constant, and the source's resistance. It is no finding.
+- An RP2040 reads its pin at the moment: its data sheet gives about 1 pF but neither the resistance before it nor how
+  long it samples.
+- What it takes from the board's capacitors stays with them, which the Limits say.
+
+**Checked.** `basehalfBoardSampleHold.test.ts`, criteria 171 to 173: 820 kΩ over 270 kΩ on 5 V, read 12 µs after the
+ground and after 5 V, reads 238 and 299 where its net is 253, as one RC of 203 + 100 kΩ and 14 pF gives by hand (1.1653
+and 1.4610 V), and 253 after 1 ms; 10 kΩ over 3.3 kΩ reads 254 either way; 100 nF at the pin makes it read 253 after
+5 V. `basehalfBoardSampleHoldRunning.test.ts`, criterion 175: a sketch the Arduino command line built, reading A0 on
+5 V and then A1 as `analogRead` does, reads 263 and 262 on the 820 kΩ divider, 18.5 µs and a little more on it from
+5 V by where the ADC's clock stood (263.5 by hand, below 263 past 18.72 µs), 254 on the 10 kΩ one, and 253 with 100 nF
+at the pin; and an ATmega2560 whose hand-assembled firmware reads A3 on 5 V and then chooses A10 by MUX5 and ADMUX
+three cycles apart reads 260, from the 4.3733 V A11 on the ground left in its 187.5 ns (260.4 by hand), where A11 over
+the whole time would give 250. The Node tests of real firmware that measures (the chip figures, given voltages,
+currents, the ATmega2560, the night light, heat, the buses) read as before.
+
+## D247 — The report gives the voltage of each net a part's pin is on (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** The run works out the voltage of every net in each state, and the report gave the currents of the parts and not
+one voltage. In the real-failure trial (e13), a builder who fed a radio from a 3.3 V pin could not see the voltage of
+the net it fed from, and said it could not tell; net voltages in the report are part of the fifth missing ability of
+that trial's summary. The schematic shows each net's voltage in the board view, which an agent does not see.
+
+**Decision.**
+- `currents.nets` has each net a part's pin is on, by its name in the file and in the file's order, where a source
+  reached it: over the 0 V its island's voltages are over (D234), on a board of one supply that supply's 0 V.
+- A net that stood at one voltage, to three figures, is `{ "volts": 5 }`; any other has its `least` and its `most`,
+  with `leastAt` and `mostAt`, the time it first came to each, taken as a part's most current is: in each state as it
+  is first worked out, and at the run's moments where capacitors and windings move it.
+- A net that no source reached is not listed, nor a pin in no net: the report stays as small as the board's named
+  nets.
+
+**Checked.** `basehalfBoardNetVolts.test.ts`, criterion 174: a supply of 5 V and 1 ohm under a load of 50 ohms that a
+pin switches on at 0.2 s gives its rail 5 V at 0 s and 4.9 V at least from 0.2 s, 5 × 49.72 / 50.72 by hand with the
+chip's own 7692 ohms beside the load; the drain 4.7 mV; the gate 0 to 4.9 V; the ground 0 V alone. The whole reports of
+the currents test and of the firmware runs of the measured board, the ATmega2560, and the buses hold their nets.
+
+## D248 — A part's mean current is what it carried, by the state's own exponential (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** The meter of a run (D194), by which the schematic gives each part's mean current over a frame, took each
+stretch of a state at its parts' currents at its start. Within a state a winding's current follows its exponential
+(D204, D206), so under a wave it moves within every state, and each stretch, a millisecond at most, was read at one end.
+A held motor of 6 ohms and 3 mH on a bridge's switches of 0.18 ohm, driven and braked at 490 Hz, read 0.304 A where it
+carried 0.236 A at a quarter on (+29%), 0.640 A for 0.708 A at three quarters (−9.6%), and within 0.02% at a half only
+because the two ends cancel there; at 980 Hz +29%, −1.3%, and −11%; turning against 2 V at 980 Hz and three quarters,
+−19%; coasting on the bridge's diodes between the pulses, +64% at a quarter; its supply read a quarter of what it gave;
+and asked every 0.7 ms it read 0.37% from what it read asked at the ends. A motor on a MOSFET of 0.05 ohm with a diode
+of 0.7 V across it, worked by hand at 490 Hz and 980 Hz from a tenth to nine tenths on, read from −54% to +161%. What a supply gave, a supply's average,
+and a motor's mean current that turns it were exact already, by the charges of D206. A review of the first version
+found that it added each stretch's mean as a size, which depends on where the stretches are cut wherever a current
+turns: the held motor turning against 2 V at 490 Hz and a quarter, which gives back while braked and whose mean is
+−0.0786 A, read 0.141 A cut at the wave's edges and each millisecond, and 0.181 A asked every 0.1 ms.
+
+**Decision.**
+- Each stretch adds what each part carried over it: each element's current is its rest and its answer to the members'
+  drives, so its mean over the stretch is its rest and its answer to their means, which the exponential gives exactly,
+  H D^-1 times how far a group moved, as a winding's mean current is. A winding on its diodes carries its own charge,
+  and what it gives back into a bridge's rail, or takes through a clamp from a supply's, is that supply's, as the
+  supply's charge has it. Not by sampling finer: the same answer at any span.
+- Each stretch adds what a part carried with its sign, its element's from its first end to its second, and the meter
+  reads the size of the sum over the frame, as a meter in its way does: a current that turns reads its net, wherever
+  the stretches are cut. A part of several ways, a potentiometer's halves, a contact's, a servo's draws, a sensor's
+  outputs, adds the sizes of each a stretch at a time, so where one of those turns within a stretch it reads more than
+  its net.
+- No heat is taken from the meter, so its mean square is not worked out.
+
+**Checked.** `basehalfBoardMeter.test.ts`, criteria 176 to 178: the held motor under 490.196 Hz and 976.5625 Hz at a
+quarter, a half, and three quarters reads its duty times 6 V over 6.36 ohms within a nanoampere, the closed form of a
+winding under a wave over whole periods, and with a turning of 2 V (4.5 − 2) / 6.36 A, and at a quarter, where it
+gives back, 0.0786 A, the size of (1.5 − 2) / 6.36 A; its supply reads what the supply gave; the meter asked every
+0.7 ms reads what it reads asked at the ends within a picocoulomb, and the motor that gives back asked every 0.1 ms;
+and coasting on
+the bridge's diodes it reads the winding's charge, and the supply what it gave less what came back. The other tests of
+the boards read as before.
+
+## D249 — The request says what a run expects of the machine, and the report and the exit code say whether it held (NEW, 2026-12-13)
+
+**Asked.** The round of the engine: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A run said what happened and never whether the machine did what it was built for. In the real-failure trial
+of 2026-12-12 (18 publicly documented failures, each built from a neutral description), a CNC carriage that fell when
+its driver idled (m05), a micromouse that tipped as its board tilted (m01), and a hopper whose beads arched over its
+throat (m08) each ran with `findings` empty, `ok` true, and exit code 0: the failure was found by reading samples, a
+joint's `moves`, a chassis's turn less the tilt, beads counted by their places, and every case's verdict was given by
+hand. It was the second of the trial's missing abilities. What a machine is expected to do is no quantity of anything
+that exists, so it is no field of a world or a board file (D196): it is outside the machine, as a test bench's limits
+are, and as the request's presses and hand are.
+
+**Decision.**
+- The request takes `expect`, at most 200 expectations. Each reads one quantity the report already gives: a `joint`'s
+  value; a loose `object`'s place, `x`, `y`, or `z` of the centre of its mass, or how far it `turned` from the start;
+  whether two objects `touch`, as the physics finds them after each step and the report's `contacts` counts a pair;
+  a part's `current`, its mean over the millisecond that ends at the moment, as a meter that reads each millisecond, a
+  motor's the mean of its winding's current by which the physics turned it, another part's what its board's run counts
+  it carried (D194), which holds a part's current from the start of each state and each millisecond to the next;
+  a `net`'s level or voltage; a `sense`, a switch's contact or a reading; or a kind of `finding`, present or absent,
+  at a place where `where` names one. It has one bound, `above`, `below`, `within`, or `is`, and one time: a moment
+  `at`, throughout from `from` to `to` (the whole run unless given), or once `by` a moment. Times are whole
+  milliseconds. No new physics, and no expressions: a quantity, a bound, and a time.
+- The run looks at each quantity at each millisecond of its time, after what the request does at that moment. Looking
+  changes nothing of the run: its report is the one without `expect`, with `expected` after `ran`.
+- `expected` gives each expectation as the request gave it, with `result`, `held`, `failed`, or `undecided` where the
+  run left physics before its time was over and nothing before decided it; and `when` and `value`, the moment that
+  decided it and the quantity then, or where a bound of numbers held throughout or never held by its time, the moment
+  it came nearest to its bound.
+- The command exits with 2 where an expectation failed in a run that kept to physics to the end of its time, whether
+  or not something was found; otherwise with 0 or 1 as before, 1 for a run that left physics. A request without
+  `expect` reports and exits as before, byte for byte.
+- What is wrong with an expectation is refused before the run, in words that name it by its place (`expect[2]`); a
+  name that is none of the world's or of its boards' with what there is; a kind of finding the run never makes too,
+  which would hold whatever the machine did.
+- A supply's own current is not read: a board's runner gives the charge its parts carried and not its supplies'. Its
+  most is in the board's `currents.supplies`.
+
+**Checked.** `basehalfWorldRunExpect.test.ts`, criteria 71 to 74. On the conveyor that its firmware runs, the belt is
+first above 280 mm at 3.106 s, where its samples put it between 3.1 and 3.2, and first at 100 mm or more at 1.5 s; the
+parcel is first past 300 mm at 3.15 s, and its nearest to 400 is its end at the plate, 305.001; the motor's mean
+current over a millisecond is first above 0.3 A at 0.502 s, 0.494 A, between the means of the wave's first two periods
+from rest worked by hand, 0.483 and 0.505 A; at its speed it carries at most 0.1057 A on a millisecond's mean, the
+wave's period of 1.024 ms giving a millisecond a little more or less of a pulse; and it first passes 0.5 A again at
+3.196 s, 0.673 A, as the firmware brakes it at the switch and its turning drives a current back through its winding,
+less than its 4.54 V over 6.36 ohms, 0.713 A; the light's resistor carries 8.23 mA, the most its board's report gives
+it, whose 0.0224 W is that current through 330 ohms; the light's net is high at 0.501 s, the millisecond the report's
+light came on in; the end switch is closed at 3.194 s, its span's first millisecond; the parcel touches the belt at
+every step of the run, and the plate first at the moment the report's contact with it begins. The run exits with 2,
+and its report is the one without `expect` but for `expected`. On the belt with ends, the stall is present at its
+finding's moment with its message, exit 1; expected absent, exit 2. A spring of 100 N/mm on a block of 1 g leaves physics at
+0.001 s: exit 1, what it did not reach `undecided`, what failed at 0 failed.
+
+## D252 — A lead screw's thread holds its nut or lets it go by its lead, its flank, and the friction of its two surfaces (NEW, 2026-12-13)
+
+**Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A drive's `per` was a screw of no friction: whatever its lead, a load turned it back, and only a joint's
+`friction` or a stepper's detent, a friction of the rotor, held a carriage up. D196's audit listed it as a shortcut, a
+stepper's detent standing for the screw's own friction. The real-failure trial of 2026-12-12 (its summary's fourth
+missing ability) met it twice: a Z axis on a four-start Tr8x8 that falls when its driver idles off was found only
+because its builder wrote the thread's law of self-locking into a joint's friction by hand, and a bed on two Tr8x8
+screws that drops when switched off was missed. Without that hand-made law a single-start screw, the usual cure, fell
+too. A thread's law is two forces at its flank: the normal force N that the flank presses the nut with, and its
+friction, up to μ N against the slip along the helix. Shigley's power screw (Mechanical Engineering Design, 10th
+edition, section 8-2) follows from it: the torque to raise and to lower a load, and a screw that locks itself where
+μ' > tan λ. N is a force inside the drive: in the solver the rotor and the nut are one motion, and their screw has no
+row of its own. So a Coulomb friction of the joint whose bound is μ' N / sin λ needs N from the forces of the step, and
+N follows from the friction itself: a bound taken from the step before alone made a loop that grew where the screw
+locks itself, since there the friction a load raises is more than the load (μ' / (sin λ (cos λ + μ' sin λ)) > 1). And
+lowering a load by a screw that locks itself has two flanks either of which the law allows, chosen by the load. And a
+screw that locks itself, turned down by its rotor, moves as (J k² − m q) a = T − q F in the joint's units, q = (μ' −
+tan λ) / (tan λ (1 + μ' tan λ)): where its rotor through the thread is the heavier, J k² > m q, the step has one
+motion, which goes where T is more than the torque to lower the load. Where its nut and load are the heavier, m q >
+J k², a motion of rigid parts that goes down solves the step beside rest under less than that torque; a stepper's
+rotor of 54 g·cm² on a Tr8x2 of μ 0.15 is so beside a carriage of more than 76 kg. Taking the first motion that
+solved the step, the run lowered such a carriage under a torque a real thread stands against. And the solver gives a
+row's push in its last substep: under a motor's stiff spring that lowered a carriage, what one step measured as
+pushing from outside, the next took back, and the joint went and stood by turns, a step each.
+
+**Decision.**
+- A drive may have a `thread`: its `size` by its standard (a trapezoidal one of ISO 2904, `Tr8x2`; a metric one of ISO
+  68-1, `M8x1`, or one of the table of holes by its coarse pitch, metric or inch), and its `screw` and `nut`, objects
+  of the file. Its pitch diameter and flank are the standard's (ISO 2904's d − 0.5 P and 15 degrees; ISO 724's
+  d − 0.649519 P and 30); its lead is the drive's `per`, a whole number of pitches.
+- Its friction is the pair of its screw and nut, or the mean of their own, as a contact of the two takes it; the
+  typical 0.5 where neither gives one, said in the notes (D227).
+- In each step, the run takes what pushed the joint from outside in the step before (its inertia times its change of
+  speed, less what its motor, a given torque, and its friction gave it), the actuator's push and its rotor's friction,
+  and works out the step's motion, the screw's push, the flank's force, and the thread's friction together, for each
+  way the joint may go and each flank, taking the one that agrees; where none from rest does, the joint stands, held
+  by as much friction as is needed. The solver holds that friction in the joint's row beside the joint's own and its
+  actuator's (D209).
+- A joint at rest stands on where its frictions can hold it so: its rotor's within its rotor's friction, its nut's
+  within the joint's own, and the thread's within its coefficient at rest of the flank's force. Only where they cannot
+  does the step take a motion. So where m q > J k² it stands, as a real thread does as its parts give.
+- What pushed the joint from outside is the mean of what the last two steps measured: a smoothing of the one-step lag,
+  which adds half a step to it. What is right is the balance of impulse and momentum over the whole step, each row's
+  impulse summed over the step's substeps, which the bindings (0018) do not give.
+- `0018-the-force-a-joints-motor-and-friction-gave.diff`: the bindings give JavaScript the impulses of a joint's
+  motor and friction rows in the last substep, as 0017 gave its end's. The solver is not changed.
+- A stepper's detent stays a friction of its rotor while its coils are off: through the thread it holds a load where it
+  is at least the torque the load turns the screw back with, F l η' / 2π.
+
+**Checked.** `basehalfWorldLeadScrew.test.ts`, criteria 93 to 95, a carriage of 3.5 kg on an upright Tr8 of μ 0.15 and
+a rotor of 54 g·cm²: on a Tr8x2, which locks itself (tan λ 0.091 against μ' 0.155), it stands within 0.001 mm for 1 s;
+on a Tr8x8 (tan λ 0.364) it falls as (m + J k² / η') a = −F within 1%; a rotor's friction of 1.03 times F d2/2 (l −
+π μ' d2) / (π d2 + μ' l) holds it, and 0.9 times lets it fall as the law gives; on both, 0.98 times Shigley's torque to
+raise the load leaves it standing and 1.1 times raises it as (m + η J k²) a = η k T − F within 1%; on the Tr8x2, 0.95
+times the torque to lower it leaves it standing and 1.2 times lowers it. A motor's spring of 14 N·m a radian, critically
+damped, that carries the carriage at 10 mm/s gives 0.030010 N·m up the Tr8x2 against Shigley's 0.030010 and 0.066020 up
+the Tr8x8 against 0.066020; down, 0.007620 N·m on the Tr8x2 against the 0.007620 to lower it, and on the Tr8x8 it holds
+back with 0.023789 against the 0.023789 its load turns the screw back with. A carriage of 100 kg on the Tr8x2, turned
+down with 0.9 times the torque to lower it, 0.196 N·m, stands within 0.001 mm. The Node tests of the laws, the joints'
+friction, the hand, and the world's runs pass as before.
+
+## D253 — A stepper's detent is its magnets' pull, periodic in its rotor's angle with a full step's period (NEW, 2026-12-13)
+
+**Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** With its coils off a stepper's `detent` held its shaft as a friction does (D193, D209): up to `detent` wherever
+the rotor stood, against its motion. A hybrid stepper's detent is its magnets' pull through its teeth. Its rotor's
+teeth face the stator's, whose poles of its two phases, both ways, stand a quarter of a tooth's pitch apart, so the
+pull comes back after each quarter of a tooth's pitch, a full step (P. Acarnley, Stepping Motors: A Guide to Theory and
+Practice, on the hybrid motor: 50 teeth make 200 full steps). A data sheet's detent torque is the most a shaft with no
+current takes without turning on. So the friction got three things wrong. A rotor stood where its coils left it,
+where a disabled stepper jumps to its nearest place. A load less than `detent` held its rotor where it stood, where it
+turns it to where the pull meets the load. And a rotor turning on lost `detent` times its angle, where the magnets
+give back over each full step what they take in it: a carriage of 2 kg that falls 17.5 mm through a stepper of 0.022 N·m
+on 8 mm a turn gives up 0.34 J, of which such a friction takes 0.30 J and the magnets nothing.
+
+**Decision.**
+- With its coils off a stepper's magnets pull its rotor by −detent sin(steps x), x its angle from the nearest of their
+  places, a full step apart, its places its full steps from where the run started it: the first term of the series of
+  a pull of a full step's period, and `detent` its most. With its coils on they are not added.
+- While the rotor's energy of motion and in its magnets, J ω² / 2 − (detent / steps) cos(steps x), is at most what it
+  has at the top between two places, detent / steps, the solver holds it in its motor row, as its coils hold it: a
+  spring toward the nearest place, as stiff as the sine is over the way from it as the step starts, detent sin(steps x)
+  / x, its push at most `detent`. The row is implicit, so the whole detent holds a rotor of any inertia, and it stands
+  where the sine meets its load. The sine grows less than the way from a place, so the spring pulls more than the sine
+  where the rotor goes from the place and less where it comes back, and it gains no energy as it swings.
+- A rotor with more passes the places: over each full step they give back what they take. While it passes them the
+  run keeps that energy, which changes by the work of what else acts on it, and gives the rotor the mean speed of a
+  rotor of that energy over a full step, π √(2 (E + B) / J) / (2 K(m)), B = detent / steps, m = 2 B / (E + B), K the
+  complete elliptic integral of the first kind; they catch it where the energy comes to B. The ripple they give its
+  speed within a full step is left out. A test of the energy at each step, with the speed the passing left and the
+  angle where the rotor is, caught at the next place a rotor whose energy was up to twice the barrier, which a review
+  found: one let go at a top at 61 turns a minute, whose energy keeps it turning, was caught a full step on.
+- First the run gave the shaft, as a torque, their mean over the way its speed and its change of speed in the step
+  before put it on. A review of that rule found it gave energy: the rotor locked to a whole number of full steps a
+  step, and a frictionless one at 150 turns a minute went to 300 within some 0.7 s, its energy 4.6 times. And rotors
+  too light for a step of 1 ms were given weaker magnets than the data sheet's, which let a load turn a shaft a real
+  one holds; the implicit row needs none. A spring as stiff as the sine where the rotor ends the step gave energy
+  over the solver's substeps: a rotor of 72 g·cm² under 0.70 of its detent, the trial printer's Z axis with its
+  drivers off, went over the top and fell.
+- The physics layer holds the law (`detent` of a shaft); a stepper's actuator has no friction of its own.
+
+**Checked.** `basehalfWorldStepperDetent.test.ts`, criteria 96 and 97, the typical stepper: with its coils off on an
+upright slide of 8 mm a turn, a carriage of 1 kg sinks 3.831 µm, where the law puts it at 3.844 and the slide's 0.1 N
+holds it between 3.799 and 3.889; one of 2 kg falls 17.26 mm in 0.1 s, and its rotor and carriage keep 0.33672 J of the
+0.33686 it gives up less the slide's friction, the magnets holding the other 0.00014, 0.64 times the 0.00022 they
+hold between places. A disc on a hinge its coils leave at 3 eighths of a full step goes back to 0.026 degrees from its place, and at
+5 eighths on to 1.826, the next place at 1.8, both within the 0.026 degrees its bearing's 0.002 N·m holds; a rotor of
+0.5 g·cm² that moves nothing goes back to its place, with nothing in the notes. Frictionless rotors of 54 and 540
+g·cm² spun to 150 turns a minute and let go between two places go at 14.2459 and 15.5769 radians a second over 2 s,
+the mean speeds of their energies, and never faster. One of 54 g·cm² let go at a top at 61 turns a minute, its energy
+1.994 times the barrier, turns on at 8.5431 radians a second, its energy's mean speed (81.73 turns a minute at twice
+the barrier); with 0.002 N·m of friction one of 4.996 barriers turns 0.22001 radians, where its energy above the
+barrier takes 0.21978, and stops; at 30 turns a minute the
+54 g·cm² one swings 0.003 radians about its place and its energy falls from −7.67e-5 J to no more than −8.82e-5. A
+rotor of 0.5 g·cm² under 0.01 N·m stands where the sine meets it, 0.0023593 radians, and under 0.03 N·m turns on. With
+the thread of D252, a Tr8x8 of μ 0.15 whose driver is disabled: 2 kg, which turns it back with 0.62 of the detent, sinks
+7.74 µm and stands, between where the magnets meet the load (4.24 µm) and where they took all it gave (9.51 µm), since
+raising it back takes 0.038 N·m; 5 kg falls to the slide's end within 0.3 s; on a Tr8x2, which locks itself, 5 kg stands.
+The stepper's coils (criterion 92), the runs, the lead screw, and the trials' printer pass as before.
