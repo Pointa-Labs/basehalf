@@ -91,7 +91,7 @@ export interface IBaseHalfBoardChipFigures {
  * ATmega2560 (D246), alike in their data sheets' figures of the analog input
  * circuitry: 14 pF to VCC/2, behind a resistance of 1 to 100 kilohms, of which
  * the run takes 100, the slowest the figure allows, as none is typical. Atmel
- * 7810D-AVR-01/15, the ATmega328P's, Figure 23-8, p. 212 (DS40002061B, too
+ * 7810D-AVR-01/15, the ATmega328P's automotive data sheet, Figure 23-8, p. 212 (DS40002061B, too
  * large to read, was not); 2586Q-AVR-08/2013 Figure 17-8, p. 129; DS40002211A
  * Figure 26-8, p. 276.
  */

@@ -331,14 +331,17 @@ export interface IBaseHalfBoardRunSpi {
 
 /** A pin the chip measures: what it was given, and what the chip read of it. */
 export interface IBaseHalfBoardRunAnalog {
-	/** The voltage the request gave it, or else the circuit's voltage it was last read at, where the currents are worked out. */
+	/**
+	 * The voltage the request gave it, or else the circuit's voltage it was last read at, where the currents are worked out: on a
+	 * chip with a sample-and-hold, what that held then (D246).
+	 */
 	readonly volts?: number;
 	/** The reference it was last read against, in volts. */
 	readonly against?: number;
 	/** How many times it was measured, and what it last read. */
 	readonly times: number;
 	readonly reads?: number;
-	/** That it read 0 for want of a voltage, and how one is given. */
+	/** That it read 0 for want of a voltage, and how one is given; or the most its sample-and-hold held from its net, and why (D246). */
 	readonly note?: string;
 }
 

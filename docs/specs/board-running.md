@@ -1765,9 +1765,9 @@ out, reads only what the request gives (D165).
   voltage of its sample-and-hold, a capacitor of 14 pF behind a resistance
   of 1 to 100 kΩ from the pin, of which the run takes 100 kΩ, the slowest
   the figure allows, as it gives none as typical (the figures of the analog
-  input circuitry: 7810D Figure 23-8, p. 212, the ATmega328P's own data
-  sheet of 01/15, A being too large to read; T Figure 17-8, p. 129; M
-  Figure 26-8, p. 276). The multiplexer joins it to the channel it chooses
+  input circuitry: 7810D Figure 23-8, p. 212, the ATmega328P's automotive
+  data sheet, as A was too large to read; T Figure 17-8, p. 129; M Figure
+  26-8, p. 276). The multiplexer joins it to the channel it chooses
   whenever no conversion holds it: "The channel and reference selection is
   continuously updated until a conversion is started" (7810D §23.5, T §17.6,
   M §26.5). It holds 1.5 cycles of the ADC's clock after a conversion
@@ -2745,6 +2745,7 @@ own data sheets'. The documents, by the letters the places below use:
 | A | Microchip DS40002061B Rev. B (08/2020), the data sheet of the ATmega48A/PA/88A/PA/168A/PA/328/P |
 | T | Atmel 2586Q–AVR–08/2013, the data sheet of the ATtiny25/45/85 |
 | M | Microchip DS40002211A (05/2020), the data sheet of the ATmega640/V-1280/V-1281/V-2560/V-2561/V, read on 2026-11-30 (D183) |
+| 7810D | Atmel 7810D–AVR–01/15, the ATmega328P's automotive data sheet, read on 2026-12-13 for its ADC (D246), whose figures of it are T's and M's |
 | D | Diodes Incorporated DS39724 Rev. 2-2 (June 2017), the data sheet of the AP2112 |
 | K1 | Kingbright DSAD0926 V.22A, the APT1608SURCK: a red light of 0603, of aluminium gallium indium phosphide |
 | K2 | Kingbright DSAD9944 V.20B, the APT1608QBC/D: a blue light of 0603, of indium gallium nitride |
