@@ -15,15 +15,16 @@ import { playedChip } from './basehalfBoardTestPlayed.js';
 import { testFootprints } from './basehalfBoardTestFootprints.js';
 
 /**
- * A supply over time (docs/specs/board-running.md, "A battery over time" and
- * "Its brown-out detector", criteria 168 to 172, D243 and D245): a battery
- * whose open-circuit voltage follows the charge it has given, worked by hand;
- * and a chip whose brown-out detector, at the level its fuses choose and with
- * its hysteresis, holds it in reset while its supply is below it and starts
- * it again after its start-up time, as a motor's start current pulls a
- * battery down.
+ * A supply over time (docs/specs/board-running.md, "A battery over time",
+ * "A supply at its limit", and "Its brown-out detector", criteria 168 to
+ * 172, D243 to D245): a battery whose open-circuit voltage follows the
+ * charge it has given, worked by hand; a supply that holds its current at
+ * its limit; and a chip whose brown-out detector, at the level its fuses
+ * choose and with its hysteresis, holds it in reset while its supply is
+ * below it and starts it again after its start-up time, as a motor's start
+ * current pulls a battery or a port down.
  */
-suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D243, D245)', () => {
+suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D243, D244, D245)', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
 	const pads = (count: number) => `{ "pads": [${Array.from({ length: count }, (_, index) => `{ "pin": ${index + 1}, "at": [${index * 1.27}, 0], "size": [0.6, 1.5] }`).join(', ')}] }`;
@@ -81,7 +82,7 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 		assert.deepStrictEqual(ideal, { amps: 0.03, at: 0, average: 0.03, hours: 0.000333 });
 	});
 
-	test('a battery\'s curve and charge, and a chip\'s fuses, are held to what they may be, at their fields (criterion 169)', () => {
+	test('a battery\'s curve and charge, a supply\'s limit, and a chip\'s fuses, are held to what they may be, at their fields (criterion 169)', () => {
 		const supply = (model: string) => board([`{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VBAT": 1, "GND": 2 }, "model": ${model} }`], { BAT: ['J1.VBAT'], GND: ['J1.GND'] });
 		const errors = (text: string) => reading(text).errors?.filter(error => error.path?.startsWith('parts')).map(error => [error.path, error.message]);
 		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "curve": [[0.1, 3], [225, 2]] }')),
@@ -92,6 +93,10 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 			[['parts[0].model.charge', '"charge" is what the battery holds at the start, out of its "capacity": give that too, as "capacity": 225.']]);
 		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "capacity": 225, "charge": 300 }')),
 			[['parts[0].model.charge', '"charge" is what the battery holds at the start, from 0 to its "capacity" of 225 milliampere-hours; it is 300.']]);
+		// A supply's limit is a current above 0, and no lead's winding carries its current on through it (D244).
+		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 5, "GND": 0 }, "ohms": 0.1, "henries": 0.000001, "limitAmps": 1 }')),
+			[['parts[0].model.limitAmps', '"limitAmps" is the current a supply holds once a load would draw more, which its lead\'s "henries" would carry on through it: give one of the two.']]);
+		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 5, "GND": 0 }, "limitAmps": 0 }'))?.map(([path]) => path), ['parts[0].model.limitAmps']);
 		const chip = (fuses: string, is = 'atmega328p') => board([`{ "name": "U1", "footprint": ${pads(2)}, "at": AT, "pins": { "VCC": 1, "GND": 2 }, "model": { "is": "${is}", "clock": 16000000, "fuses": ${fuses} } }`], { VCC: ['U1.VCC'], GND: ['U1.GND'] });
 		assert.deepStrictEqual(errors(chip('{ "extended": "0xFB" }')),
 			[['parts[0].model.fuses.extended', 'BODLEVEL, bits 2 to 0 of the extended fuse, is 011, which the chip\'s data sheet reserves: 111 is the brown-out detector off, 110 is 1.8 V, 101 is 2.7 V, and 100 is 4.3 V.']]);
@@ -135,14 +140,55 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 		// there, as 2.0 V less a red light's 1.7 V over 330 ohms is below the 1 mA at which a light is seen.
 		const off = run(browned('', ['2']), [{ part: 'SW1', at: 0.4, for: 0.2 }], 1);
 		assert.deepStrictEqual([kinds(off.report), off.report.chip?.resets, off.causes, off.report.lights.D1.on], [[['dim', 'D1']], undefined, ['power'], [[0.25, 0.4], [0.6, 1]]]);
+		// Its hysteresis: 9 ohms across the battery leave 2.7 V, between 2.675 V and 2.725 V; with 2 ohms beside them, 1.862 V.
+		// Running at 2.7 V it runs on; reset at 1.862 V, it stays held at 2.7 V, and starts 81.398 ms after 3 V comes back at 0.9 s.
+		const between = run(browned(uno, ['9', '2']), [{ part: 'SW1', at: 0.4, for: 0.5 }, { part: 'SW2', at: 0.5, for: 0.1 }], 1.5);
+		assert.deepStrictEqual([kinds(between.report), between.report.chip?.resets, between.causes, between.report.lights.D1.on],
+			[[], [{ at: 0.5, cause: 'brown-out' }], ['power', 'brown-out'], [[0.331398, 0.5], [1.231398, 1.5]]]);
 	});
 
-	test('its hysteresis: a supply between the levels of reset and release leaves the chip as it was, running or held (criterion 171)', () => {
-		// 9 ohms across the battery leave 2.7 V, between 2.675 V and 2.725 V; with 2 ohms beside them, 1.862 V.
-		const { report, causes } = run(browned(uno, ['9', '2']), [{ part: 'SW1', at: 0.4, for: 0.5 }, { part: 'SW2', at: 0.5, for: 0.1 }], 1.5);
-		// Running at 2.7 V it runs on; reset at 1.862 V, it stays held at 2.7 V, and starts 81.398 ms after 3 V comes back at 0.9 s.
-		assert.deepStrictEqual([kinds(report), report.chip?.resets, causes, report.lights.D1.on],
-			[[], [{ at: 0.5, cause: 'brown-out' }], ['power', 'brown-out'], [[0.331398, 0.5], [1.231398, 1.5]]]);
+	test('a supply at its limit gives that current, its voltage falling to what its load takes at it, and holds its voltage again once that is back; a motor held on a USB port at its limit resets the chip on it, worked by hand (criterion 171)', () => {
+		// 5 V that holds 0.1 A at most, with 1 ohm inside, across 100 ohms, 5 / 101 = 0.0495 A; with 20 ohms and the button's 0.1 ohm
+		// beside them from 0.2 s to 0.4 s, 16.74 ohms, it would give 5 / 17.74 = 0.282 A, so it gives 0.1 A, at 1.674 V, 0.0833 A of
+		// it in the 20 ohms.
+		const bench = (extra: string) => board([
+			`{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VOUT": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VOUT": 5, "GND": 0 }, "ohms": 1${extra} } }`,
+			'{ "name": "SW1", "footprint": "0603", "at": AT, "value": "load", "model": "button" }',
+			'{ "name": "RL1", "footprint": "0603", "at": AT, "value": "20", "model": { "is": "resistor", "watts": 5 } }',
+			'{ "name": "RL2", "footprint": "0603", "at": AT, "value": "100", "model": { "is": "resistor", "watts": 5 } }'
+		], { OUT: ['J1.VOUT', 'SW1.1', 'RL2.1'], GND: ['J1.GND', 'RL1.2', 'RL2.2'], L: ['SW1.2', 'RL1.1'] });
+		const limited = run(bench(', "limitAmps": 0.1'), [{ part: 'SW1', at: 0.2, for: 0.2 }], 0.5).report;
+		// Its average: 0.0495 A for 0.3 s and 0.1 A for 0.2 s, over 0.5 s, 0.0697 A.
+		assert.deepStrictEqual([kinds(limited), limited.currents?.supplies?.J1, limited.currents?.parts?.RL1?.amps, limited.currents?.parts?.RL2?.amps],
+			[[], { amps: 0.1, at: 0.2, average: 0.0697, limited: 0.2 }, 0.0833, 0.0495]);
+		// Without its limit the same supply gives 0.282 A, 0.235 A of it in the 20 ohms.
+		const free = run(bench(''), [{ part: 'SW1', at: 0.2, for: 0.2 }], 0.5).report;
+		assert.deepStrictEqual([free.currents?.supplies?.J1?.amps, free.currents?.supplies?.J1?.limited, free.currents?.parts?.RL1?.amps], [0.282, undefined, 0.235]);
+
+		// A USB port of 5 V whose power switch holds 1 A once a load would draw more (TPS2051B, IOS 1 A typical), an ATmega328P on it
+		// with an Uno's fuses, and a motor of 5 V, 2 A held (2.5 ohms, and 1.25 mH in its winding), 0.1 A free at 6000 rpm, 63% of
+		// its speed in 0.1 s, switched on at 0.4 s through a button of 0.1 ohm. Its winding's current rises as 5 V / 2.6 ohms x (1 -
+		// exp(-t / 0.48 ms)) to 1 A, 0.48 ms x ln(1.923 / 0.923) = 0.353 ms after, or near it: the port gives 1 A, at 1 A x 2.6 ohms
+		// and what the motor's turning makes, 2.6 V at first, below the 2.675 V that resets the chip. 1 A less its 0.1 A free turns
+		// it up at 2.5 ohms x 0.9 A / 0.1 s = 22.5 V a second, so the port is above 2.725 V once its turning makes 0.125 V, 5.6 ms
+		// on, at 0.4059 s, which the run finds at the motor's step of 1 ms, 0.406 s; and the chip starts 81.398 ms after that, at
+		// 0.4874 s. The port holds its 5 V again once the turning makes 2.4 V, 0.107 s on.
+		const port = board([
+			'{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VBUS": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 }, "limitAmps": 1 } }',
+			`{ "name": "U1", "footprint": ${pads(3)}, "at": AT, "pins": { "VCC": 1, "GND": 2, "PB5": 3 }, "model": { "is": "atmega328p", "clock": 1000000${uno} } }`,
+			'{ "name": "SW1", "footprint": "0603", "at": AT, "value": "motor", "model": "button" }',
+			'{ "name": "M1", "footprint": "pinrow2", "at": AT, "model": { "is": "motor", "volts": 5, "stall": 2, "noLoad": 0.1, "rpm": 6000, "seconds": 0.1 } }',
+			'{ "name": "R1", "footprint": "0603", "at": AT, "value": "330", "model": "resistor" }',
+			`{ "name": "D1", "footprint": ${pads(2)}, "at": AT, "value": "red", "pins": { "A": 1, "K": 2 }, "model": "led" }`
+		], { VBUS: ['J1.VBUS', 'U1.VCC', 'SW1.1'], GND: ['J1.GND', 'U1.GND', 'M1.2', 'D1.K'], M: ['SW1.2', 'M1.1'], LED: ['U1.PB5', 'R1.1'], LED_A: ['R1.2', 'D1.A'] });
+		const { report, causes } = run(port, [{ part: 'SW1', at: 0.4, for: 0.6 }], 1);
+		assert.deepStrictEqual([kinds(report), causes, report.chip?.resets?.map(reset => reset.cause), report.currents?.supplies?.J1?.amps], [[], ['power', 'brown-out'], ['brown-out'], 1]);
+		const reset = report.chip!.resets![0].at;
+		assert.ok(Math.abs(reset - 0.40035) < 0.00001, `reset at ${reset}`);
+		assert.ok(Math.abs(report.currents!.supplies!.J1.limited! - reset) < 0.00002, `limited at ${report.currents?.supplies?.J1.limited}`);
+		const on = report.lights.D1.on ?? [];
+		assert.deepStrictEqual([on.length, on[0], on[1]?.[1]], [2, [0.331398, reset], 1]);
+		assert.ok(Math.abs(on[1][0] - 0.25 - 0.4874) < 0.001, `started again at ${on[1][0] - 0.25}`);
 	});
 
 	test('a motor\'s start current pulls a battery with 0.5 ohms inside below the brown-out level: the chip resets, and starts again once the motor\'s turning lets its supply rise, worked by hand (criterion 172)', () => {

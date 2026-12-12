@@ -42,9 +42,12 @@ export type BaseHalfBoardModel =
 	 * pairs of milliampere-hours and volts, by which its `volts` fall as it
 	 * gives charge; `charge`: the milliampere-hours it holds at the start, its
 	 * `capacity` unless given (docs/specs/board-running.md, "A battery over
-	 * time", D243).
+	 * time", D243). `limitAmps`: the current it holds at each pin above 0 V
+	 * once its load would draw more, its voltage falling to what the load
+	 * takes at that current, as a bench supply's current limit and a USB
+	 * port's power switch hold it ("A supply at its limit", D244).
 	 */
-	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string]; readonly ccDetects?: boolean; readonly henries?: number; readonly pulse?: number; readonly pulseSeconds?: number; readonly curve?: readonly (readonly [number, number])[]; readonly charge?: number }
+	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string]; readonly ccDetects?: boolean; readonly henries?: number; readonly pulse?: number; readonly pulseSeconds?: number; readonly curve?: readonly (readonly [number, number])[]; readonly charge?: number; readonly limitAmps?: number }
 	/**
 	 * Drives `VOUT` high while `VIN` is high, `GND` low, and its `enable`, the
 	 * pin it names where it names one, not held low or by nothing. `amps`:

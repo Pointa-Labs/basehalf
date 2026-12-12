@@ -133,6 +133,7 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
 [D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
 [D243](../decisions.md#d243--a-batterys-voltage-follows-the-charge-it-has-given-behind-its-inside-resistance-new-2026-12-13),
+[D244](../decisions.md#d244--a-supply-at-its-current-limit-gives-that-current-and-its-voltage-falls-to-what-its-load-takes-new-2026-12-13),
 [D245](../decisions.md#d245--a-chips-brown-out-detector-holds-it-in-reset-at-the-level-its-fuses-set-and-a-chip-starts-after-its-start-up-time-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
@@ -251,7 +252,7 @@ takes, or an object with `file`, the part file of the part
 
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
-| `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin, one of them 0, the end the others are over (D234); and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a battery `curve` and `charge` ([a battery over time](#a-battery-over-time), D243); for a USB-C receptacle `cc`, its two CC pins, with `ccDetects` ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
+| `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin, one of them 0, the end the others are over (D234); and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a battery `curve` and `charge` ([a battery over time](#a-battery-over-time), D243); for a supply that limits its current `limitAmps` ([a supply at its limit](#a-supply-at-its-limit), D244); for a USB-C receptacle `cc`, its two CC pins, with `ccDetects` ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
 | `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `dropoutLeast`, `quiescent`, `watts`, `junction`, `inputVolts` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
 | `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value` or as `ohms`, and `watts` | joins its two nets weakly |
 | `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
@@ -2802,6 +2803,8 @@ own data sheets'. The documents, by the letters the places below use:
 | P | Atmel-42735B-ATmega328/P_Datasheet_Complete-11/2016, the data sheet of the ATmega328/P, read on 2026-12-13 for its brown-out detector and start-up times (D245), where A was too large to be read then |
 | C | Energizer Engineering Datasheet, Energizer No. CR2032, Form No. EBC-4120F, read on 2026-12-13 (D243) |
 | L | Energizer Product Datasheet, Energizer E91, Form No. EBC-1102Q, an alkaline AA cell, read on 2026-12-13 (D243) |
+| S | Texas Instruments, TPS2041B/TPS2051B/… Current-Limited Power-Distribution Switches, SLVS514Q, revised October 2026, read on 2026-12-13 (D244) |
+| G | Agilent Technologies, E3631A Triple Output DC Power Supply User's Guide, part number E3631-90002, eighth edition, April 2014, read on 2026-12-13 (D244) |
 
 - `supply`: each pin is held at its `volts` over its pin at 0 V, which
   each supply has (D234): a file whose supply has none is refused. `ohms` is its
@@ -3965,6 +3968,51 @@ Before D243 a battery's voltage was a number of the supply: a board ran on
 the 3 V of a new cell for as long as it ran, and a run at a battery's end
 was a run with `set`.
 
+### A supply at its limit
+
+A supply that limits its current gives no more than its limit, and its
+voltage falls to what its load takes at that current (D244). `limitAmps` is
+that current, at each of its pins above 0 V:
+
+```json
+"model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 }, "limitAmps": 1 }
+```
+
+- **Its law.** While what its `volts` behind its `ohms` would give is not
+  above its `limitAmps`, it holds its voltage, as every supply does. Where it
+  would give more, it gives `limitAmps`, whatever the voltage across it, and
+  holds that current until the voltage across it rises back to its `volts`
+  less what its `ohms` drop at `limitAmps`; from then it holds its voltage
+  again. A bench supply crosses so from holding its voltage to holding its
+  current at the limit it is set to, and its voltage falls (G p. 39; its
+  load line, G pp. 145–146: a load below its `volts` over its limit draws
+  it at its limit). A USB port's power switch holds its output current at
+  its short-circuit current once a load would draw more, its voltage
+  lowered (S §8.3.7, p. 22): the TPS2051B's is 0.75 to 1.25 A, 1 A
+  typical, at 25 °C (S p. 8).
+- **What it limits.** A supply's `amps` is the most it is rated for, which
+  a run holds it to as `over rating`; its `limitAmps` is the current it
+  holds itself at, which a run follows. A port's switch at its limit is in
+  its rating; a supply without `limitAmps` gives what its load takes, as
+  before.
+- **Over time.** The run moves to the moment its current reaches its limit
+  as its capacitors and windings carry it there, and to the moment its
+  voltage rises back, as it does for a light's pieces. A winding whose way
+  only the supply at its limit closes carries the share of the limit its
+  way takes: so a motor switched onto it draws from 0 while the supply holds
+  its voltage, and is held at the limit from the moment its current reaches
+  it. A supply with `limitAmps` takes no lead's winding, and gives no
+  `henries` with it ([limits](#limits)).
+- **The report** says of it `limited`, the first moment it gave its limit.
+- **Worked by hand** (criterion 171). 5 V that holds 0.1 A at most, with
+  1 Ω inside, across 100 Ω and 20 Ω beside them, 16.74 Ω with the button's
+  0.1 Ω, would give 0.282 A: it gives 0.1 A at 1.674 V. A motor of 5 V and
+  2.5 Ω switched onto a USB port of 5 V that holds 1 A draws from 0 with its
+  winding's time constant and reaches 1 A 0.353 ms after the switch closes;
+  the port then gives 1 A at 2.6 V and what the motor's turning makes,
+  below the 2.675 V that resets an ATmega328P with an Uno's fuses beside
+  it, until its turning makes 0.125 V, 5.6 ms on.
+
 ### What is too much
 
 A part asked for more than its rating is the finding **`over rating`**, at
@@ -4345,7 +4393,8 @@ run as there:
   spent in it; and with a `capacity`, `hours`: how long the battery lasts
   at that average, what it holds at the start over it. A battery with a
   `curve` has `charge`, what it holds at the end in milliampere-hours, and
-  `volts`, its open-circuit voltage then (D243).
+  `volts`, its open-circuit voltage then (D243); a supply with `limitAmps`
+  that gave it, `limited`, the first moment it did (D244).
 - `parts` has each other part with a model, in the order of the file: the
   most current it carried (`amps`), with its `at`, and for a resistor, a
   light, and a regulator its power in that state (`watts`), which a
@@ -5549,6 +5598,16 @@ A row not yet kept is the next round's work, before any new part model
   counts its drop across its inside resistance twice; and a cell's
   recovery at rest, the capacity it loses at a high current, and its
   self-discharge are not followed.
+- A supply at its limit (D244) gives its `limitAmps` at once and exactly:
+  the time its own loop takes to cross from its voltage to its current, the
+  rise above its limit it allows meanwhile, and how its limit moves with its
+  voltage and its warmth (S's 0.7 to 1.3 A over its temperatures) are not
+  followed; nor a port switch's thermal shutdown, by which it turns off and
+  on again into a short. A winding whose way only it closes is held at its
+  share of the limit, so one that a load beside it takes current from moves
+  to its share at once, where on the desk it moves over its time constant.
+  It takes no lead's winding, and a file that gives `henries` with
+  `limitAmps` is refused.
 - Not found: a supply too low for a part other than the microcontroller,
   the sum of the currents of a group of pins of the ATmega328P and the
   ATtiny85, which their data sheets limit below the chip's own 200 mA (A:
@@ -6584,10 +6643,19 @@ A row not yet kept is the next round's work, before any new part model
      battery from 0.4 s to 0.6 s leave 2.0 V, and it is reset by its
      brown-out detector at 0.4 s, `chip.resets` says so, and it starts
      again from a brown-out reset 81.398 ms after 0.6 s. Without fuses it
-     runs on at 2.0 V, where its light is `dim`.
-171. (D245) At 2.7 V, between its levels, a running chip runs on; reset by
-     a fall to 1.862 V, it stays held at 2.7 V, and starts 81.398 ms after
-     3 V comes back.
+     runs on at 2.0 V, where its light is `dim`. At 2.7 V, between its
+     levels, a running chip runs on; reset by a fall to 1.862 V, it stays
+     held at 2.7 V, and starts 81.398 ms after 3 V comes back. With the
+     engine's microcontroller at 16 MHz, its firmware finds BORF in MCUSR
+     after the reset, and its working memory kept.
+171. (D244) A supply of 5 V and 1 ohm that holds 0.1 A gives 0.1 A into
+     16.74 ohms, and its report says `limited` from then; without its limit
+     it gives 0.282 A. A motor of 2.5 ohms switched onto a USB port of 5 V
+     that holds 1 A draws from 0 and reaches 1 A 0.353 ms after the switch
+     closes, when the ATmega328P beside it is reset by its brown-out
+     detector; it starts again 81.398 ms after the motor's turning lets the
+     port above 2.725 V, within the motor's step of 1 ms. A supply that
+     gives `henries` with `limitAmps` is refused.
 172. (D245) A motor of 3 V and 1.5 ohms switched onto 3 V with 0.5 ohm
      inside resets the chip on the same battery 0.213 ms after it closes,
      and the chip starts again 151.3 ms and 81.4 ms later, as its turning

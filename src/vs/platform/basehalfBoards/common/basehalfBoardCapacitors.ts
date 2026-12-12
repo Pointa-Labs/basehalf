@@ -180,6 +180,8 @@ export interface IBaseHalfBoardStateWays {
 	readonly ways: Uint8Array;
 	/** Whether each winding is carried in the state: its way at rest carries a current, or a capacitor's does. */
 	readonly carried: Uint8Array;
+	/** Whether a supply at its limit holds each winding's current at what its rest gives, where it is not carried (D244). */
+	readonly held: Uint8Array;
 	/** The place of each node among the entries of each member's `volts`. */
 	readonly nodes: ReadonlyMap<string, number>;
 	/** For each member, the voltage of each node and the current of each element for its drive: nothing for an open one. */
@@ -256,9 +258,21 @@ export function baseHalfBoardStateWays(units: readonly IBaseHalfBoardCapacitorUn
 	}
 	/** Whether a winding and a unit share a way: a volt in the winding's row moves the unit, or an ampere at the unit the winding. */
 	const shares = (m: number, j: number) => Math.abs(h[(nu + m) * count + j]) > PASSES || Math.abs(h[j * count + nu + m]) > PASSES;
+	/**
+	 * Whether a supply at its limit is in a winding's way (D244): a volt in the winding's row moves the voltage across it. It holds
+	 * the winding's current at what its rest gives, the share of its limit that the winding's way takes, so the winding is no
+	 * member of the state, and no gap opens in its way.
+	 */
+	const limiting = elements.flatMap((element, index) => element.is === 'source' && solution.modes[index] === 'limiting' ? [element] : []);
+	const pinned = (of: Float64Array) => limiting.some(source => {
+		const plus = nodes.get(source.plus), minus = nodes.get(source.minus);
+		return Math.abs((plus === undefined ? 0 : of[plus]) - (minus === undefined ? 0 : of[minus])) > PASSES;
+	});
 	// A winding is carried where its way at rest carries a current, or where a capacitor's current passes it and no diode takes it
-	// when its way opens (D206); a supply's lead only where a capacitor shares its way (D211); otherwise its way is open.
+	// when its way opens (D206); a supply's lead only where a capacitor shares its way (D211); not one whose current a supply at its
+	// limit holds (D244); otherwise its way is open.
 	const carried = new Uint8Array(nw);
+	const held = new Uint8Array(nw);
 	for (let m = 0; m < nw; m++) {
 		const k = nu + m;
 		if (!volts[k]) {
@@ -270,6 +284,10 @@ export function baseHalfBoardStateWays(units: readonly IBaseHalfBoardCapacitorUn
 					carried[m] = 1;
 				}
 			}
+			continue;
+		}
+		if (limiting.length > 0 && pinned(volts[k]!)) {
+			held[m] = 1;
 			continue;
 		}
 		if (Math.abs(h[k * count + k]) > GOES) {
@@ -368,7 +386,7 @@ export function baseHalfBoardStateWays(units: readonly IBaseHalfBoardCapacitorUn
 			});
 		}
 	}
-	return { units: nu, ways, carried, nodes, volts, amps, groups, groupOf, lasting };
+	return { units: nu, ways, carried, held, nodes, volts, amps, groups, groupOf, lasting };
 }
 
 /** H with a billionth of its largest own entry of each kind taken from its diagonal: a way that has no inverse is given one (D204, D206). */

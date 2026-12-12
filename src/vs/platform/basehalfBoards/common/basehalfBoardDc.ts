@@ -25,9 +25,13 @@ export type BaseHalfBoardDcElement =
 	 * none. Its current is what it gives out of `plus`. With `reference`, its
 	 * `minus` is what the voltages of its island are over, where no such
 	 * source before it is in that island and the ground is not (D234): a
-	 * supply's pins over its own pin at 0 V.
+	 * supply's pins over its own pin at 0 V. With `limit`, it gives that
+	 * current at most (D244): where its voltage behind its resistance would
+	 * give more, it gives `limit` whatever the voltage across it, a current of
+	 * its own, until that voltage rises to its `volts` less what its resistance
+	 * drops at `limit`.
 	 */
-	| { readonly is: 'source'; readonly plus: string; readonly minus: string; readonly volts: number; readonly ohms: number; readonly reference?: true }
+	| { readonly is: 'source'; readonly plus: string; readonly minus: string; readonly volts: number; readonly ohms: number; readonly reference?: true; readonly limit?: number }
 	/**
 	 * A light by its curve: points of a voltage and a current, the first at
 	 * no current, both rising from point to point, and less steep from piece
@@ -58,9 +62,10 @@ export type BaseHalfBoardDcElement =
  * What a light or a regulator does in a guess: a light is off or on a piece
  * of its curve, by the piece's number from 0, the piece from its point of
  * that number to the next; a regulator holds its output, is in dropout, or
- * gives nothing. The other elements are `on`.
+ * gives nothing; a source with a limit holds its voltage, `on`, or gives its
+ * limit, `limiting` (D244). The other elements are `on`.
  */
-export type BaseHalfBoardDcMode = 'on' | 'off' | 'regulating' | 'dropout' | number;
+export type BaseHalfBoardDcMode = 'on' | 'off' | 'regulating' | 'dropout' | 'limiting' | number;
 
 /** The line of a piece of a light's curve: the voltage it has at no current, its resistance, and the currents of its ends, the last piece having no upper one. */
 interface ILine {
@@ -297,7 +302,7 @@ interface IPlan {
 }
 
 /** What an element puts on the right side of its equations. */
-const RIGHT_NONE = 0, RIGHT_HOLDS = 1, RIGHT_GIVES = 2, RIGHT_LINE = 3, RIGHT_REGULATOR = 4;
+const RIGHT_NONE = 0, RIGHT_HOLDS = 1, RIGHT_GIVES = 2, RIGHT_LINE = 3, RIGHT_REGULATOR = 4, RIGHT_LIMIT = 5;
 /** The place among the unknowns of the ground, and of a node that no source reaches. */
 const AT_GROUND = -1, AT_NONE = -2;
 
@@ -441,9 +446,10 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
 		const guessed = options.guess?.[index];
 		return element.is === 'light' ? (typeof guessed === 'number' && Number.isInteger(guessed) && guessed >= 0 && guessed < lines[index]!.length ? guessed : 'off')
 			: element.is === 'regulator' ? (guessed === 'dropout' || guessed === 'off' ? guessed : 'regulating')
-				: 'on';
+				: element.is === 'source' && element.limit !== undefined && guessed === 'limiting' ? 'limiting'
+					: 'on';
 	});
-	const pieces = elements.flatMap((element, index) => element.is === 'light' || element.is === 'regulator' ? [index] : []);
+	const pieces = elements.flatMap((element, index) => element.is === 'light' || element.is === 'regulator' || (element.is === 'source' && element.limit !== undefined) ? [index] : []);
 	const rounds = options.rounds ?? 4 * pieces.length + 8;
 	// The guesses seen and the elements whose guess changed, made at the first change (D192).
 	let seen: Set<string> | undefined;
@@ -539,7 +545,7 @@ export function solveBaseHalfBoardDc(elements: readonly BaseHalfBoardDcElement[]
  * of a regulator whether its input and its ground are reached.
  */
 export function baseHalfBoardDcContradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode, volts: IBaseHalfBoardDcVolts, amps: readonly number[], index: number, usable: boolean): { readonly by: number; readonly to: BaseHalfBoardDcMode } | undefined {
-	if (element.is !== 'light' && element.is !== 'regulator') {
+	if (element.is !== 'light' && element.is !== 'regulator' && !(element.is === 'source' && element.limit !== undefined)) {
 		return undefined;
 	}
 	const usables: boolean[] = [];
@@ -580,6 +586,18 @@ function contradicted(element: BaseHalfBoardDcElement, mode: BaseHalfBoardDcMode
 		const across = baseHalfBoardDcOver(worked.volts, element.a, element.k);
 		const over = across !== undefined ? across - element.curve[0][0] : 0;
 		return over > VOLTS_STEP ? { by: over, to: pieceOfVolts(element.curve, across!) } : undefined;
+	}
+	if (element.is === 'source' && element.limit !== undefined) {
+		// A source at its limit (D244): holding its voltage, it gives its limit once its current would be more; giving its limit, it
+		// holds its voltage again once the voltage across it rises to what it holds at that current, or where nothing brings its
+		// current back.
+		const amps = worked.amps[index];
+		if (mode !== 'limiting') {
+			return amps > element.limit + AMPS_LEAST + element.limit * 1e-9 ? { by: (amps - element.limit) * Math.max(element.ohms, 1), to: 'limiting' } : undefined;
+		}
+		const across = baseHalfBoardDcOver(worked.volts, element.plus, element.minus);
+		const holds = element.volts - element.ohms * element.limit;
+		return across === undefined ? { by: 1, to: 'on' } : across > holds + VOLTS_STEP ? { by: across - holds, to: 'on' } : undefined;
 	}
 	if (element.is !== 'regulator') {
 		return undefined;
@@ -635,13 +653,15 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 	// without it, in one island, and one may feed another.
 	const reached = new Joined();
 	const usable = elements.map(() => false);
-	for (const element of elements) {
+	elements.forEach((element, index) => {
 		if (element.is === 'resistor') {
 			reached.join(element.a, element.b);
-		} else if (element.is === 'source') {
+		} else if (element.is === 'source' && modes[index] !== 'limiting') {
+			// A source that gives its limit is a current of its own, which joins nothing (D244): what it feeds is reached through what
+			// it feeds into.
 			reached.join(element.plus, element.minus);
 		}
-	}
+	});
 	/** The line of the piece a light is on, or nothing for a light that is off. */
 	const lineOf = (index: number) => {
 		const mode = modes[index];
@@ -706,7 +726,7 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 	for (let index = 0; index < elements.length; index++) {
 		const element = elements[index];
 		let plus: string, minus: string, volts: number;
-		if (element.is === 'source' && element.ohms === 0 && grounded(element.plus)) {
+		if (element.is === 'source' && element.ohms === 0 && modes[index] !== 'limiting' && grounded(element.plus)) {
 			[plus, minus, volts] = [element.plus, element.minus, element.volts];
 		} else if (element.is === 'regulator' && usable[index] && modes[index] === 'regulating' && element.ratio) {
 			// One whose output follows its input holds no voltage of its own: its current is an unknown all the same (D211).
@@ -796,6 +816,10 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 				}
 				break;
 			case 'source':
+				if (modes[index] === 'limiting') {
+					// Its limit is on the right side alone (D244).
+					break;
+				}
 				if (branch[index] !== undefined) {
 					// The current J that leaves `plus` into the source, and its voltage.
 					const row = nodes.size + branch[index]!;
@@ -862,7 +886,7 @@ function planOf(elements: readonly BaseHalfBoardDcElement[], modes: readonly Bas
 			case 'source':
 				place(index, 0, element.plus);
 				place(index, 1, element.minus);
-				right[index] = branch[index] !== undefined ? RIGHT_HOLDS : element.ohms > 0 ? RIGHT_GIVES : RIGHT_NONE;
+				right[index] = modes[index] === 'limiting' ? RIGHT_LIMIT : branch[index] !== undefined ? RIGHT_HOLDS : element.ohms > 0 ? RIGHT_GIVES : RIGHT_NONE;
 				break;
 			case 'light':
 				place(index, 0, element.a);
@@ -912,6 +936,13 @@ function solveWith(plan: IPlan, elements: readonly BaseHalfBoardDcElement[], mod
 				const source = element as Extract<BaseHalfBoardDcElement, { is: 'source' }>;
 				give(at[index * 3], source.volts / source.ohms);
 				give(at[index * 3 + 1], -source.volts / source.ohms);
+				break;
+			}
+			case RIGHT_LIMIT: {
+				// A source at its limit gives it out of its plus and takes it back at its minus (D244).
+				const limit = (element as Extract<BaseHalfBoardDcElement, { is: 'source' }>).limit!;
+				give(at[index * 3], limit);
+				give(at[index * 3 + 1], -limit);
 				break;
 			}
 			case RIGHT_LINE: {
@@ -974,7 +1005,7 @@ function solveWith(plan: IPlan, elements: readonly BaseHalfBoardDcElement[], mod
 			}
 			case 'source': {
 				const plus = voltage(at[index * 3]), minus = voltage(at[index * 3 + 1]);
-				value = row[index] >= 0 ? -values[row[index]]
+				value = modes[index] === 'limiting' ? element.limit! : row[index] >= 0 ? -values[row[index]]
 					: element.ohms > 0 && plus !== undefined && minus !== undefined ? (element.volts - (plus - minus)) / element.ohms : 0;
 				break;
 			}
@@ -1071,7 +1102,8 @@ export function baseHalfBoardDcResponse(elements: readonly BaseHalfBoardDcElemen
 					current[index] = a !== AT_NONE && b !== AT_NONE && element.a !== element.b ? (voltage(a) - voltage(b)) / element.ohms : 0;
 					break;
 				case 'source':
-					current[index] = row[index] >= 0 ? -values[row[index]] : element.ohms > 0 && a !== AT_NONE && b !== AT_NONE ? -(voltage(a) - voltage(b)) / element.ohms : 0;
+					// One at its limit gives its limit whatever is drawn (D244).
+					current[index] = modes[index] === 'limiting' ? 0 : row[index] >= 0 ? -values[row[index]] : element.ohms > 0 && a !== AT_NONE && b !== AT_NONE ? -(voltage(a) - voltage(b)) / element.ohms : 0;
 					break;
 				case 'light': {
 					const mode = modes[index];
@@ -1116,7 +1148,7 @@ export function baseHalfBoardDcSourceResponse(elements: readonly BaseHalfBoardDc
 		const element = elements[source];
 		const p = at[source * 3], m = at[source * 3 + 1];
 		const holds = row[source] >= 0;
-		if (element?.is !== 'source' || p === AT_NONE || m === AT_NONE || (!holds && !(element.ohms > 0)) || plan.right[source] === RIGHT_NONE) {
+		if (element?.is !== 'source' || p === AT_NONE || m === AT_NONE || (!holds && !(element.ohms > 0)) || plan.right[source] === RIGHT_NONE || plan.right[source] === RIGHT_LIMIT) {
 			volts.push(undefined);
 			amps.push(undefined);
 			continue;
@@ -1164,7 +1196,7 @@ export function baseHalfBoardDcSourceResponse(elements: readonly BaseHalfBoardDc
 				case 'source': {
 					// The source raised gives its volt more through its resistance; every other is at 0.
 					const own = index === source ? 1 : 0;
-					current[index] = row[index] >= 0 ? -values[row[index]] : each.ohms > 0 && a !== AT_NONE && b !== AT_NONE ? (own - (voltage(a) - voltage(b))) / each.ohms : 0;
+					current[index] = modes[index] === 'limiting' ? 0 : row[index] >= 0 ? -values[row[index]] : each.ohms > 0 && a !== AT_NONE && b !== AT_NONE ? (own - (voltage(a) - voltage(b))) / each.ohms : 0;
 					break;
 				}
 				case 'light': {

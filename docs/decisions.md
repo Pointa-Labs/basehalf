@@ -14959,6 +14959,36 @@ decided its misses (cases e02 and e13). A cell's data sheet draws its discharge:
 and 0.00272 mAh held, within 5 nAh of the closed form; holding half at the start, 1.89 V. The reader refuses a curve that
 does not begin at 0 or that rises, and a `charge` without a `capacity` or above it.
 
+## D244 — A supply at its current limit gives that current, and its voltage falls to what its load takes (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"; of electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** A supply gave whatever its load took: its `amps` was a rating, said as `over rating` when passed, and a USB
+port asked for 2 A by a stalled motor gave 2 A at 5 V. On the desk a port's power switch holds its output current at its
+short-circuit current and lowers its voltage (TI SLVS514Q, the TPS2051B: §8.3.7, p. 22; 0.75 to 1.25 A at 25 °C, p. 8),
+and a bench supply crosses from holding its voltage to holding the current it is set to (Agilent E3631-90002, p. 39 and
+pp. 145–146), both read on 2026-12-13. The board on the port browns out where the run had it run on.
+
+**Decision.**
+- A `supply` may give `limitAmps`, the current it holds at each pin above 0 V once its load would draw more. While its
+  `volts` behind its `ohms` would give no more, it holds its voltage; beyond, it gives `limitAmps` whatever the voltage
+  across it, until that voltage rises back to its `volts` less what its `ohms` drop at the limit.
+- In the solve it is a piece of the supply, as a light's and a regulator's are: holding its voltage, or a current of its
+  own. The run moves to the moments its current reaches the limit and its voltage comes back, as the capacitors and
+  windings carry them.
+- A winding whose way only the supply at its limit closes carries the share of the limit its way takes, and is no member
+  of the state: no gap opens in its way. One that carries less, as a motor switched on at rest, has the supply hold its
+  voltage while its current rises to that.
+- `amps` stays the rating a run holds a supply to. A supply with `limitAmps` takes no lead's winding, and `henries` with
+  it is refused. The report says of it `limited`, the first moment it gave its limit.
+
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 169 and 171: 5 V of 1 Ω that holds 0.1 A gives 0.1 A into
+16.74 Ω, where without it it gives 0.282 A, worked by hand. A motor of 2.5 Ω switched onto a port of 5 V that holds 1 A
+reaches 1 A 0.353 ms after the switch closes, by its winding's time constant of 0.48 ms; the ATmega328P beside it with an
+Uno's fuses is reset then, at 2.6 V, and starts again 81.398 ms after the motor's turning, rising 22.5 V a second, lets
+the port above 2.725 V, within the motor's step of 1 ms.
+
 ## D245 — A chip's brown-out detector holds it in reset at the level its fuses set, and a chip starts after its start-up time (NEW, 2026-12-13)
 
 **Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
@@ -14988,9 +15018,12 @@ DS40002061B was too large to be fetched then.
   and 65 ms. The ATmega2560 takes the ATmega328P's table; other clocks and the ATtiny85 start at once.
 - Not run, and said in the limits: tBOD, the RP2040's detector, and the time-out at a supply other than 5 V.
 
-**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 169 to 172, with a played chip whose maker is told each
-start's cause: an Uno's fuses at 1 MHz start the chip 81.398 ms after its power; a load that leaves 2.0 V resets it at
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 169, 170, and 172, with a played chip whose maker is told
+each start's cause: an Uno's fuses at 1 MHz start the chip 81.398 ms after its power; a load that leaves 2.0 V resets it at
 0.4 s and it starts again from a brown-out 81.398 ms after the load goes; at 2.7 V, between its levels, it runs on or
 stays held. A motor of 1.5 Ω switched onto 3 V with 0.5 Ω inside resets it 0.213 ms after the switch closes, worked by
 hand from the winding's 0.75 mH, and it starts again within a millisecond of 0.6327 s, when the motor's turning, 2.8 V
-× (1 − e^(−t / 0.1333 s)), has let the battery rise above 2.725 V and 81.4 ms passed.
+× (1 − e^(−t / 0.1333 s)), has let the battery rise above 2.725 V and 81.4 ms passed. In
+`basehalfBoardBrownOutRunning.test.ts` the engine's microcontroller at 16 MHz, with an Uno's fuses and a firmware that
+counts its starts in its working memory, prints `start 2 mode 0 mcusr 04` after a load pulls its 5 V to 2.2 V: BORF, its
+count kept; without fuses it prints one start.

@@ -1069,7 +1069,7 @@ class BoardReader extends BaseHalfWorldFileReader {
 			const isNode = (node.children ?? []).find(property => property.children?.[0]?.value === 'is')?.children?.[1];
 			is = isNode?.value;
 			const own: Readonly<Record<string, readonly string[]>> = {
-				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects', 'henries', 'pulse', 'pulseSeconds', 'curve', 'charge'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
+				supply: ['volts', 'ohms', 'amps', 'capacity', 'cc', 'ccDetects', 'henries', 'pulse', 'pulseSeconds', 'curve', 'charge', 'limitAmps'], regulator: ['volts', 'amps', 'dropout', 'dropoutLeast', 'quiescent', 'watts', 'junction', 'enable', 'enableVolts', 'inputVolts'], resistor: ['watts', 'ohms'], capacitor: ['farads', 'ohms', 'volts', 'leakage', 'ripple'], inductor: ['henries', 'ohms', 'amps'], led: ['volts', 'amps'],
 				diode: ['volts', 'amps', 'reverseVolts', 'surge', 'surgeSeconds'], button: ['between', 'normally'], clock: ['hertz', 'amps'], reset: ['seconds', 'amps'], logic: ['netlist', 'top', 'amps'],
 				i2c: ['address', 'registers', 'pointer', 'senses', 'multiple', 'hertz', 'ready', 'resets', 'body', 'amps', ...BASEHALF_BOARD_TIME_FIELDS],
 				spi: ['select', 'modes', 'read', 'multiple', 'registers', 'pointer', 'senses', 'hertz', 'ready', 'resets', 'body', 'amps', ...BASEHALF_BOARD_TIME_FIELDS],
@@ -1529,9 +1529,13 @@ class BoardReader extends BaseHalfWorldFileReader {
 					return this.fail(`${path}.volts`, voltsNode!, 'A supply has a pin at 0 V, the end its other pins\' voltages are over and to which its current comes back: { "VBUS": 5, "GND": 0 }.');
 				}
 				// Its lead's inductance, and the most current it gives in a pulse with the width it is given for (D211).
-				const rated = figures(['ohms', 'amps', 'capacity', 'henries', 'pulse', 'pulseSeconds'], ['ohms', 'henries']);
+				const rated = figures(['ohms', 'amps', 'capacity', 'henries', 'pulse', 'pulseSeconds', 'limitAmps'], ['ohms', 'henries']);
 				if (!wrong && rated.pulseSeconds !== undefined && rated.pulse === undefined) {
 					return this.fail(`${path}.pulseSeconds`, fields!.get('pulseSeconds')!, '"pulseSeconds" is the width of the pulse a supply\'s "pulse" is given for: give that current as "pulse" too, as "pulse": 2.');
+				}
+				// The current it holds once a load would draw more, which a lead's winding would carry on (D244).
+				if (!wrong && rated.limitAmps !== undefined && (rated.henries ?? 0) > 0) {
+					return this.fail(`${path}.limitAmps`, fields!.get('limitAmps')!, '"limitAmps" is the current a supply holds once a load would draw more, which its lead\'s "henries" would carry on through it: give one of the two.');
 				}
 				// The CC pins of a USB-C receptacle, which give the supply only while one has its resistor to the ground.
 				const ccNode = fields?.get('cc');
