@@ -1,0 +1,113 @@
+diff -ru a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs
+--- a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs	2026-12-12 18:25:39
++++ b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs	2026-12-12 18:25:49
+@@ -6,6 +6,8 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0013-normal-of-a-first-contact.diff: where two shapes
+ // meet for the first time and the direction found leaves them far deeper in each other than one of their own axes does,
+ // that axis is one more direction to look for the normal toward.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0014-a-point-where-both-shapes-are.diff: a shape's
++// deepest point is one more point of a contact only where the other shape's feature lies before it.
+ use crate::math::{Pose, Real, Vector};
+ use crate::query::contact_manifolds::{NormalConstraints, NormalConstraintsPair};
+ use crate::query::{
+@@ -52,6 +54,50 @@
+     16.0 * crate::math::DEFAULT_EPSILON * size
+ }
+ 
++/// BaseHalf: whether a point of a feature's plane lies on the feature, to `within`: in its face, on its line, or at its
++/// point. `normal` is the plane's normal, in the feature's frame as the point is.
++fn feature_holds(feature: &PolygonalFeature, normal: Vector, point: Vector, within: Real) -> bool {
++    let count = feature.count();
++    let flat = |v: Vector| v - normal * v.dot(normal);
++    match count {
++        0 => false,
++        1 => flat(point - feature.corner(0)).length() <= within,
++        2 => {
++            let (a, b) = (feature.corner(0), feature.corner(1));
++            let along = flat(b - a);
++            let from = flat(point - a);
++            let length = along.length();
++            if length <= within {
++                return from.length() <= within;
++            }
++            let at = from.dot(along) / length;
++            at >= -within && at <= length + within && (from - along * (at / length)).length() <= within
++        }
++        _ => {
++            let mut middle = Vector::ZERO;
++            for i in 0..count {
++                middle += feature.corner(i);
++            }
++            middle /= count as Real;
++            for i in 0..count {
++                let a = feature.corner(i);
++                let edge = feature.corner((i + 1) % count) - a;
++                let length = flat(edge).length();
++                if length == 0.0 {
++                    continue;
++                }
++                // The point is on the side of each edge that the face's middle is on.
++                let side = edge.cross(middle - a).dot(normal);
++                let of_point = edge.cross(point - a).dot(normal) / length;
++                if (side > 0.0 && of_point < -within) || (side < 0.0 && of_point > within) {
++                    return false;
++                }
++            }
++            true
++        }
++    }
++}
++
+ /// How far apart the two shapes are along `normal1`, a direction of the first shape's frame that points out of it: the
+ /// least of the second shape along it, less the most of the first. Below 0 where they are in each other along it.
+ fn separation_along<S1, S2>(pos12: &Pose, pfm1: &S1, pfm2: &S2, normal1: Vector) -> Real
+@@ -429,24 +475,44 @@
+             // found, or, of another normal than the one it found, the second shape's farthest point against that
+             // normal with the point of the first shape's outside straight before it. Not where normal constraints
+             // changed the normal: the point is no longer one of it.
++            //
++            // Of another normal, that point is one of the contact only where the first shape is before it: where the
++            // spot straight before it lies on the first shape's feature. A corner that hangs past the edge of the face
++            // it lies on is the deepest of its shape as soon as the shape tilts over that edge, with nothing under
++            // it, and a point there held a tube up whose middle was past the edge of a table. Where the first shape
++            // is not before it, the first shape's own farthest point is asked the same way, and where neither is
++            // before the other there is no such point: but for a contact of no point at all, which keeps the one it
++            // had.
+             if local_n1 == dir {
+-                let (extra1, extra2, extra_dist) = if dir == found_dir {
++                let reach = rounding(pos12, pfm1, pfm2, dir);
++                let (extra1, extra2, extra_dist, held) = if dir == found_dir {
+                     (
+                         p1,
+                         pos12.inverse_transform_point(p2_1),
+                         (p2_1 - p1).dot(local_n1),
++                        true,
+                     )
+                 } else {
++                    let within = reach / (16.0 * crate::math::DEFAULT_EPSILON) * 1.0e-6;
+                     let least2 = pfm2.local_support_point(local_n2);
+-                    (pos12 * least2 - local_n1 * dist, least2, dist)
++                    let before1 = pos12 * least2 - local_n1 * dist;
++                    if feature_holds(&feature1, local_n1, before1, within) {
++                        (before1, least2, dist, true)
++                    } else {
++                        let most1 = pfm1.local_support_point(local_n1);
++                        let before2 = pos12.inverse_transform_point(most1 + local_n1 * dist);
++                        if feature_holds(&feature2, local_n2, before2, within) {
++                            (most1, before2, dist, true)
++                        } else {
++                            (before1, least2, dist, false)
++                        }
++                    }
+                 };
+                 let deepest = manifold
+                     .points
+                     .iter()
+                     .fold(Real::MAX, |deepest, point| deepest.min(point.dist));
+-                if manifold.points.is_empty()
+-                    || extra_dist < deepest - rounding(pos12, pfm1, pfm2, dir)
+-                {
++                if manifold.points.is_empty() || (held && extra_dist < deepest - reach) {
+                     manifold.points.push(TrackedContact::new(
+                         extra1,
+                         extra2,

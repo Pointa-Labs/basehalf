@@ -55,6 +55,23 @@ function solverShape(shape: BaseHalfPhysicsShape): RAPIER.ColliderDesc | null {
 		case 'mesh': return RAPIER.ColliderDesc.trimesh(scaledPoints(shape.vertices), shape.triangles, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES);
 		case 'hull': return RAPIER.ColliderDesc.convexHull(scaledPoints(shape.points));
 		case 'pieces': return RAPIER.ColliderDesc.convexDecomposition(scaledPoints(shape.vertices), shape.triangles);
+		case 'hulls': {
+			// One shape of the parts that make a hull: Rapier takes the contacts of a shape's parts with another shape together where
+			// their normals agree, and holds the two by four points of them all (D230).
+			const parts: RAPIER.Shape[] = [];
+			for (const points of shape.parts) {
+				const part = new RAPIER.ConvexPolyhedron(scaledPoints(points), null);
+				const raw = part.intoRaw();
+				if (raw) {
+					raw.free();
+					parts.push(part);
+				}
+			}
+			if (parts.length < 2) {
+				return parts.length === 1 ? new RAPIER.ColliderDesc(parts[0]) : null;
+			}
+			return RAPIER.ColliderDesc.compound(parts, parts.map(() => ({ x: 0, y: 0, z: 0 })), parts.map(() => ({ x: 0, y: 0, z: 0, w: 1 })));
+		}
 		case 'ball': return RAPIER.ColliderDesc.ball(shape.radius * SCALE).setTranslation(shape.middle[0] * SCALE, shape.middle[1] * SCALE, shape.middle[2] * SCALE);
 		case 'box': return RAPIER.ColliderDesc.cuboid(shape.half[0] * SCALE, shape.half[1] * SCALE, shape.half[2] * SCALE).setTranslation(shape.middle[0] * SCALE, shape.middle[1] * SCALE, shape.middle[2] * SCALE).setRotation({ x: shape.turn[0], y: shape.turn[1], z: shape.turn[2], w: shape.turn[3] });
 		case 'cylinder': return RAPIER.ColliderDesc.cylinder(shape.half * SCALE, shape.radius * SCALE).setTranslation(shape.middle[0] * SCALE, shape.middle[1] * SCALE, shape.middle[2] * SCALE).setRotation({ x: shape.turn[0], y: shape.turn[1], z: shape.turn[2], w: shape.turn[3] });
@@ -236,8 +253,8 @@ class World implements IBaseHalfPhysicsWorld {
 			const shape = each.shape;
 			let collider = solverShape(shape);
 			// Points that make no hull, as a flat part, or a mesh that falls into no pieces: its hull, or its corners.
-			if (!collider && (shape.kind === 'hull' || shape.kind === 'pieces')) {
-				collider = RAPIER.ColliderDesc.convexHull(scaledPoints(shape.kind === 'hull' ? shape.points : shape.vertices));
+			if (!collider && (shape.kind === 'hull' || shape.kind === 'pieces' || shape.kind === 'hulls')) {
+				collider = RAPIER.ColliderDesc.convexHull(scaledPoints(shape.kind === 'hull' ? shape.points : shape.kind === 'pieces' ? shape.vertices : Float32Array.from(shape.parts.flatMap(part => Array.from(part)))));
 			}
 			if (!collider) {
 				continue;

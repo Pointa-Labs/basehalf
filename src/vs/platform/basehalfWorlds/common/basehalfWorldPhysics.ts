@@ -943,7 +943,7 @@ export class BaseHalfWorldPhysics {
 				// A solid that is not convex touches by its convex pieces, cut by its own faces: they hold its space and no other (D228).
 				const pieces = mesh.triangles.length / 3 <= EXACT_TRIANGLES_MOST ? baseHalfWorldConvexPieces(vertices, mesh.triangles, EXACT_PIECES_MOST) : undefined;
 				if (pieces) {
-					return pieces.map(points => ({ shape: { kind: 'hull' as const, points }, friction, sliding, bounce, elastic, object: info.object.name }));
+					return [{ shape: { kind: 'hulls' as const, parts: pieces }, friction, sliding, bounce, elastic, object: info.object.name }];
 				}
 				// One of too many faces for that touches by a shape that is near its solid: pieces found in a grid, or its hull.
 				shape = hull > 0 && volume < CONVEX_SHARE * hull && mesh.triangles.length / 3 <= PIECES_MOST ? { kind: 'pieces', vertices, triangles: mesh.triangles } : { kind: 'hull', points: vertices };

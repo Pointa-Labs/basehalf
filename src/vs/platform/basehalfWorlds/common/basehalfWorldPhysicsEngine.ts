@@ -24,6 +24,13 @@ export type BaseHalfPhysicsShape =
 	| { readonly kind: 'mesh'; readonly vertices: Float32Array; readonly triangles: Uint32Array }
 	/** The convex hull of points. */
 	| { readonly kind: 'hull'; readonly points: Float32Array }
+	/**
+	 * Convex hulls that together are one solid (D228), as one shape: the solver
+	 * takes the contacts of its parts with another shape together where they
+	 * share a normal, so that a solid of many parts that lies on a face is held
+	 * by four points of the whole of what it lies on, as a convex one is (D230).
+	 */
+	| { readonly kind: 'hulls'; readonly parts: readonly Float32Array[] }
 	/** The convex pieces of a closed mesh. */
 	| { readonly kind: 'pieces'; readonly vertices: Float32Array; readonly triangles: Uint32Array }
 	/** A ball, a box of its half sizes, and a cylinder along its own y of its half height, each about its middle, turned. */

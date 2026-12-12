@@ -68,7 +68,10 @@ not convex touches by convex pieces cut by its own faces, which hold its
 space and no other, and the notes say a body of too many faces for that
 which touched by a shape near it; D229: a solid stands on the whole of a
 face of more than four corners, and two shapes that meet for the first time
-touch by the normal that parts them most)
+touch by the normal that parts them most; D230: one scene said in several
+ways does one thing, checked by scenes made from numbers; a solid's pieces
+are one shape of the solver; a contact has no point where one of its shapes
+is not; and a contact that slides is rubbed against its slip)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
@@ -93,6 +96,7 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D227](../decisions.md#d227--the-engine-has-no-table-of-materials-an-object-gives-its-own-figures-and-the-report-says-what-stood-in-for-those-it-left-out-new-2026-12-07)
 [D228](../decisions.md#d228--a-moving-solid-touches-by-convex-pieces-cut-by-its-own-faces-and-the-report-says-a-body-that-touched-by-a-shape-near-it-new-2026-12-12)
 [D229](../decisions.md#d229--a-solid-stands-on-the-whole-of-a-face-of-more-than-four-corners-and-two-shapes-that-meet-for-the-first-time-touch-by-the-normal-that-parts-them-most-new-2026-12-12)
+[D230](../decisions.md#d230--one-scene-said-in-several-ways-does-one-thing-and-three-faults-that-six-hundred-scenes-showed-are-mended-new-2026-12-12)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -334,13 +338,22 @@ millimetres taken to metres:
   cap that is open below, is its floor and its four walls, each as thin as
   it is; a tube of 32 flat sides is 32 pieces. What stands 0.25 mm from the
   solid stands 0.25 mm from its pieces.
+  The pieces are one shape of the solver (D230), not a shape each: Rapier
+  takes the contacts of one shape's parts with another shape together where
+  their normals agree within 5 degrees, and holds the two by four points of
+  them all, as it holds a convex solid. As a shape each, a tube of 32 pieces
+  let go flat 3 mm above a table met it by 32 contacts at once, which the
+  solver's passes shared out unevenly: it landed turned by 1.2 degrees and
+  0.44 mm to the side.
 - **A moving solid of more than 4,000 triangles, or of more than 64 such
   pieces,** is not cut by its faces: a round hole drawn with 32 flats is 32
   pieces, so a plate of two such holes is cut and one of three is not. The
-  bound is what a run costs: each piece that lies on a floor adds a
-  hundredth of the time it runs for, on the machine it was measured on, so
-  a body of 64 pieces that lies flat still runs faster than its time. It
-  touches by a shape near its solid:
+  bound is what a run cost when it was set, with each piece a shape of its
+  own: each piece that lay on a floor added a hundredth of the time it ran
+  for. As one shape (D230) a piece adds some 0.14 hundredths, on the machine
+  it was measured on: 5 s of a plate of 63 pieces lying flat run in 0.43 s
+  where they took 3.1. The bound is as it was, and is to be measured again.
+  It touches by a shape near its solid:
   its convex hull, or, where it fills less than 0.8 of that hull, convex
   pieces found in a grid of 64 cells along its longest side. Such pieces
   do not lie on the solid's faces: those of a cap of 18.5 mm, in cells of
@@ -1888,6 +1901,38 @@ tolerance, is one more direction to look for a face's normal toward, and is
 the normal where no face is found. A contact that has the normal of a step
 before is found as before.
 
+The fourteenth, `0014-a-point-where-both-shapes-are.diff` (D230), is of
+parry, and mends the seventh. The seventh gives a contact one more point
+where a shape's deepest point lies deeper than every point its features
+give, as the lowest point of a tilted cylinder's rim does. Of a normal that
+is a face's, that point was the second shape's farthest point against the
+normal, with the spot of the first shape's plane straight before it, whether
+or not the first shape is there. A corner that hangs past the edge of the
+face it lies on is the deepest of its shape as soon as the shape tilts over
+that edge: a tube whose middle was 1 mm past a table's edge was held up by a
+point 1.66 mm past it, where there is no table. The point is one of the
+contact only where the spot before it lies on the first shape's feature, in
+its face, on its line, or at its point, to a millionth of the shapes' size.
+Where it does not, the first shape's own farthest point is asked the same
+way against the second's feature, and where neither holds there is no such
+point. A contact of no point at all keeps the one it had.
+
+The fifteenth, `0015-friction-against-the-slip.diff` (D230), is of Rapier's
+solver. A contact's friction is solved for the impulse that stops its slip,
+by the two tangents together, and where that is more than the normal force
+allows the contact slides. Rapier then cut that impulse to the size allowed
+and kept its direction, which is against the slip only where an impulse
+changes the slip alike along both tangents: under a body longer one way than
+the other it does not, and a box of 12 by 31 mm went 2 degrees to the side
+of the way down a slope of 39 degrees, toward its short side, 4 mm in 115,
+and one of 20 mm high 4 degrees. Coulomb's law gives a contact that slides
+an impulse of the size allowed against the slip that is left: `-s v`, with
+`v` the slip after it. With `K` the change of the slip for an impulse and
+`w` the slip with no impulse, `v = w - s K v`, so the impulse is `-s (1 + s
+K)^-1 w`, which grows with `s` from nothing to the impulse that stops the
+slip; `s` is found by halving, forty times. A contact that sticks is solved
+as it was.
+
 `patches/doubles/0001-bindings-in-doubles.diff` (D221) is applied after the
 bindings were written for double precision: the colours of Rapier's debug
 drawing, which stay single precision, given to JavaScript as doubles, and a
@@ -1998,6 +2043,11 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 - (D229) With the twelfth and thirteenth patches the module is 2,367,418
   bytes against 2,342,797. A run of nine keys on slides, whose shapes have
   faces of four corners, is the same in every figure of its report.
+- (D230) With the fourteenth and fifteenth patches the module is 2,372,770
+  bytes against 2,367,418. The scenes of six hundred numbers, each said in
+  up to twelve ways ([one scene said in several
+  ways](#one-scene-said-in-several-ways)), ran in 2 minutes on four cores
+  where they took 6 before the pieces of a solid were one shape.
 
 ## The laws it keeps
 
@@ -2083,6 +2133,86 @@ substep's size counts, but for a spring, whose force is the step's):
 This is a battery of scenes, not a proof: it shows what holds in these, and
 a scene that breaks one of them is added to it.
 
+## One scene said in several ways
+
+A law against its closed form shows one scene right. Most scenes have no
+closed form, and a fault shows in them only where someone happens to look:
+of the three faults D228 and D229 mended, none was found by a test. So the
+engine is held to one thing more (D230): one physical thing can be written
+in many ways, and what a run says of it may not depend on which. A scene
+that does one thing as it is written and another said another way shows a
+fault, without anyone knowing what the scene should do.
+
+`basehalfWorldSameScene.ts` makes a scene from a number: one or two solids
+on a table, each a box, a cylinder, a prism of three to eight sides, a cap
+open above or below, an angle, a plate with a round hole, a tube, or a ball,
+of a size, a mass, and a friction drawn from the number, in one of five
+families.
+
+- **Rest:** put on the table. It stays.
+- **Drop:** let go flat 0.5 to 3 mm above the table. It comes down by that
+  and stays.
+- **Slope:** the world's gravity turned 5 to 40 degrees down a direction. It
+  stays where the slope is under the angle of the two surfaces' mean
+  friction, and goes g (sin a − μ cos a) t² / 2 down the slope where it is
+  over.
+- **Stack:** one solid on another. Both stay.
+- **Edge:** its middle 1 to 5 mm within a table's edge, where it stays, or
+  as far beyond it, where it falls.
+
+The scene is run as it is written and held to its law, and run again said in
+each of these ways and held to what it did as written.
+
+- **Redrawn:** each solid by other steps: a box, a cylinder, or a prism as
+  two of half its height and the rest, a cap as its lid and its four walls,
+  an angle as its two plates cut the other way.
+- **Split:** each solid as several objects, each fixed to the first by `on`
+  with its share of the mass.
+- **Floor:** the table as two boxes side by side.
+- **Shifted, a quarter, turned, tilted:** the whole scene with its gravity
+  moved; turned a quarter about z; turned 37.3 degrees and moved; turned
+  about two axes and moved.
+- **Reordered:** the objects in the file's order turned about.
+- **A bystander:** a post, and a block on a slab of its own, 5 m away.
+- **Heavier:** every mass three times as great.
+- **Halved:** half the step.
+
+A body is where its law puts it within 0.05 mm, twice what its contacts give
+under what lies on it ([Limits](#limits), "A contact gives by the mass it
+moves"), and a hundredth of how far it went; said another way it is within
+the same of where it went as written, two hundredths at half the step. A
+body that falls from the table is held only to having fallen.
+
+**What the first six hundred scenes showed** (2026-12-12, on the engine of
+D229, each body then held within 0.02 mm): 163 differences in 65 scenes,
+with no run that failed.
+
+- **A tube whose middle was past the table's edge stayed** (8, one scene): a
+  contact point where there is no table. Mended by the fourteenth patch
+  ([Rapier, built from its source](#rapier-built-from-its-source)).
+- **A tube or a plate with a hole landed to the side, and slid off its
+  line** (55): its convex pieces were a shape each, with a contact each.
+  Mended: the pieces are one shape ([the shape that
+  touches](#the-shape-that-touches)).
+- **A box, a prism, a cap, or a plate slid to the side of the way down**
+  (some 35): friction not against the slip. Mended by the fifteenth patch.
+- **A body under a heavier one lay up to 0.12 mm into the table, and a ball
+  on a body that is free rolled up to 1.1 mm in a second** (59): a contact
+  gives by the mass it moves. Not mended ([Limits](#limits)).
+- **A plate with a hole or a tube went up to 6 hundredths less far over a
+  table of two boxes** (some 6): a solid of several pieces loses way over
+  the edges of a floor that is a mesh. Not mended ([Limits](#limits)).
+
+With the three mended the same six hundred, held within 0.02 mm still,
+showed 67 differences in 32 scenes: 58 of a body under another, 36 of them
+of a ball; 4 of pieces over a mesh; and 5 of a tube, a prism, or an angle
+that landed 0.02 to 0.04 mm to the side, which was not looked into. A body
+is now held within 0.05 mm, which is what a stack is held to (criterion 15),
+and what its contacts give: so held, the six hundred show 34 differences in
+15 scenes, 30 of a ball on a free body and 4 of pieces over a mesh. The
+check names those two as known limits and counts every other difference as a
+fault.
+
 ## Limits
 
 - A body is rigid. A moving solid of more than 4,000 triangles, or of more
@@ -2100,6 +2230,14 @@ a scene that breaks one of them is added to it.
   body that stands on a face of many corners is held by four of them that
   lie far apart, which is less than the face where its weight lies over the
   rest: not measured.
+- **A solid of several pieces over the edges of a mesh** (D230, found, not
+  fixed): a floor made of more than one step is a mesh of triangles. A
+  convex solid slides over the edges between its triangles as over a face. A
+  solid of several convex pieces does not: on a slope of 30 degrees a plate
+  with a round hole went 98.78 mm in 0.3 s across the line where a table's
+  two boxes meet, where the law and the same plate on a table of one box
+  give 106.00, and 105.20 along that line. A box on the same table went
+  106.00.
 - **A seam between two fixed objects** (D195, not fixed): a block that
   slides from one fixed object onto another catches on the edge of the
   second, though the two are flush. A body rests some micrometres into what
@@ -2330,6 +2468,16 @@ a scene that breaks one of them is added to it.
   2.4 N·m pushes against a block's corner, 54 N there, sinks some 5° into
   it, about 2° a newton-metre, where a push of 0.032 N·m left it within
   0.07°; it rings by some tenths of a degree as it is held.
+  Measured at rest (D230): a body lies 0.0024 mm into what it lies on for
+  each time its own weight that presses on it. A box of 10 g lies 0.0024 mm
+  into a table alone, 0.026 mm under 100 g, and one of 2 g 0.24 mm under 200
+  g and 1.18 mm under a kilogram. A body that is free gives unevenly under a
+  load that is off its middle and tilts by it: a ball put on a plate that
+  lies free on a table rolled 0.02 to 1.1 mm in a second in each of 12
+  scenes, where no figures of its material resist its rolling ([rolling
+  resistance](#rolling-resistance)). And a body that lies some micrometres
+  into its floor is what catches on the seam between two fixed objects,
+  below.
 - **A free body's sweep met the bodies jointed to it** (found merging D209
   and D210, fixed by D209's sixth patch, [Rapier, built from its
   source](#rapier-built-from-its-source)): a body that moves free is swept
@@ -2738,6 +2886,22 @@ a scene that breaks one of them is added to it.
     0.01 mm for 5 s on a slope of 20 degrees, and on one of 30 goes g (sin
     30 − 0.5 cos 30) t² / 2, 29.56 mm in 0.3 s, within 0.5%, straight down
     the slope.
+82. (D230) The scenes of the numbers 1 to 60, each run as it is written and
+    said in every other way its solids allow ([one scene said in several
+    ways](#one-scene-said-in-several-ways)): every body is where its law
+    puts it and where it went as written, within 0.05 mm, twice what its
+    contacts give, and a hundredth of how far it went, but for the
+    differences the check names as known limits.
+83. (D230) A tube of 29 mm across and 28 high with a bore of 7 mm radius,
+    its middle 1 mm past a table's edge, falls from the table within 0.6 s;
+    1 mm within the edge it stays within 0.01 mm.
+84. (D230) A tube of 18 mm across and 11 high with a bore of 4 mm radius,
+    let go flat 3 mm above a table, is 3 mm lower a second later within 0.01
+    mm and no more than 0.01 mm to the side.
+85. (D230) A box of 12 by 31 mm, 4.5 or 20 mm high, turned 0, 30, or 90
+    degrees, on a slope of 39 degrees down a direction 75 degrees from x
+    with a mean friction of 0.475, is where Coulomb's law puts it after 0.3
+    s, 114.8 mm down the slope, within 0.05 mm.
 
 ## Verification
 
@@ -2828,6 +2992,9 @@ a scene that breaks one of them is added to it.
   in 5 s, slid 42 mm in 5 s on the slope of 20 degrees, and fell with its
   middle 1 mm within the edge; the prism fell through the table from its
   middle.
+- One scene said in several ways (D230): criteria 82 to 85 in
+  `basehalfWorldSameScene.test.ts`, with the scenes and the ways in
+  `basehalfWorldSameScene.ts` beside it.
 - The shape a moving solid touches by (D228): criterion 80 in
   `basehalfWorldConvexPieces.test.ts`, the pieces of solids given as
   triangles, and in `basehalfWorldTouchShapes.test.ts`, each scene a world

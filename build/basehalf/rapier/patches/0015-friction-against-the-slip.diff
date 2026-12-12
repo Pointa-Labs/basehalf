@@ -1,0 +1,87 @@
+diff -ru a/src/dynamics/solver/contact_constraint/contact_constraint_element.rs b/src/dynamics/solver/contact_constraint/contact_constraint_element.rs
+--- a/src/dynamics/solver/contact_constraint/contact_constraint_element.rs	2026-12-12 18:35:55
++++ b/src/dynamics/solver/contact_constraint/contact_constraint_element.rs	2026-12-12 18:36:10
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0015-friction-against-the-slip.diff: the friction of a
++// contact that slides is against its slip, the size its normal force gives it.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a contact's rows keep what they give the bodies before each of a
+ // substep's two passes.
+ use crate::dynamics::solver::SolverVel;
+@@ -15,6 +17,59 @@
+ #[cfg(feature = "block-solver")]
+ pub(crate) const BLOCK_SOLVER_MIN_CONDITION: crate::math::Real = 0.01;
+ 
++/// BaseHalf (0015): the friction impulse of a contact, by Coulomb's law. `held` is the impulse that stops the slip, the
++/// one of a contact that sticks: it is the impulse where it is no greater than `limit`. Where it is greater the contact
++/// slides, and the law gives the impulse the size of `limit` against the slip that is left: `-s v`, with `v` the slip
++/// after it and `s` the number that makes its size `limit`. With `K` the change of the slip for an impulse (`k11`,
++/// `k22`, `k12`) and `w` the slip there would be with no impulse at all, `v = w - s K v`, so the impulse is
++/// `-s (1 + s K)^-1 w`, which grows with `s` from nothing to `held`: `s` is found by halving, as `u / ((1 - u) c)` for
++/// `u` from 0 to 1.
++///
++/// `held` cut to the size of `limit`, which this replaces, has the direction of `K^-1 w`: against the slip only where
++/// `K` is the same along both tangents. A box of 12 by 31 mm sliding down a slope went 2 degrees to the side of the
++/// way down, toward its short side, and one four times as high 4 degrees.
++#[cfg(feature = "dim3")]
++#[inline]
++fn sliding_impulse<N: ScalarType>(
++    k11: N,
++    k22: N,
++    k12: N,
++    dvel: [N; 2],
++    impulse: Vector2<N>,
++    held: Vector2<N>,
++    limit: N,
++) -> Vector2<N> {
++    let zero = N::zero();
++    let one = N::splat(1.0);
++    let slides = (held.x * held.x + held.y * held.y).simd_gt(limit * limit);
++    if !simba::simd::SimdBool::any(slides) {
++        return held;
++    }
++    let w0 = dvel[0] - (k11 * impulse.x + k12 * impulse.y);
++    let w1 = dvel[1] - (k12 * impulse.x + k22 * impulse.y);
++    let scale = k11.simd_max(k22);
++    let scale = scale.select(scale.simd_gt(zero), one);
++    let at = |u: N| {
++        let q = (one - u) * scale;
++        let (a, b, c) = (q + u * k11, q + u * k22, u * k12);
++        let inv = crate::utils::simd_inv(a * b - c * c);
++        [
++            -u * (b * w0 - c * w1) * inv,
++            -u * (a * w1 - c * w0) * inv,
++        ]
++    };
++    let (mut low, mut high) = (zero, one);
++    for _ in 0..40 {
++        let middle = (low + high) * N::splat(0.5);
++        let found = at(middle);
++        let over = (found[0] * found[0] + found[1] * found[1]).simd_gt(limit * limit);
++        high = middle.select(over, high);
++        low = low.select(over, middle);
++    }
++    let found = at((low + high) * N::splat(0.5));
++    Vector2::new(found[0].select(slides, held.x), found[1].select(slides, held.y))
++}
++
+ #[derive(Copy, Clone, Debug)]
+ pub(crate) struct ContactConstraintTangentPart<N: ScalarType> {
+     pub torque_dir1: [N::AngVector; DIM - 1],
+@@ -157,7 +212,7 @@
+                 let _disable_fe_except =
+                         crate::utils::DisableFloatingPointExceptionsFlags::
+                         disable_floating_point_exceptions();
+-                new_impulse.simd_cap_magnitude(limit)
++                sliding_impulse(k11, k22, k12, [dvel_0, dvel_1], self.impulse, new_impulse, limit)
+             };
+ 
+             let dlambda = new_impulse - self.impulse;
+@@ -694,7 +749,7 @@
+             let _disable_fe_except =
+                     crate::utils::DisableFloatingPointExceptionsFlags::
+                     disable_floating_point_exceptions();
+-            new_impulse.simd_cap_magnitude(limit)
++            sliding_impulse(k11, k22, k12, [dvel_0, dvel_1], self.impulse, new_impulse, limit)
+         };
+ 
+         let dlambda = new_impulse - self.impulse;

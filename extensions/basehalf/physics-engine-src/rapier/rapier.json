@@ -20,8 +20,8 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2367418,
-		"sha256": "240227207de3861c4f2c52982aae5ab0427c43e9ab2fab75fd340b3f6397fd44"
+		"bytes": 2372770,
+		"sha256": "97e08ff83e2dd0ae7d763a41c6dd08a481efca7448b1d18d160b78f52d7a1fbc"
 	},
 	"javascript": {
 		"file": "rapier.js",
@@ -42,6 +42,8 @@
 		"0011-normal-of-shapes-that-just-touch.diff": "7bedadbba692977bdf83222c360ca752ea7d8a7659bd6e7ea442282c7b3f52bd",
 		"0012-faces-of-more-than-four-corners.diff": "8ed059f4bbfacdf8cb2968e4c634dab9266dc9cbc69031f482d1b0fe6c2646b1",
 		"0013-normal-of-a-first-contact.diff": "a57456f1c1de5a08c45d25eea774bce25d1a0a129d87bd28c729cb1e6ac0447f",
+		"0014-a-point-where-both-shapes-are.diff": "05e182026a04bfe83abc02d34f2b8717d4bc42bb2dbb2f4599e11f85fa76cc90",
+		"0015-friction-against-the-slip.diff": "01a5c345e9e9ffeb05e043d57adfe552b706a4632dcf9b24fd305232a59a25f6",
 		"doubles/0001-bindings-in-doubles.diff": "fe01cd7e61ede9bdb7cb3e2d8e233f6b511b319822dfcd9d06527c53f7f3ad31"
 	},
 	"sources": {
