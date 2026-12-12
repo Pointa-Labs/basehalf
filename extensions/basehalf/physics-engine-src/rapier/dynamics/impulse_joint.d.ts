@@ -210,6 +210,11 @@ export declare class UnitImpulseJoint extends ImpulseJoint {
      * @param friction - the most force along a slide, or torque about a hinge; 0 for none.
      */
     setFriction(friction: number): void;
+    /**
+     * BaseHalf (0017): the impulse the end of the joint's degree of freedom gave it in the last substep of the last step,
+     * in the world's units: more than 0 at its upper end, less than 0 at its lower, and 0 where neither end holds it.
+     */
+    limitImpulse(): number;
     configureMotorVelocity(targetVel: number, factor: number): void;
     configureMotorPosition(targetPos: number, stiffness: number, damping: number): void;
     configureMotor(targetPos: number, targetVel: number, stiffness: number, damping: number): void;

@@ -1,0 +1,82 @@
+diff -ru a/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs b/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs
+--- a/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs	2026-12-13 00:53:28
++++ b/src/dynamics/solver/joint_constraint/joint_velocity_constraint.rs	2026-12-13 00:53:42
+@@ -3,6 +3,8 @@
+ // orthogonalized against the locked axes, and an armature is solved with the rows of its degree of freedom.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0009-time-symmetric-step.diff: a row keeps its push to its place apart from its force, and gives
+ // what the solve of a group's joints together asks of it.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0017-the-force-of-a-joints-end.diff: a motor pushes into
++// its joint's end, which holds it.
+ use crate::dynamics::solver::SolverVel;
+ use crate::dynamics::solver::joint_constraint::{AngularLimitParams, JointConstraintHelper};
+ use crate::dynamics::{
+@@ -265,14 +267,13 @@
+                 len += 1;
+             }
+             if motor_axes & (1 << i) != 0 {
+-                let limits = if i < DIM && limit_axes & (1 << i) != 0 {
+-                    Some([joint.limits[i].min, joint.limits[i].max])
+-                } else {
+-                    None
+-                };
++                // BaseHalf (0017): the motor is given no limits. Rapier's motor of a slide slowed its target to what would bring
++                // it to its end in the substep, so its push faded to nothing as it came there, and a friction held it short of
++                // its end, pushing it with nothing; a hinge's motor was given none. Each motor pushes into its end with what it
++                // gives, and the end's row, last, holds it there.
+                 out[len] = along(
+                     &joint.motors[i].motor_params(params.dt * 0.5),
+-                    limits,
++                    None,
+                     WritebackId::Motor(i),
+                 );
+                 len += 1;
+diff -ru a/typescript/src/dynamics/impulse_joint.rs b/typescript/src/dynamics/impulse_joint.rs
+--- a/typescript/src/dynamics/impulse_joint.rs	2026-12-13 00:49:22
++++ b/typescript/src/dynamics/impulse_joint.rs	2026-12-13 00:49:53
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: the armature and
+ // the friction of a joint's degree of freedom are set from JavaScript.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0017-the-force-of-a-joints-end.diff: what a joint's end
++// gave it is read from JavaScript.
+ use crate::dynamics::{RawImpulseJointSet, RawJointAxis, RawJointType, RawMotorModel};
+ use crate::math::{RawRotation, RawVector};
+ use crate::utils::{self, FlatHandle};
+@@ -226,6 +228,12 @@
+         self.map_mut(handle, |j| {
+             j.data.set_friction(axis.into(), friction);
+         })
++    }
++
++    /// BaseHalf (0017): the impulse the end of a degree of freedom gave it in the last substep of the last step: more than 0
++    /// at its upper end, less than 0 at its lower, and 0 where neither holds it.
++    pub fn jointLimitImpulse(&self, handle: FlatHandle, axis: RawJointAxis) -> f32 {
++        self.map(handle, |j| j.data.limits[axis as usize].impulse)
+     }
+ 
+     /*
+diff -ru a/typescript/src.ts/dynamics/impulse_joint.ts b/typescript/src.ts/dynamics/impulse_joint.ts
+--- a/typescript/src.ts/dynamics/impulse_joint.ts	2026-12-13 00:49:22
++++ b/typescript/src.ts/dynamics/impulse_joint.ts	2026-12-13 00:49:53
+@@ -1,5 +1,7 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0004-joint-armature-and-friction.diff: a unit joint's
+ // armature and friction.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0017-the-force-of-a-joints-end.diff: what a unit
++// joint's end gave it.
+ import {Rotation, Vector, VectorOps, RotationOps, scratchBuffer} from "../math";
+ import {
+     RawGenericJoint,
+@@ -388,6 +390,14 @@
+      */
+     public setFriction(friction: number) {
+         this.rawSet.jointSetFriction(this.handle, this.rawAxis(), friction);
++    }
++
++    /**
++     * BaseHalf (0017): the impulse the end of the joint's degree of freedom gave it in the last substep of the last step,
++     * in the world's units: more than 0 at its upper end, less than 0 at its lower, and 0 where neither end holds it.
++     */
++    public limitImpulse(): number {
++        return this.rawSet.jointLimitImpulse(this.handle, this.rawAxis());
+     }
+ 
+     public configureMotorVelocity(targetVel: number, factor: number) {

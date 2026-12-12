@@ -10,7 +10,7 @@ import { BaseHalfWorldProfile } from '../../basehalfWorlds/common/basehalfWorldF
 import { BaseHalfWorldOutlineError } from '../../basehalfWorlds/common/basehalfWorldOutlines.js';
 import { IBaseHalfWorldSharedFiles } from '../../basehalfWorlds/common/basehalfWorldShared.js';
 import { BASEHALF_BOARD_DEFAULT_RULES, BASEHALF_BOARD_DEFAULT_THICKNESS, BASEHALF_BOARD_FORMAT_VERSION, BASEHALF_BOARD_MOST_NETS, BASEHALF_BOARD_MOST_PARTS, BASEHALF_BOARD_MOST_POURS, BASEHALF_BOARD_POUR_CLEARANCE, BASEHALF_BOARD_POUR_THERMAL, BASEHALF_BOARD_POUR_WIDTH, BaseHalfBoardFootprintLibrary, BaseHalfBoardReading, BaseHalfBoardSide, BaseHalfBoardVec2, IBaseHalfBoardFootprint, IBaseHalfBoardFootprintPad, IBaseHalfBoardHole, IBaseHalfBoardNet, IBaseHalfBoardNetPin, IBaseHalfBoardPart, IBaseHalfBoardPour, IBaseHalfBoardRules, IBaseHalfBoardThermal } from './basehalfBoardFormat.js';
-import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR } from './basehalfBoardActuators.js';
+import { BASEHALF_BOARD_ACTUATOR_FIELDS, BASEHALF_BOARD_ACTUATOR_MODELS, BASEHALF_BOARD_MICROSTEPS, BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO } from './basehalfBoardActuators.js';
 import { baseHalfBoardSaturationOhms } from './basehalfBoardDiode.js';
 import { BASEHALF_BOARD_BRIDGE_ONE, BASEHALF_BOARD_BRIDGE_TWO, BASEHALF_BOARD_CHIPS, BASEHALF_BOARD_CHIP_SUPPLY, BASEHALF_BOARD_DISPLAY_BUS_PINS, BASEHALF_BOARD_FLASH_MOST, BASEHALF_BOARD_I2C_ADDRESS_LEAST, BASEHALF_BOARD_I2C_ADDRESS_MOST, BASEHALF_BOARD_MODEL_PINS, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardSensorQuantity, IBaseHalfBoardAddressPin, IBaseHalfBoardAddressPins, IBaseHalfBoardBody, baseHalfBoardAddressPins } from './basehalfBoardCircuit.js';
 import { baseHalfBoardTimeText } from './basehalfBoardRegisterCount.js';
@@ -1448,7 +1448,13 @@ class BoardReader extends BaseHalfWorldFileReader {
 			}
 			case 'servo': {
 				// Under physics, its stall torque and its rotor through its gears in g·cm^2 (D193); its dead band in microseconds, which may be 0 (D214).
-				const given = figures(['angle', 'speed', 'amps', 'torque', 'inertia', 'mass', 'deadBand'], ['deadBand']);
+				// Its motor's currents at the voltage its figures are given at, and its electronics' at rest (D236): what turns it with
+				// nothing on it is less than what it draws held.
+				const given = figures(['angle', 'speed', 'volts', 'stall', 'noLoad', 'idle', 'torque', 'inertia', 'mass', 'deadBand'], ['deadBand', 'noLoad', 'idle']);
+				const stall = given.stall ?? BASEHALF_BOARD_SERVO.stall, noLoad = given.noLoad ?? BASEHALF_BOARD_SERVO.noLoad;
+				if (!wrong && !(noLoad < stall)) {
+					return this.fail(`${path}.${given.noLoad !== undefined ? 'noLoad' : 'stall'}`, fields!.get(given.noLoad !== undefined ? 'noLoad' : 'stall')!, `A servo draws less turning with nothing on it than held: its "noLoad" of ${noLoad} A is not below its "stall" of ${stall} A.`);
+				}
 				const pulseNode = fields?.get('pulse');
 				const pulse = pulseNode ? this.vec2(pulseNode, `${path}.pulse`) : undefined;
 				if (pulseNode && pulse && !(pulse[0] > 0 && pulse[1] > pulse[0])) {

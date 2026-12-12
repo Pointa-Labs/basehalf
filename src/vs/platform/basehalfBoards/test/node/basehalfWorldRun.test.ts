@@ -9,6 +9,7 @@ import { IBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldForm
 import { IBaseHalfWorldPhysicsEngine } from '../../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { readBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldReader.js';
 import { loadBaseHalfWorldPhysics } from '../../../basehalfWorlds/node/basehalfWorldPhysicsLoader.js';
+import { baseHalfBoardServoFigures } from '../../common/basehalfBoardActuators.js';
 import { BaseHalfBoardModel, IBaseHalfBoardCircuit } from '../../common/basehalfBoardCircuit.js';
 import { BaseHalfBoardChipMaker } from '../../common/basehalfBoardRun.js';
 import { BaseHalfWorldRunError, IBaseHalfWorldRunBoard, IBaseHalfWorldRunOptions, IBaseHalfWorldRunReport, IBaseHalfWorldRunRequest, runBaseHalfWorld as runWorld, startBaseHalfWorldRun as startRun } from '../../common/basehalfWorldRun.js';
@@ -369,7 +370,7 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 		assert.ok(encoder.end > 12 && encoder.end < 13.4, String(encoder.end));
 	});
 
-	test('a servo commanded past the end of its arm\'s joint holds there, straining: the finding "stalled", by its end', () => {
+	test('a servo commanded past the end of its arm\'s joint holds there, straining: the finding "stalled", by its end (criterion 91)', () => {
 		const board = circuitOf({
 			J1: supply,
 			U1: [chip, { VCC: '5V', GND: 'GND', PB1: 'SIG' }],
@@ -382,11 +383,16 @@ suite('BaseHalf boards: the run of a world, its boards played by a script (D182,
 			objects: [{ name: 'pcb', board: 'arm.board.json' }],
 			drives: [{ part: 'pcb.S1', joint: 'arm', per: 360 }]
 		}), [{ object: 'pcb', circuit: board, firmware }], played, { for: 0.3, presses: [] });
-		// From the middle of its travel, 90 degrees, with the arm at 45: 45 degrees more at its 600 a second, from 0.0024 s.
+		// From the middle of its travel, 90 degrees, with the arm at 45: 45 degrees more at the speed 5 V gives its motor with nothing
+		// on it, 628.5 a second (D236), from 0.0024 s.
 		assert.ok(Math.abs(report.joints['arm'].end - 90) < 0.05, String(report.joints['arm'].end));
-		// Its rotor of 3000 g·cm² gathers its speed in J ω / τ = 3e-4 × 10.47 / 0.18 = 17.5 ms: the arm reaches its end at 0.0948 s.
+		// Its rotor of 3000 g·cm² gathers its speed with its motor's time constant, J R / (Kt Ke) = 17.8 ms, and is that long behind:
+		// the arm reaches its end at 0.0918 s, and its end holds it there against its push and its gears' friction (D237).
+		const figures = baseHalfBoardServoFigures({ is: 'servo' });
+		const free = (5 - figures.noLoad * figures.ohms) / figures.perRadian * 180 / Math.PI;
+		const lag = 3e-4 * figures.ohms / (figures.torqueConstant * figures.perRadian);
 		const end = report.joints['arm'].ends!.find(each => Math.abs(each.end - 90) < 1e-9)!;
-		assert.ok(Math.abs(end.at - (0.0024 + 45 / 600 + 3e-4 * 600 * Math.PI / 180 / 0.18)) <= 0.002, JSON.stringify(report.joints['arm'].ends));
+		assert.ok(Math.abs(end.at - (0.0024 + 45 / free + lag)) <= 0.002, JSON.stringify(report.joints['arm'].ends));
 		assert.deepStrictEqual(report.findings.map(finding => [finding.kind, finding.where]), [['stalled', 'pcb.S1']]);
 		assert.match(report.findings[0].message, /the end of the joint "arm" at 90 holds it/);
 		assert.ok(Math.abs((report.boards['pcb'].actuators!['S1'] as { angle: number }).angle - 135) < 1e-3, JSON.stringify(report.boards['pcb'].actuators));

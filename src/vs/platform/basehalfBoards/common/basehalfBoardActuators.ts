@@ -37,8 +37,8 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 	// Under physics, its holding torque, the speed at which its torque falls to none, its rotor, and its detent torque (D193).
 	stepper: ['steps', 'microsteps', 'amps', 'inputVolts', 'torque', 'rpm', 'inertia', 'detent', 'mass'],
 	// Under physics, its stall torque and its rotor through its gears (D193); its dead band, the change of its pulse within which it
-	// does not move (D214).
-	servo: ['pulse', 'angle', 'speed', 'amps', 'torque', 'inertia', 'mass', 'deadBand'],
+	// does not move (D214); its motor's currents at its voltage, and its electronics' (D236).
+	servo: ['pulse', 'angle', 'speed', 'volts', 'stall', 'noLoad', 'idle', 'torque', 'inertia', 'mass', 'deadBand'],
 	// Its heat: the time it takes to switch, its junction's most, and the heat it takes (D191); its pulsed drain current and its
 	// width (D206); its body diode's drop at a current, its drain's breakdown voltage, and the energy it takes in one avalanche
 	// (D211).
@@ -60,9 +60,13 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
  * MotionKing's catalogue MK1301 Rev. 05 (p. 9, its 17HS4401), the driver's
  * draw of half an ampere and the speed of 1500 rpm at which its torque falls
  * to none round figures; a typical micro servo, its stall torque of
- * 1.8 kgf cm (0.1765 N m), its 0.1 s for 60 degrees, and its 9 g taken from
- * Tower Pro's SG90 page, its travel, draw, and rotor round figures, and its
- * pulse the widths most firmware sends for 0 and 180 degrees; a typical small
+ * 1.8 kgf cm (0.1765 N m), its 0.1 s for 60 degrees at 4.8 V, and its 9 g
+ * taken from Tower Pro's SG90 page, its motor's currents at 4.8 V, 650 mA
+ * held, 80 mA turning with nothing on it, and 5 mA at rest, those of a 9 g
+ * micro servo of the same speed, Makeblock's MB95026 (its specification,
+ * 4.1 to 4.5), since Tower Pro gives none (D236), its travel and rotor
+ * round figures, and its pulse the widths most firmware sends for 0 and 180
+ * degrees; a typical small
  * logic-level MOSFET, its gate's threshold and its on-resistance round
  * figures, its body diode's 0.7 V at 1 A and its drain's breakdown at 30 V the
  * AO3400A's (Alpha and Omega Semiconductor, AO3400A Rev. 3.1, July 2023,
@@ -77,7 +81,9 @@ export const BASEHALF_BOARD_ACTUATOR_FIELDS: Readonly<Record<typeof BASEHALF_BOA
 export const BASEHALF_BOARD_MOTOR = { volts: 6, rpm: 200, stall: 1, noLoad: 0.1, seconds: 0.05, winding: 0.0005, mass: 9.5 } as const;
 export const BASEHALF_BOARD_BRIDGE = { ohms: 0.18, diodeVolts: 0.8, diodeAmps: 1 } as const;
 export const BASEHALF_BOARD_STEPPER = { steps: 200, amps: 0.5, torque: 0.4, rpm: 1500, inertia: 54, detent: 0.022, mass: 280 } as const;
-export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, amps: 0.25, torque: 0.1765, inertia: 3000, mass: 9, deadBand: 10 } as const;
+export const BASEHALF_BOARD_SERVO = { pulse: [544, 2400] as readonly [number, number], angle: 180, speed: 0.1, volts: 4.8, stall: 0.65, noLoad: 0.08, idle: 0.005, torque: 0.1765, inertia: 3000, mass: 9, deadBand: 10 } as const;
+/** The key of the voltage a servo's turning makes against its motor's drive, among the values the solve of the currents takes (D236). */
+export const BASEHALF_BOARD_SERVO_TURNING = '#turning';
 /** A servo pushes with its stall torque from this far from where it is told, in degrees (docs/specs/world-physics.md, "A servo"). */
 export const BASEHALF_BOARD_SERVO_BAND = 5;
 export const BASEHALF_BOARD_MOSFET = { volts: 2.5, ohms: 0.05, diodeVolts: 0.7, diodeAmps: 1, drainVolts: 30 } as const;
@@ -180,9 +186,56 @@ export function baseHalfBoardStepperFigures(model: Extract<BaseHalfBoardModel, {
 	return { torque, rpm: model.rpm ?? BASEHALF_BOARD_STEPPER.rpm, rotor: (model.inertia ?? BASEHALF_BOARD_STEPPER.inertia) * 1e-7, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, detent: model.detent ?? BASEHALF_BOARD_STEPPER.detent };
 }
 
-/** A servo's figures under physics (docs/specs/world-physics.md, "A servo"): its stall torque in N·m, its speed at no load in degrees a second, its rotor through its gears in kg·m^2, and its travel in degrees. */
-export function baseHalfBoardServoFigures(model: Extract<BaseHalfBoardModel, { is: 'servo' }>): { readonly torque: number; readonly rate: number; readonly rotor: number; readonly travel: number } {
-	return { torque: model.torque ?? BASEHALF_BOARD_SERVO.torque, rate: 60 / (model.speed ?? BASEHALF_BOARD_SERVO.speed), rotor: (model.inertia ?? BASEHALF_BOARD_SERVO.inertia) * 1e-7, travel: model.angle ?? BASEHALF_BOARD_SERVO.angle };
+/** A servo's figures (docs/specs/world-running.md, "A servo"), each its own or a typical micro servo's (D196). */
+export interface IBaseHalfBoardServoFigures {
+	/** Its stall torque in N·m and its speed at no load in degrees a second, both at `volts`. */
+	readonly torque: number;
+	readonly rate: number;
+	/** Its rotor through its gears in kg·m^2, and its travel in degrees. */
+	readonly rotor: number;
+	readonly travel: number;
+	/** The voltage its data sheet gives its figures at, and its motor's currents there: held, turning with nothing on it, and its electronics' at rest. */
+	readonly volts: number;
+	readonly stall: number;
+	readonly noLoad: number;
+	readonly idle: number;
+	/** Its motor seen at its output shaft (D236): its winding's resistance, the volts its turning makes for a radian a second, its torque for an ampere, and its gears' friction. */
+	readonly ohms: number;
+	readonly perRadian: number;
+	readonly torqueConstant: number;
+	readonly friction: number;
+}
+
+/**
+ * A servo's figures (docs/specs/world-running.md, "A servo"): a DC motor
+ * behind its gears and its own bridge (D236), seen at its output shaft. Its
+ * winding is its `volts` over its `stall` current; its turning makes what
+ * is left of its `volts` at its speed at no load, beside its `noLoad`
+ * current's drop in its winding; its torque for an ampere is its stall
+ * torque over the current above `noLoad` at stall, which takes its gears'
+ * losses in, and its gears' friction is what `noLoad` turns into torque.
+ */
+export function baseHalfBoardServoFigures(model: Extract<BaseHalfBoardModel, { is: 'servo' }>): IBaseHalfBoardServoFigures {
+	const torque = model.torque ?? BASEHALF_BOARD_SERVO.torque, rate = 60 / (model.speed ?? BASEHALF_BOARD_SERVO.speed);
+	const volts = model.volts ?? BASEHALF_BOARD_SERVO.volts, stall = model.stall ?? BASEHALF_BOARD_SERVO.stall, noLoad = model.noLoad ?? BASEHALF_BOARD_SERVO.noLoad;
+	const ohms = volts / stall;
+	const perRadian = (volts - noLoad * ohms) / (rate * Math.PI / 180);
+	const torqueConstant = torque / (stall - noLoad);
+	return {
+		torque, rate, rotor: (model.inertia ?? BASEHALF_BOARD_SERVO.inertia) * 1e-7, travel: model.angle ?? BASEHALF_BOARD_SERVO.angle,
+		volts, stall, noLoad, idle: model.idle ?? BASEHALF_BOARD_SERVO.idle, ohms, perRadian, torqueConstant, friction: torqueConstant * noLoad
+	};
+}
+
+/**
+ * How hard a servo's own loop drives its motor (docs/specs/world-physics.md,
+ * "A servo", D236): nothing within its dead band of where it is told, and
+ * beyond it in proportion to how far beyond, all of its supply from
+ * {@link BASEHALF_BOARD_SERVO_BAND} degrees beyond; from -1 to 1.
+ */
+export function baseHalfBoardServoDrive(off: number, band: number): number {
+	const beyond = Math.sign(off) * Math.max(0, Math.abs(off) - band);
+	return Math.max(-1, Math.min(1, beyond / BASEHALF_BOARD_SERVO_BAND));
 }
 
 /**
@@ -306,8 +359,11 @@ export interface IBaseHalfBoardRunWorld {
 /** What an actuator does in a world, as its physics has it at a step: how far it turned from the start in turns, its speed in turns a second, and whether it is driven and stands, held. */
 export interface IBaseHalfBoardActuatorMotion {
 	readonly turns: number;
+	/** In turns a second. */
 	readonly speed: number;
 	readonly held: boolean;
+	/** A servo's: how hard its loop drives its motor, from -1 to 1 (D236). */
+	readonly drive?: number;
 	/** Since when it stands while it is driven, where it is held (D195). */
 	readonly since?: number;
 }
@@ -412,8 +468,12 @@ interface IServo {
 	readonly travel: number;
 	/** Its dead band, in degrees of its travel: it drives only while it stands farther than this from where it is told (D214). */
 	readonly band: number;
-	/** Degrees a second. */
-	readonly rate: number;
+	readonly figures: IBaseHalfBoardServoFigures;
+	/** The voltage of its supply as it was last followed, where the currents are worked out (D236). */
+	volts: number | undefined;
+	/** How hard its loop drives its motor, from -1 to 1, and how fast its output turns, in radians a second (D236). */
+	drive: number;
+	speed: number;
 	angle: number;
 	target: number | undefined;
 	turns: number;
@@ -474,7 +534,7 @@ export class BaseHalfBoardActuators {
 				this.steppers.push({ part, steps: model.steps ?? BASEHALF_BOARD_STEPPER.steps, microsteps: model.microsteps, high: false, last: 0, turns: 0, forward: 0, back: 0, ignored: 0, lost: 0, stepping: model.microsteps ?? 1, previous: undefined, shortest: undefined });
 			} else if (model.is === 'servo') {
 				const travel = model.angle ?? BASEHALF_BOARD_SERVO.angle;
-				this.servos.push({ part, pulse: model.pulse ?? BASEHALF_BOARD_SERVO.pulse, travel, band: baseHalfBoardServoBand(model), rate: 60 / (model.speed ?? BASEHALF_BOARD_SERVO.speed), angle: travel / 2, target: undefined, turns: 0, high: false, rose: undefined, pulses: 0, width: undefined, held: 0, pushing: false, pushingSince: undefined, stalls: new Spans(STALL_JOIN), followed: 0 });
+				this.servos.push({ part, pulse: model.pulse ?? BASEHALF_BOARD_SERVO.pulse, travel, band: baseHalfBoardServoBand(model), figures: baseHalfBoardServoFigures(model), volts: undefined, drive: 0, speed: 0, angle: travel / 2, target: undefined, turns: 0, high: false, rose: undefined, pulses: 0, width: undefined, held: 0, pushing: false, pushingSince: undefined, stalls: new Spans(STALL_JOIN), followed: 0 });
 			} else if (model.is === 'bridge') {
 				this.bridges.push(part);
 			} else if (model.is === 'potentiometer') {
@@ -606,6 +666,7 @@ export class BaseHalfBoardActuators {
 			// Every command is taken: its dead band is a band of its error, within which it does not drive (D214).
 			const resting = !this.servoDrives(servo);
 			servo.target = target;
+			this.servoMotion(servo);
 			// In a world its own loop pushes it there, which the world's physics follows (D193).
 			this.world?.command(servo.part.name, target, at);
 			changed = changed || (resting && this.servoDrives(servo));
@@ -663,10 +724,12 @@ export class BaseHalfBoardActuators {
 	 * in watts. A body takes its fans' loss at their speed over that time.
 	 * Answers whether what the currents take of them changed.
 	 */
-	follow(at: number, across: (part: string) => number | undefined, watts: (heater: string) => number | undefined = () => undefined): boolean {
+	follow(at: number, across: (part: string) => number | undefined, watts: (heater: string) => number | undefined = () => undefined, supplied: (part: IBaseHalfBoardCircuitPart) => number | undefined = () => undefined): boolean {
 		let changed = false;
 		for (const servo of this.servos) {
 			changed = this.followServo(servo, at) || changed;
+			// Its supply's voltage from now on, at which it turns until it is next followed (D236).
+			servo.volts = this.worked ? supplied(servo.part) : undefined;
 		}
 		const time = at - this.followed;
 		if (!(time > 0)) {
@@ -757,13 +820,16 @@ export class BaseHalfBoardActuators {
 			servo.stalls.set(pushing, since);
 			return was !== pushing;
 		};
+		const rate = this.servoRate(servo);
 		if (wanted === 0) {
+			this.servoMotion(servo);
 			return push(false, from);
 		}
-		if (servo.held !== 0 && Math.sign(wanted) === servo.held) {
+		if ((servo.held !== 0 && Math.sign(wanted) === servo.held) || !(rate > 0)) {
+			this.servoMotion(servo);
 			return push(true, from);
 		}
-		const by = Math.sign(wanted) * Math.min(Math.abs(wanted), servo.rate * time);
+		const by = Math.sign(wanted) * Math.min(Math.abs(wanted), rate * time);
 		const moved = by;
 		servo.angle = Math.abs(moved - wanted) < 1e-9 ? servo.target! - Math.sign(off) * servo.band : servo.angle + moved;
 		servo.turns += moved / 360;
@@ -773,15 +839,38 @@ export class BaseHalfBoardActuators {
 			servo.held = by > 0 ? 1 : -1;
 		}
 		push(held, held ? at : from);
+		this.servoMotion(servo);
 		return true;
+	}
+
+	/** How fast a servo alone on its board turns, in degrees a second: at the speed its supply gives with nothing on it, its figures' at their voltage where the currents are not worked out (D236). */
+	private servoRate(servo: IServo): number {
+		const figures = servo.figures;
+		return servo.volts === undefined ? figures.rate : Math.max(0, (servo.volts - figures.noLoad * figures.ohms) / figures.perRadian) * 180 / Math.PI;
+	}
+
+	/**
+	 * How a servo alone on its board drives its motor from now on, and how
+	 * fast it turns (D236): with all of its supply toward where it is told
+	 * while it stands beyond its dead band of it, at its speed, or held
+	 * against an end; and not at all within its band.
+	 */
+	private servoMotion(servo: IServo): void {
+		if (this.world) {
+			return;
+		}
+		const off = servo.target === undefined ? 0 : servo.target - servo.angle;
+		const way = Math.abs(off) > servo.band + 1e-9 ? Math.sign(off) : 0;
+		servo.drive = way;
+		servo.speed = way !== 0 && !(servo.held !== 0 && way === servo.held) ? way * this.servoRate(servo) * Math.PI / 180 : 0;
 	}
 
 	/**
 	 * What the solve of the currents takes of these parts now, by their
 	 * names: a motor's voltage of its turning against what drives it, a
-	 * potentiometer's wiper, 1 for a servo that moves or pushes against an
-	 * end and 0 for one at rest, and a thermistor's resistance as the circuit
-	 * is worked out with it.
+	 * potentiometer's wiper, how hard a servo's loop drives its motor and
+	 * the voltage its turning makes, and a thermistor's resistance as the
+	 * circuit is worked out with it.
 	 */
 	variables(): ReadonlyMap<string, number> {
 		const values = new Map<string, number>();
@@ -795,8 +884,10 @@ export class BaseHalfBoardActuators {
 		for (const [output, reads] of this.sensed) {
 			values.set(output, reads);
 		}
+		// How hard each servo's loop drives its motor, and the voltage its turning makes against it (D236).
 		for (const servo of this.servos) {
-			values.set(servo.part.name, this.servoDrives(servo) ? 1 : 0);
+			values.set(servo.part.name, servo.drive);
+			values.set(`${servo.part.name}${BASEHALF_BOARD_SERVO_TURNING}`, servo.speed * servo.figures.perRadian);
 		}
 		// A thermistor's resistance, which follows its body's temperature.
 		this.heat?.variables(values);
@@ -844,6 +935,9 @@ export class BaseHalfBoardActuators {
 		if (servo) {
 			const moving = this.servoDrives(servo);
 			servo.turns = motion.turns;
+			// How hard its loop drives its motor and how fast it turns, as the physics has them (D236).
+			servo.drive = motion.drive ?? 0;
+			servo.speed = motion.speed * 2 * Math.PI;
 			// It stands where the physics has it: within its dead band of where it is told it does not drive (D214).
 			servo.angle = servo.travel / 2 + motion.turns * 360;
 			if (motion.held && !servo.pushing) {

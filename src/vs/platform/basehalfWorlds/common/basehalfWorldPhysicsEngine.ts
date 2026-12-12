@@ -207,6 +207,13 @@ export interface IBaseHalfPhysicsWorld {
 	 */
 	friction(joint: number, friction: number): void;
 	/**
+	 * Whether an end of a joint held it in the last substep of the last step
+	 * (D237): the end gave it an impulse. A joint pressed against its end stands
+	 * there within what the solver leaves, some micro-radians short of it where
+	 * its friction is solved with it, and its end holds it all the same.
+	 */
+	endHeld(joint: number): boolean;
+	/**
 	 * Sets the torque (N·m) of a hinge, or the force (N) of a slide, that a
 	 * motor gives the rotor of a joint's armature, from the next step on until
 	 * it is set again (D209): it turns the rotor, and through the armature's

@@ -10,6 +10,7 @@ import { BaseHalfWorldPhysics, IBaseHalfWorldPhysicsMesh } from '../../../baseha
 import { IBaseHalfWorldPhysicsEngine } from '../../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { readBaseHalfWorld } from '../../../basehalfWorlds/common/basehalfWorldReader.js';
 import { loadBaseHalfWorldPhysics } from '../../../basehalfWorlds/node/basehalfWorldPhysicsLoader.js';
+import { baseHalfBoardServoFigures } from '../../common/basehalfBoardActuators.js';
 import { BaseHalfBoardModel } from '../../common/basehalfBoardCircuit.js';
 import { BaseHalfBoardChipMaker } from '../../common/basehalfBoardRun.js';
 import { IBaseHalfWorldRunReport, runBaseHalfWorld } from '../../common/basehalfWorldRun.js';
@@ -91,12 +92,13 @@ suite('BaseHalf boards: a world stays physical with light parts, its joints\' fr
 		const report = runBaseHalfWorld(gimbal, [{ object: 'pcb', circuit: servoBoard(), firmware }], pulses(script), { engine, meshes: meshesOfBoxes(objects) }, { for: 4.4, presses: [] }, { every: 0.01 });
 		assertPhysical(report);
 		const at = (joint: string, seconds: number) => report.joints[joint].samples[Math.round(seconds / 0.01)];
-		// Each servo turns its joint to where it is told within 0.1 s at its 600 degrees a second, and stands there within its dead band
-		// and the droop of its loop against its joint's friction (D214): its band is 10 µs of the 1000 of its 180 degrees, 1.8 degrees,
-		// and beyond the band its push grows to its stall torque of 0.1765 N·m over 5 degrees, so the friction of 0.01 N·m holds it up to
-		// 0.01 / 0.1765 × 5 = 0.28 degrees beyond. Its rotor may carry it on past its band, into its joint's end at 20 degrees, where it
-		// stands as its push meets the friction.
-		const bandAndDroop = 10 / 1000 * 180 + 0.01 / 0.1765 * 5;
+		// Each servo turns its joint to where it is told within 0.1 s at the 629 degrees a second 5 V gives its motor (D236), and stands
+		// there within its dead band and the droop of its loop against its joint's friction and its gears' (D214): its band is 10 µs of
+		// the 1000 of its 180 degrees, 1.8 degrees, and beyond the band its push grows over 5 degrees to the torque it holds on 5 V,
+		// 0.2097 N·m, so the friction of 0.01 N·m and its gears' 0.0248 hold it up to 0.0348 / 0.2097 × 5 = 0.83 degrees beyond. Its
+		// rotor may carry it on past its band, into its joint's end at 20 degrees, where it stands as its push meets the friction.
+		const figures = baseHalfBoardServoFigures({ is: 'servo' });
+		const bandAndDroop = 10 / 1000 * 180 + (0.01 + figures.friction) / (figures.torqueConstant * 5 / figures.ohms) * 5;
 		for (const [joint, seconds, told] of [['jx', 0.7, 18], ['jx', 1.3, 18], ['jy', 2.1, 9], ['jx', 2.5, 0], ['jy', 2.5, 9], ['jx', 3.1, -18], ['jy', 3.1, -9], ['jx', 3.7, 9], ['jy', 3.7, 9], ['jx', 4.3, 0], ['jy', 4.3, 0]] as const) {
 			assert.ok(Math.abs(at(joint, seconds) - told) <= bandAndDroop, `${joint} at ${seconds} s: ${at(joint, seconds)} where told ${told}`);
 		}

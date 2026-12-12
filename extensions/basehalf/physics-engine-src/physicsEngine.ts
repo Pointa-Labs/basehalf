@@ -346,6 +346,11 @@ class World implements IBaseHalfPhysicsWorld {
 		this.joints[joint].setFriction(friction * (this.slides[joint] ? SCALE : SCALE * SCALE));
 	}
 
+	endHeld(joint: number): boolean {
+		// The impulse its end's row gave it, of the solver's patch 0017: more than 0 at its upper end, less at its lower (D237).
+		return this.joints[joint].limitImpulse() !== 0;
+	}
+
 	armatureTorque(joint: number, torque: number): void {
 		// A slide's force times `SCALE`, a hinge's torque times its square, as its armature's units are (D209).
 		this.joints[joint].setArmatureTorque(torque * (this.slides[joint] ? SCALE : SCALE * SCALE));

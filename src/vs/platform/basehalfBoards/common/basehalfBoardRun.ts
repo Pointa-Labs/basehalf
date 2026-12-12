@@ -1801,7 +1801,12 @@ export function startBaseHalfBoardRun(board: IBaseHalfBoardCircuit, firmware: Ui
 			if (natural && actuators.follows) {
 				// A motor turns by the current its winding carried since it was last followed (D187).
 				const at = now();
-				actuators.follow(at, part => currents?.motor(part, at), part => currents?.heater(part));
+				// A servo turns, and draws, by the voltage of its VCC over its GND (D236).
+				actuators.follow(at, part => currents?.motor(part, at), part => currents?.heater(part), part => {
+					const plus = part.nodes.get('VCC') ?? baseHalfBoardLoneNode(part.name, 'VCC'), minus = part.nodes.get('GND') ?? baseHalfBoardLoneNode(part.name, 'GND');
+					const vcc = currents?.volts(plus, at), gnd = currents?.volts(minus, at);
+					return vcc !== undefined && gnd !== undefined && currents!.joined(plus, minus) ? vcc - gnd : undefined;
+				});
 				currents?.followed(at);
 				if (steady) {
 					sample(now(), followedActuators);

@@ -121,7 +121,11 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 			assume('pulse', model.pulse, `${BASEHALF_BOARD_SERVO.pulse[0]} to ${BASEHALF_BOARD_SERVO.pulse[1]} microseconds for the ends of its travel: the widths most firmware sends`);
 			assume('angle', model.angle, `${BASEHALF_BOARD_SERVO.angle} degrees of travel: a typical micro servo's`);
 			assume('speed', model.speed, `${BASEHALF_BOARD_SERVO.speed} s for 60 degrees: a typical micro servo's`);
-			assume('amps', model.amps, `${amps(BASEHALF_BOARD_SERVO.amps)} drawn while it moves: a typical micro servo's`, worked);
+			// Its motor's currents at the voltage of its figures, by which it draws from its VCC and turns at its voltage (D236).
+			assume('volts', model.volts, `${BASEHALF_BOARD_SERVO.volts} V, at which its torque, its speed, and its currents are given: a typical micro servo's`, worked);
+			assume('stall', model.stall, `${amps(BASEHALF_BOARD_SERVO.stall)} held: a typical micro servo's`, worked);
+			assume('noLoad', model.noLoad, `${amps(BASEHALF_BOARD_SERVO.noLoad)} turning with nothing on it: a typical micro servo's`, worked);
+			assume('idle', model.idle, `${amps(BASEHALF_BOARD_SERVO.idle)} at rest: a typical micro servo's`, worked);
 			assume('torque', model.torque, `${BASEHALF_BOARD_SERVO.torque} N m of stall torque: a typical micro servo's`, world);
 			assume('inertia', model.inertia, `${BASEHALF_BOARD_SERVO.inertia} g cm^2 of its rotor through its gears: a typical micro servo's`, world);
 			// The change of its pulse within which it does not drive (D214).

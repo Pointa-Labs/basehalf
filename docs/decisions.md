@@ -14867,3 +14867,61 @@ speed and then braked turns 0.35 turns in the next 0.25 s, against 0.69 coasting
 through a sink and the other output's clamp while its turning makes more than their two drops; a bridge whose `VCC`
 nothing powers is `no power` there; the reader's refusals.
 
+## D236 — A servo is a DC motor behind its gears and its own bridge: its torque, its speed, and its current follow its supply and its load (NEW, 2026-12-13)
+
+**Asked.** The round of the laws of electricity (D234): "我们现在要做的是电学的物理规律".
+
+**Found.** A servo pushed with its stall torque `torque` and turned at its `speed` whatever its supply, and drew a fixed
+`amps`, 0.25 A unless given, while it drove, and nothing at rest. So a servo on 3.3 V lifted what it lifts on 6 V, and a
+servo held against its load drew 0.25 A from any supply: a supply with a resistance never sagged under its stall, which
+is how a servo on a weak supply resets the board beside it. A servo is a DC motor behind gears and a bridge its own
+loop drives (D195): what it holds, how fast it turns, and what it draws follow the voltage across it and its load. A
+typical 9 g micro servo, the MB95026 as its seller lists it, draws 5 mA at rest, 80 mA turning with nothing on it, and
+650 mA held at 4.8 V, and 100 and 750 mA at 6 V, where it holds 1.7 kg·cm against 1.3.
+
+**Decision.**
+- A servo's figures are its data sheet's at `volts` (4.8 unless given): `torque`, `speed`, and its currents `stall`
+  (0.65 A), `noLoad` (0.08 A), and `idle` (0.005 A). `amps` is no field of a servo.
+- From them, its motor at its horn: its winding `volts / stall`; what its turning makes for a radian a second,
+  `volts` less `noLoad` over its winding, over its speed with nothing on it; its torque for an ampere, `torque` over
+  `stall` less `noLoad`; its gears' friction, that times `noLoad`.
+- Its loop drives its own bridge: a share of its supply in proportion to how far it stands beyond its dead band, all of
+  it from 5 degrees beyond, and its winding's ends held together within its band.
+- In the circuit, its electronics are a resistance that draws `idle` at its supply, and while its loop drives, its
+  motor is a source across `VCC` and `GND` of what its turning makes over that share, behind its winding over that
+  share squared: so it draws the share of its winding's current that its bridge takes from its supply.
+- In a world, its motor pushes its joint at the voltage of its `VCC` over its `GND` as the run has it then; a board alone
+  turns it at the speed its supply gives its motor with nothing on it.
+- The reader refuses a `noLoad` not below its `stall`; the figures it takes unless given are said as assumed.
+
+**Checked.** `basehalfWorldServoMotor.test.ts`, criterion 90: by these figures a micro servo holds 0.21 N·m on 5 V and
+0.14 on 3.3 V, and lifts an arm of 500 g at 30 mm on 5 V that it cannot lift on 3.3 V; pushed into its joint's end on
+3.3 V it draws 3.3 V over its 7.4 ohms and its 5 mA; behind a supply of 4 ohms it draws 5 V over 11.4 ohms and no longer
+lifts the arm. A board's servo alone on 5 V turns at 629 degrees a second, drawing 85 mA. The law gives the MB95026's
+6 V figures from its 4.8 V ones within what its seller lists: 0.81 A held against 0.75, and 1.67 kg·cm against 1.7;
+its speed with nothing on it, 0.078 s for 60 degrees against 0.09, is the one figure the law makes faster than it lists,
+by the friction that grows with speed, which the engine's motors do not yet keep.
+
+## D237 — A motor pushes into its joint's end, and a joint stands at its end where its end holds it (NEW, 2026-12-13)
+
+**Asked.** The round of the laws of electricity (D234): "我们现在要做的是电学的物理规律". D236 gave a servo its gears'
+friction, and a servo told past the end of a joint that moves no body no longer came to the end.
+
+**Found.** It stood 2.6 micro-radians short of the end, still, with its loop driving all of its supply, and the run did
+not give the end in the joint's `ends`. Its end gave it no impulse: the end did not hold it. A joint that moves no body
+is its actuator's rotor on a slide, and Rapier gives a slide's motor its joint's limits: it slows the motor's target to
+the speed that would bring the joint to its end in the substep, so the motor's push fades to nothing as the joint comes
+there, and the friction, solved after the motor, held it short. A hinge's motor is given no limits and pushed into its
+end. So a DC motor or a stepper on a slide pushed nothing into its end, where a stall at a joint's end is the force of
+the end (world physics, "Problem").
+
+**Decision.**
+- `0017-the-force-of-a-joints-end.diff`: no motor row is given limits. Each pushes into its joint's end with what it
+  gives, and the end's row, solved last, holds it, as patch 0004's order meant.
+- The same patch gives JavaScript the impulse a joint's end gave it in the last substep. A joint stands at its end
+  within a millionth of its range of it, as before, or where its end holds it: the run's `ends`, and what holds an
+  actuator in its findings.
+
+**Checked.** The servo of `basehalfWorldRun.test.ts`, criterion 91: told past the end of a joint that moves no body, it
+comes to the end at 0.092 s, where its motor's law puts it, the run gives the end in `ends`, and the finding `stalled`
+says the end holds it. The module is 2,384,380 bytes.

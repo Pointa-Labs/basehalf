@@ -115,7 +115,7 @@ export const BASEHALF_AGENT_RUNNING_BOARD_SECTION: readonly string[] = [
 	'',
 	'| `is` | Pins it needs | Fields | What it draws unless given |',
 	'| --- | --- | --- | --- |',
-	'| `supply` | those of `volts`, and the two of `cc` | `volts`, `ohms`, `amps`, `capacity`, `cc`, `ccDetects`, `henries`, `pulse`, `pulseSeconds` | it gives current; `amps` is the most it gives for good, `henries` its lead\'s inductance, `pulse` the most it gives in a pulse of `pulseSeconds` |',
+	'| `supply` | those of `volts`, and the two of `cc` | `volts`, `ohms`, `amps`, `capacity`, `cc`, `ccDetects`, `henries`, `pulse`, `pulseSeconds` | it gives current, which comes back to its own pin at 0 V: `volts` has one, and the others\' voltages are over it; a part reads its pins over its own `GND`, so a part on one supply follows a part on another only where their `GND`s are joined; `amps` is the most it gives for good, `henries` its lead\'s inductance, `pulse` the most it gives in a pulse of `pulseSeconds` |',
 	'| `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`, `amps`, `dropout`, `dropoutLeast`, `quiescent`, `watts`, `junction`, `enable`, `enableVolts`, `inputVolts` | `quiescent`, 0.055 mA, while it gives |',
 	'| `resistor` | pads 1 and 2 | `ohms` (or its `value`), `watts` | what its ohms let through |',
 	'| `led` | `A`, `K` | `volts`, `amps` | what its curve lets through; `amps`, its most, is 20 mA |',

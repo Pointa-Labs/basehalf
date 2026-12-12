@@ -6954,7 +6954,8 @@ A row not yet kept is the next round's work, before any new part model
 - (D196) Some typical figures are round figures read from no data sheet: a
   typical small DC gear motor's winding, speed, and currents; a step
   driver's draw and the speed at which a stepper's torque falls to none; a
-  micro servo's travel, draw, and rotor; a small logic-level MOSFET's; a
+  micro servo's travel and rotor (its currents are a seller's list of a
+  9 g micro servo's since D236); a small logic-level MOSFET's; a
   small part's 1 mA. Each is said as assumed where a run takes it, and is
   to be taken from a data sheet of a common part of its kind.
 - (D196) A part file's figures are numbers: an expression of the board's

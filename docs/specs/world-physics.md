@@ -100,7 +100,9 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D229](../decisions.md#d229--a-solid-stands-on-the-whole-of-a-face-of-more-than-four-corners-and-two-shapes-that-meet-for-the-first-time-touch-by-the-normal-that-parts-them-most-new-2026-12-12)
 [D230](../decisions.md#d230--one-scene-said-in-several-ways-does-one-thing-and-three-faults-that-six-hundred-scenes-showed-are-mended-new-2026-12-12)
 [D231](../decisions.md#d231--a-body-is-not-where-the-depth-of-its-contacts-puts-it-it-slides-over-the-line-where-two-tables-meet-new-2026-12-12)
-[D233](../decisions.md#d233--a-joint-without-ends-whose-friction-is-0-is-a-joint-that-nothing-holds-new-2026-12-12)
+[D233](../decisions.md#d233--a-joint-without-ends-whose-friction-is-0-is-a-joint-that-nothing-holds-new-2026-12-12),
+[D236](../decisions.md#d236--a-servo-is-a-dc-motor-behind-its-gears-and-its-own-bridge-its-torque-its-speed-and-its-current-follow-its-supply-and-its-load-new-2026-12-13),
+[D237](../decisions.md#d237--a-motor-pushes-into-its-joints-end-and-a-joint-stands-at-its-end-where-its-end-holds-it-new-2026-12-13)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -1295,20 +1297,42 @@ pulleys, a lead screw.
 
 ### A servo
 
-- **Its loop** is its own: it pushes toward the angle its pulse asks with a
-  torque in proportion to how far it is beyond its dead band of that angle,
-  its stall torque `torque` (N·m, 0.18 unless given: the SG90's class at
-  4.8 V) at 5 degrees beyond it and more, and less by its speed over its
-  speed at no load, 60 degrees in `speed` seconds: so unloaded it turns at
-  that speed, and held it gives its stall torque. Its motor brakes it by its
-  speed at every moment, as a winding that its driver shorts does, so within
-  its band it stops.
+- **Its motor** is a DC motor behind its gears (D236), whose figures at its
+  horn are its data sheet's at `volts` (4.8 unless given). Its winding is
+  `volts` over `stall`, what it draws held (0.65 A unless given). With
+  nothing on it, it turns 60 degrees in `speed` seconds and draws `noLoad`
+  (0.08 A unless given): what its turning makes for a radian a second at
+  its horn is `volts` less `noLoad` over its winding, over that speed. Its
+  torque for an ampere is its stall torque `torque` (N·m, 0.18 unless
+  given: the SG90's class at 4.8 V) over `stall` less `noLoad`, and what it
+  draws turning with nothing on it holds its gears' friction, that torque
+  for an ampere times `noLoad`. So its torque, its speed, and its current
+  follow the voltage of its `VCC` over its `GND`, and its load: on 5 V it
+  holds 5/4.8 of what it holds at 4.8 V and turns faster, on 3.3 V it holds
+  less and turns slower, and a supply that sags under its current takes
+  its torque. The currents of a typical micro servo at 4.8 V are the 9 g
+  MB95026's as its seller lists them: 5 mA at rest, 80 mA turning with
+  nothing on it, 650 mA held.
+- **Its loop** is its own: its own bridge puts a share of its supply across
+  its motor in proportion to how far it is beyond its dead band of the
+  angle its pulse asks, all of it at 5 degrees beyond and more, and the
+  other way beyond the other side. Within its band its bridge holds its
+  winding's two ends together, so its motor brakes it by its speed and it
+  stops. So unloaded it turns at the speed its supply gives its motor, and
+  held it draws its supply over its winding and gives that share of its
+  torque. Its electronics draw `idle` (5 mA unless given) while it has
+  power.
 - **Its dead band is a band of its error** (D214; world-running.md, "A
   servo"): within `deadBand` microseconds of its pulse of where its command
   sends it, the SG90's 10 unless given, it gives no push, and every command
-  is taken. So a servo stops within its band of its command, a load holds it
-  its band and its droop away, 5 degrees times the load over its stall
-  torque, and a slow ramp of commands moves it at each pulse a band behind.
+  is taken. So a servo stops within its band of its command, or beyond it
+  where its push first passes its gears' friction (5 degrees times its
+  friction over the torque it holds at its supply, 0.59 degrees for a
+  typical micro servo on 5 V); a load holds it its band and its droop away,
+  5 degrees times the load, less or more by its friction, over that
+  torque, where it comes to rest with its push and the load less than its
+  friction apart; and a slow ramp of commands moves it at each pulse a band
+  behind.
   A joint's friction is such a load: a servo that its rotor carries past its
   band, or into its joint's end, stands where its push meets the friction,
   up to its band and the friction's droop from its command.
@@ -1978,6 +2002,21 @@ nothing: moved, by each contact, along its normal by one and a half times
 its depth and twice the distance at which a sweep takes two shapes to have
 met.
 
+The seventeenth, `0017-the-force-of-a-joints-end.diff` (D237), is of
+Rapier's joint rows and of its bindings. Rapier gave the motor of a slide its
+joint's limits, and slowed the motor's target to the speed that would bring
+the joint to its end in the substep, so the motor's push faded to nothing as
+the joint came there; a hinge's motor was given none. A joint that moves no
+body is its actuator's rotor on a slide, and a servo told past such a
+joint's end, its gears' friction solved with the joint (D236), stood 2.6
+micro-radians short of the end, pushed by nothing and held by its friction,
+and the run did not say it came to its end. No motor is given limits: each
+pushes into its joint's end with what it gives, and the end's row, solved
+last, holds it, as a stall at a joint's end is the force of the end. The
+bindings give the impulse a joint's end gave it in the last substep, by
+which a joint stands at its end where its end holds it, as well as within a
+millionth of its range of it.
+
 `patches/doubles/0001-bindings-in-doubles.diff` (D221) is applied after the
 bindings were written for double precision: the colours of Rapier's debug
 drawing, which stay single precision, given to JavaScript as doubles, and a
@@ -2096,6 +2135,7 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
 - (D231) With the sixteenth patch the module is 2,384,092 bytes against
   2,372,770. The six hundred scenes, now each in up to thirteen ways, run in
   the same 2 minutes.
+- (D237) With the seventeenth patch the module is 2,384,380 bytes.
 
 ## The laws it keeps
 
@@ -2983,6 +3023,16 @@ limits.
     under its weight in 0.1 s by some tens of degrees, as one of a friction
     of a thousand-millionth of a newton-metre does; and the reader keeps the
     friction of 0 as the joint's.
+90. (D236) A typical micro servo lifts on 5 V an arm of 500 g at 30 mm that
+    it cannot lift on 3.3 V, its torque in proportion to its supply; pushed
+    into its joint's end it draws its supply over its winding and its
+    electronics' 5 mA; behind a supply of 4 ohms it draws 5 V over its
+    winding and those 4 ohms, and no longer lifts the arm the ideal 5 V
+    lifts.
+91. (D237) A servo told past the end of a joint that moves no body, its
+    gears' friction solved with the joint, pushes into the end and stands
+    at it: the run gives the end in the joint's `ends` when it comes there,
+    and the finding `stalled` says the end holds it.
 
 ## Verification
 
@@ -3246,10 +3296,8 @@ Besides:
   contact's normal since D205, and a rule that takes a foreseen contact on a
   second fixed object's face as one on its top, or contacts that are not
   foreseen, would change it.
-- (D195) A servo's current from its motor under its load, with its stall
-  current and stall torque from its data sheet (Tower Pro gives the
-  MG996R's 1400 mA and the SG90's none), and a finding where its load passes
-  its gears' rating.
+- (D195) A finding where a servo's load passes its gears' rating. Its
+  current under its load follows its motor since D236.
 - (D196) The materials not in the table, and the coefficients no table
   gave, which stood here, are no work of the engine's since D227: it holds
   no table, and an object gives its own figures.

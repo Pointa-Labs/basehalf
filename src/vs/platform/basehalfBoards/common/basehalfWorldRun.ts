@@ -10,8 +10,8 @@ import { BASEHALF_WORLD_FRICTION, BASEHALF_WORLD_PHYSICS_STEP, BaseHalfWorldPhys
 import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BASEHALF_WORLD_HAND_FORCE, BASEHALF_WORLD_HAND_STALL, BASEHALF_WORLD_PUSH_BUTTON_MOST, IBaseHalfWorldHandAction, baseHalfWorldHandJoints, baseHalfWorldHandMost, baseHalfWorldHandPath, baseHalfWorldHandTypical } from '../../basehalfWorlds/common/basehalfWorldHand.js';
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
-import { BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_SERVO_BAND, BASEHALF_BOARD_STEPPER, IBaseHalfBoardActuatorMotion, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoBand, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
-import { BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardCircuit } from './basehalfBoardCircuit.js';
+import { BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_SERVO_BAND, BASEHALF_BOARD_STEPPER, IBaseHalfBoardActuatorMotion, IBaseHalfBoardServoFigures, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoBand, baseHalfBoardServoDrive, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
+import { BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardCircuit, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
 import { BASEHALF_BOARD_RUN_LIST_MOST, BASEHALF_BOARD_RUN_LONGEST, BASEHALF_BOARD_RUN_SAMPLES_ASKED_MOST, BASEHALF_BOARD_RUN_STEP, BaseHalfBoardChipMaker, baseHalfBoardRunEvery, BaseHalfBoardSensed, IBaseHalfBoardRunReport, IBaseHalfBoardRunner, IBaseHalfBoardSend, startBaseHalfBoardRun, withGiven } from './basehalfBoardRun.js';
@@ -487,7 +487,6 @@ interface IActuator {
 	readonly torqueConstant: number;
 	readonly friction: number;
 	readonly stallTorque: number;
-	readonly noLoadSpeed: number;
 	readonly rated: number | undefined;
 	/** A stepper's: its holding torque, its detent torque, its pull-out speed in radians a second, its rotor, its full steps, and where it is told to be in radians of its shaft. */
 	readonly holding: number;
@@ -502,9 +501,14 @@ interface IActuator {
 	/** The most and the least it was told in the step of the physics, for a feed that went forward and back in one. */
 	toldHigh: number;
 	toldLow: number;
-	/** A servo's: its stall torque, its speed at no load in radians a second, its travel in degrees, and where it is told to go in degrees of its travel. */
-	readonly servoTorque: number;
+	/** A servo's travel in degrees. */
 	readonly travel: number;
+	/** A servo's motor seen at its output shaft, the nets of its VCC and its GND, and how hard its loop drove it in the step (D236). */
+	readonly servo: IBaseHalfBoardServoFigures | undefined;
+	readonly supply: readonly [string, string] | undefined;
+	drive: number;
+	/** The most power its motor could give in the step, by its supply then: what bounds the energy it gives the world. */
+	servoPower: number;
 	/** Since when it stands while it is driven, the angle of its shaft then, and the way it is driven; and whether it was said. */
 	standingSince: number | undefined;
 	standingAngle: number;
@@ -556,11 +560,12 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			place = actuators.length;
 			actuators.push({
 				name: named, board: index, part: part.name, is: model.is as IActuator['is'], index: place,
-				torqueConstant: motor?.torqueConstant ?? 0, friction: motor?.friction ?? 0, stallTorque: motor ? motor.torqueConstant * motor.stall : 0, noLoadSpeed: motor ? motor.rpm / 60 * 2 * Math.PI : servo ? servo.rate * Math.PI / 180 : stepper ? stepper.rpm / 60 * 2 * Math.PI : 1,
+				torqueConstant: motor?.torqueConstant ?? 0, friction: motor?.friction ?? 0, stallTorque: motor ? motor.torqueConstant * motor.stall : 0,
 				rated: motor?.rated,
 				holding: stepper?.torque ?? 0, detent: stepper?.detent ?? 0, held: false, pullOut: stepper ? stepper.rpm / 60 * 2 * Math.PI : 0, rotor: motor?.rotor ?? stepper?.rotor ?? servo?.rotor ?? 0, fullSteps: stepper?.steps ?? 0,
 				told: 0, toldBefore: 0, toldHigh: 0, toldLow: 0,
-				servoTorque: servo?.torque ?? 0, travel: servo?.travel ?? 0,
+				travel: servo?.travel ?? 0,
+				servo, supply: servo ? [part.nodes.get('VCC') ?? baseHalfBoardLoneNode(part.name, 'VCC'), part.nodes.get('GND') ?? baseHalfBoardLoneNode(part.name, 'GND')] : undefined, drive: 0, servoPower: 0,
 				standingSince: undefined, standingAngle: 0, standingWay: 0, said: false, ratedSaid: false, torque: 0, speedBefore: 0, passed: [], angleBefore: 0
 			});
 			physicsActuators.push({ name: named, drives: [], rotor: actuators[place].rotor });
@@ -1088,7 +1093,8 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		if (joint.range) {
 			const near = (joint.range[1] - joint.range[0]) * 1e-6;
 			const by = joint.atEnd === undefined ? near : Math.max(near, jitter);
-			const end = Math.abs(to - joint.range[0]) <= by ? joint.range[0] : Math.abs(to - joint.range[1]) <= by ? joint.range[1] : undefined;
+			// Within its range's millionth of an end, or where its end holds it (D237).
+			const end = Math.abs(to - joint.range[0]) <= by ? joint.range[0] : Math.abs(to - joint.range[1]) <= by ? joint.range[1] : physics.endOfJoint(joint.name, to);
 			if (end === undefined && joint.atEnd !== undefined) {
 				const last = joint.ends[joint.ends.length - 1];
 				if (last && last.left === undefined) {
@@ -1749,21 +1755,30 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			physics.motor(actuator.index, { position: held, speed, stiffness, damping: 2 * Math.sqrt(stiffness * physics.shaftInertia(actuator.index)), most: torque });
 			return 0;
 		}
-		// A servo's own loop: no push within its dead band of where it is told (D214), and beyond it a push in proportion to how far beyond,
-		// its stall torque from 5 degrees beyond, less by its speed over its speed at no load; its motor brakes it by its speed throughout.
+		// A servo's own loop drives its motor (D214, D236): not within its dead band of where it is told, and beyond it in proportion to
+		// how far beyond, with all of its supply from 5 degrees beyond. Its motor is a DC motor through its gears: its torque is its
+		// winding's current, its drive's share of its supply less what its turning makes, over its winding; so within its band its bridge
+		// holds its winding's ends together and it brakes by its speed. Its gears' friction holds its shaft throughout.
+		const servo = actuator.servo!;
+		physics.shaftFriction(actuator.index, servo.friction);
 		const told = runner.told(actuator.part);
 		if (told === undefined) {
 			physics.motor(actuator.index, undefined);
+			actuator.drive = 0;
+			actuator.servoPower = 0;
 			return 0;
 		}
 		const shaft = physics.shaft(actuator.index);
 		const target = (told - actuator.travel / 2) * Math.PI / 180;
-		const band = BASEHALF_BOARD_SERVO_BAND * Math.PI / 180;
-		const off = target - shaft.angle;
-		const beyond = Math.sign(off) * Math.max(0, Math.abs(off) - servoBandOf(actuator));
-		const push = Math.max(-actuator.servoTorque, Math.min(actuator.servoTorque, actuator.servoTorque * beyond / band));
-		const damping = actuator.servoTorque / actuator.noLoadSpeed;
-		physics.motor(actuator.index, { position: 0, speed: push / damping, stiffness: 0, damping, most: 2 * actuator.servoTorque });
+		const drive = baseHalfBoardServoDrive((target - shaft.angle) * 180 / Math.PI, servoBandOf(actuator) * 180 / Math.PI);
+		// Its supply's voltage where the currents are worked out, and its figures' voltage where they are not.
+		const [vcc, gnd] = actuator.supply!;
+		const plus = runner.volts(vcc), minus = runner.volts(gnd);
+		const volts = plus !== undefined && minus !== undefined ? Math.max(0, plus - minus) : servo.volts;
+		const damping = servo.torqueConstant * servo.perRadian / servo.ohms;
+		physics.motor(actuator.index, { position: 0, speed: drive * volts / servo.perRadian, stiffness: 0, damping, most: 2 * servo.torqueConstant * volts / servo.ohms });
+		actuator.drive = drive;
+		actuator.servoPower = 2 * servo.torqueConstant * volts * volts / (servo.ohms * servo.perRadian);
 		return 0;
 	};
 
@@ -1852,7 +1867,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			find('stalled', actuator.name, actuator.standingSince!, `${actuator.name} is driven and held from ${seconds(actuator.standingSince!)} s: ${heldBy(actuator, pushWay)} holds it, and its shaft turned less than a tenth of a degree in ${STALL} s${draws}. ${actuator.is === 'servo' ? 'A servo held so strains and heats; a command its load lets it reach keeps it from straining.' : 'A stalled motor heats and strains what it drives; a switch the firmware reads stops it before, or a lighter load lets it turn.'}`);
 		}
 		const turns = shaft.angle / (2 * Math.PI);
-		return { turns, speed: shaft.speed / (2 * Math.PI), held, ...held ? { since: actuator.standingSince } : {} };
+		return { turns, speed: shaft.speed / (2 * Math.PI), held, ...held ? { since: actuator.standingSince } : {}, ...actuator.is === 'servo' ? { drive: actuator.drive } : {} };
 	};
 	/** What holds an actuator's joint, in words, as it pushes it one way: an end it pushes into, a body its joint's bodies touch, or its load. */
 	const heldBy = (actuator: IActuator, way: number): string => {
@@ -1894,7 +1909,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			const turned = physics.shaft(actuator.index).angle - actuator.angleBefore;
 			const runner = boards[actuator.board].runner;
 			workIn += actuator.is === 'motor' ? Math.max(0, actuator.torque * turned)
-				: actuator.is === 'servo' ? (runner.told(actuator.part) !== undefined ? 2 * actuator.servoTorque * actuator.noLoadSpeed * dt : 0)
+				: actuator.is === 'servo' ? actuator.servoPower * dt
 					: runner.holds(actuator.part) ? actuator.holding * actuator.pullOut * dt : 0;
 		}
 		const { kinetic, potential } = physics.energy();

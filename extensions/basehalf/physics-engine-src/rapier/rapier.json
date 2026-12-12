@@ -20,13 +20,13 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2384092,
-		"sha256": "3b76610086b5da0ec460ff027eb20176603ab18320050b0cbf448d473e651a62"
+		"bytes": 2384307,
+		"sha256": "78370b55efc3f940d28030a20801ddd5241fa2ab5c9a313dc32eac4585e39e78"
 	},
 	"javascript": {
 		"file": "rapier.js",
-		"bytes": 541071,
-		"sha256": "4369d3a56b8135695df1c20bfb1609e1ca243df24c0901e392bcb09824c7268b"
+		"bytes": 541857,
+		"sha256": "5afa3db9be449581df84c6fa65f2ff8cc126cfbb5306922829a6ed2f951cfa61"
 	},
 	"patches": {
 		"0001-multibody-hinges.diff": "6f2f305afd670c1db996ab283b6889fe950658dccbd8c8c29610659e99f78052",
@@ -45,6 +45,7 @@
 		"0014-a-point-where-both-shapes-are.diff": "05e182026a04bfe83abc02d34f2b8717d4bc42bb2dbb2f4599e11f85fa76cc90",
 		"0015-friction-against-the-slip.diff": "01a5c345e9e9ffeb05e043d57adfe552b706a4632dcf9b24fd305232a59a25f6",
 		"0016-no-contact-by-what-another-gives.diff": "a6cebe138bf8339f65c0e2178c5ddd17c429bbfac96dfe405108bac53375bee2",
+		"0017-the-force-of-a-joints-end.diff": "afd50feada098ad7e21432b13783d8fe5e53a66dfb19375ab331beefd4a51aab",
 		"doubles/0001-bindings-in-doubles.diff": "fe01cd7e61ede9bdb7cb3e2d8e233f6b511b319822dfcd9d06527c53f7f3ad31"
 	},
 	"sources": {

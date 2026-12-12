@@ -194,7 +194,7 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 		assert.deepStrictEqual([(held.actuators?.['U2'] as { microsteps: number }).microsteps, (held.actuators?.['U2'] as { ignored: number }).ignored], [16, 10]);
 	});
 
-	test('a servo goes where its pulse sends it at 60 degrees a tenth of a second, from the middle of its travel', () => {
+	test('a servo goes where its pulse sends it at the speed its supply gives its motor, from the middle of its travel (D236)', () => {
 		const circuit = circuitOf({
 			J1: [{ is: 'supply', volts: new Map([['V', 5], ['GND', 0]]) }, { V: '5V', GND: 'GND' }],
 			U1: [chip, { VCC: '5V', GND: 'GND', PB1: 'SIG' }],
@@ -204,17 +204,22 @@ suite('BaseHalf boards: the actuators of a board alone, worked by hand (D182)', 
 		const played = playedChip(['PB1'], 8, (cycle, io) => io.set('PB1', cycle % 20000 < 544 ? 'high' : 'low'));
 		const runner = startBaseHalfBoardRun(circuit, new Uint8Array(2), played);
 		runner.advance(0.1);
-		// From 90 at 0.000544 s, at 600 degrees a second: 90 - 600 x (0.1 - 0.000544).
-		assert.strictEqual(Number(runner.actuator('S1')!.angle!.toFixed(6)), 30.3264);
+		// Its motor at its output (D236): its winding 4.8 V / 0.65 A = 7.385 ohms, its turning 4.8 V less 0.08 A of it over its 60
+		// degrees a tenth of a second, 0.40195 V for a radian a second. On 5 V with nothing on it, it turns where its current is its
+		// 0.08 A: (5 - 0.08 x 7.385) / 0.40195 = 10.970 radians, 628.5 degrees, a second, faster than its figures' 600 at 4.8 V. From
+		// 90 at 0.000544 s: 90 - 628.5 x (0.1 - 0.000544).
+		const figures = { ohms: 4.8 / 0.65, perRadian: (4.8 - 0.08 * 4.8 / 0.65) / (Math.PI / 3 / 0.1) };
+		const rate = (5 - 0.08 * figures.ohms) / figures.perRadian * 180 / Math.PI;
+		assert.strictEqual(Number(runner.actuator('S1')!.angle!.toFixed(6)), Number((90 - rate * (0.1 - 0.000544)).toFixed(6)));
 		runner.advance(0.3);
 		const report = runner.report();
 		// It moved at its one speed from 90 down to the edge of its dead band, 10 microseconds of the 1856 of its 180 degrees, 0.969828
-		// degrees short of 0, where it stops as a servo does (D214); it reached it at 0.148927 s. The steady stretch of its report is
+		// degrees short of 0, where it stops as a servo does (D214); it reached it at 0.14220 s. The steady stretch of its report is
 		// from the second millisecond, where its speed is first known from where it stood at the first, to the last millisecond before
-		// it stood, with its 0.25 A and the supply's, beside which the chip draws 0.65 mA at 1 MHz and 5 V (D187).
-		assert.deepStrictEqual(report.actuators?.['S1'], { is: 'servo', angle: 0.969828, pulses: 15, width: 544, steady: { from: 0.002, to: 0.148, degrees: 600, amps: 0.25, supplies: { J1: 0.251 } } });
-		// It drew its 0.25 A while it moved.
-		assert.deepStrictEqual(report.currents?.parts?.['S1'], { amps: 0.25, at: 0.000544 });
+		// it stood, with its motor's 0.08 A and its electronics' 0.005 A, and the supply's, beside which the chip draws 0.65 mA at
+		// 1 MHz and 5 V (D187).
+		assert.deepStrictEqual(report.actuators?.['S1'], { is: 'servo', angle: 0.969828, pulses: 15, width: 544, steady: { from: 0.002, to: 0.142, degrees: 629, amps: 0.085, supplies: { J1: 0.0857 } } });
+		assert.deepStrictEqual(report.currents?.parts?.['S1'], { amps: 0.085, at: 0.000544 });
 	});
 
 	test('each new model reads with the defaults of the specification, and each wrong field is an error at its place', () => {

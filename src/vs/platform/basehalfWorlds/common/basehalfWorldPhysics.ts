@@ -1616,13 +1616,24 @@ export class BaseHalfWorldPhysics {
 
 	/** The joint an actuator turns, and whether it stands at an end of its range now, and which. */
 	endOf(actuator: number): number | undefined {
-		const dof = this.shafts[actuator].dof;
-		const range = this.world.ranges?.get(dof.name);
+		return this.endOfJoint(this.shafts[actuator].dof.name, this.value(this.shafts[actuator].dof.name));
+	}
+
+	/**
+	 * Whether a joint at `value` stands at an end of its range, and which
+	 * (D237): within a millionth of its range of it, or where its end holds it,
+	 * at the end it is nearer.
+	 */
+	endOfJoint(name: string, value: number): number | undefined {
+		const range = this.world.ranges?.get(name);
 		if (!range) {
 			return undefined;
 		}
-		const value = this.value(dof.name), near = (range[1] - range[0]) * AT_END;
-		return Math.abs(value - range[0]) <= near ? range[0] : Math.abs(value - range[1]) <= near ? range[1] : undefined;
+		const near = (range[1] - range[0]) * AT_END;
+		const dof = this.dofs.get(name);
+		const held = dof !== undefined && dof.kind !== 'rotor' && this.solver.endHeld(dof.joint);
+		return Math.abs(value - range[0]) <= near || (held && value - range[0] < range[1] - value) ? range[0]
+			: Math.abs(value - range[1]) <= near || held ? range[1] : undefined;
 	}
 
 	/** The objects an actuator's joint moves that touch other bodies now, each with what it touches. */

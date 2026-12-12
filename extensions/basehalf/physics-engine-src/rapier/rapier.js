@@ -3126,6 +3126,17 @@ var RawImpulseJointSet = class _RawImpulseJointSet {
     }
   }
   /**
+   * BaseHalf (0017): the impulse the end of a degree of freedom gave it in the last substep of the last step: more than 0
+   * at its upper end, less than 0 at its lower, and 0 where neither holds it.
+   * @param {number} handle
+   * @param {RawJointAxis} axis
+   * @returns {number}
+   */
+  jointLimitImpulse(handle, axis) {
+    const ret = wasm.rawimpulsejointset_jointLimitImpulse(this.__wbg_ptr, handle, axis);
+    return ret;
+  }
+  /**
    * Are the limits for this joint enabled?
    * @param {number} handle
    * @param {RawJointAxis} axis
@@ -9227,6 +9238,13 @@ var UnitImpulseJoint = class extends ImpulseJoint {
    */
   setFriction(friction) {
     this.rawSet.jointSetFriction(this.handle, this.rawAxis(), friction);
+  }
+  /**
+   * BaseHalf (0017): the impulse the end of the joint's degree of freedom gave it in the last substep of the last step,
+   * in the world's units: more than 0 at its upper end, less than 0 at its lower, and 0 where neither end holds it.
+   */
+  limitImpulse() {
+    return this.rawSet.jointLimitImpulse(this.handle, this.rawAxis());
   }
   configureMotorVelocity(targetVel, factor) {
     this.rawSet.jointConfigureMotorVelocity(

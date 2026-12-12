@@ -65,7 +65,9 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D214](../decisions.md#d214--a-picture-of-a-running-world-shows-what-the-run-made-and-the-skill-says-what-the-first-benchmarks-agents-had-to-find-out-new-2026-12-01),
 [D215](../decisions.md#d215--the-world-view-has-two-states-arrange-and-run-shows-the-ground-the-axes-and-near-and-far-and-one-handle-moves-and-turns-what-is-selected-new-2026-12-03),
 [D217](../decisions.md#d217--in-run-the-pointer-is-a-persons-hand-that-takes-a-body-at-a-point-and-pulls-it-with-a-persons-force-new-2026-12-06),
-[D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13)
+[D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
+[D236](../decisions.md#d236--a-servo-is-a-dc-motor-behind-its-gears-and-its-own-bridge-its-torque-its-speed-and-its-current-follow-its-supply-and-its-load-new-2026-12-13),
+[D237](../decisions.md#d237--a-motor-pushes-into-its-joints-end-and-a-joint-stands-at-its-end-where-its-end-holds-it-new-2026-12-13)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -499,9 +501,11 @@ SLRS008D, Table 1).
   The widths are those most firmware sends for 0 and 180 degrees, so a
   firmware that asks 90 degrees sends 1,472 microseconds and the servo goes
   to 90.
-- It moves toward where it is to go at 60 degrees for each `speed` seconds
-  until it stands within its dead band of it, and stops there; without
-  pulses it stays where it is.
+- It moves toward where it is to go at the speed its motor turns with
+  nothing on it at the voltage of its `VCC` (D236; world-physics.md, "A
+  servo"): 60 degrees for each `speed` seconds at `volts`, faster above and
+  slower below, until it stands within its dead band of it, and stops
+  there; without pulses it stays where it is.
 - **Its dead band is a band of its error** (D214), as its own loop has it:
   it drives its motor only while where it stands is more than `deadBand`
   microseconds of its pulse from where its last command sends it, which is
@@ -526,9 +530,15 @@ SLRS008D, Table 1).
   and stops within its band.
 - It starts at the middle of its travel, where the joint it drives stands at
   the value the file gives it.
-- In the circuit, it draws `amps` from `VCC` while it drives, beyond its
-  dead band of its command or held against an end, and nothing at rest
-  within its band.
+- In the circuit (D236), its electronics draw `idle` from `VCC` while it
+  has power, and its motor draws through its own bridge while its loop
+  drives it: the share of its supply its loop gives less what its turning
+  makes, over its winding, times that share. So it draws `noLoad` turning
+  with nothing on it at `volts`, its supply over its winding held against
+  an end, and only its electronics' current at rest within its band. A
+  supply with a resistance sags under that current, and the servo turns
+  and pushes by what is left. Before D236 it drew a fixed `amps` while it
+  drove, whatever its supply and its load.
 
 ### A MOSFET
 
@@ -2162,8 +2172,9 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   - `moves`, each stretch in which it moved one way without standing still
     for 10 ms: when it began and ended to a millionth of a second, and its
     value at each;
-  - `ends`, for a joint with a range, each time it came to an end, with the
-    end, and when it `left` it, where it did;
+  - `ends`, for a joint with a range, each time it came to an end, within a
+    millionth of its range of it or held by it (D237), with the end, and
+    when it `left` it, where it did;
   - `samples`, its value at 0, `every`, twice `every`, and so on, to the end.
   A value is given to a millionth of its unit.
 - `senses` has each sense by its part: a `closed` one with the spans it was
@@ -3029,12 +3040,14 @@ after its key and START were pressed with the pointer:
     condition holds.
 62. (D214) A servo's dead band is a band of its error: a step of its command
     leaves it within its band of the command, and a board's servo alone at
-    the band's edge on the side it came from; a load holds it its band and
-    its droop away; a ramp of commands slower than its speed is followed at
+    the band's edge on the side it came from, and in a world beyond it by no
+    more than its gears' friction holds against its loop; a load holds it
+    its band and its droop away; a ramp of commands slower than its speed is followed at
     each pulse, behind by its band and what its loop needs to move at the
     ramp's speed, in one move, where before it stood and jumped by about a
     degree at a time; a command of the jitter of a chip's timing, within its
-    band, moves nothing; and a servo at rest within its band draws nothing.
+    band, moves nothing; and a servo at rest within its band draws only its
+    electronics' current.
 63. (D215) The view of a world that can run has Arrange and Run, opens in
     Arrange, and one of a world that cannot has neither. Run starts the run,
     and takes away the grid, the handle, Write, and the typing of numbers;

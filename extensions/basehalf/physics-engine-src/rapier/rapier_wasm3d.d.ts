@@ -663,6 +663,11 @@ export class RawImpulseJointSet {
      */
     jointFrameX2(handle: number, scratch_buffer: Float64Array): void;
     /**
+     * BaseHalf (0017): the impulse the end of a degree of freedom gave it in the last substep of the last step: more than 0
+     * at its upper end, less than 0 at its lower, and 0 where neither holds it.
+     */
+    jointLimitImpulse(handle: number, axis: RawJointAxis): number;
+    /**
      * Are the limits for this joint enabled?
      */
     jointLimitsEnabled(handle: number, axis: RawJointAxis): boolean;
@@ -1949,6 +1954,7 @@ export interface InitOutput {
     readonly rawimpulsejointset_jointContactsEnabled: (a: number, b: number) => number;
     readonly rawimpulsejointset_jointFrameX1: (a: number, b: number, c: number) => void;
     readonly rawimpulsejointset_jointFrameX2: (a: number, b: number, c: number) => void;
+    readonly rawimpulsejointset_jointLimitImpulse: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointLimitsEnabled: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointLimitsMax: (a: number, b: number, c: number) => number;
     readonly rawimpulsejointset_jointLimitsMin: (a: number, b: number, c: number) => number;
