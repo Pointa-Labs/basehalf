@@ -15002,10 +15002,10 @@ row of its own. So a Coulomb friction of the joint whose bound is μ' N / sin λ
 N follows from the friction itself: a bound taken from the step before alone made a loop that grew where the screw
 locks itself, since there the friction a load raises is more than the load (μ' / (sin λ (cos λ + μ' sin λ)) > 1). And
 lowering a load by a screw that locks itself has two flanks either of which the law allows, chosen by the load. And a
-screw that locks itself, turned down by a rotor heavier through the thread than its nut, J k² (μ' − tan λ) / (tan λ
-(1 + μ' tan λ)) > m, has no motion of rigid parts: the push of the screw, and the friction with it, fall as the rotor
+screw that locks itself, turned down by a rotor heavier through the thread than its nut, J k² tan λ (1 + μ' tan λ) /
+(μ' − tan λ) > m, has no motion of rigid parts: the push of the screw, and the friction with it, fall as the rotor
 speeds up, and the joint's inertia comes out less than none. A stepper's rotor on a Tr8x2 is so beside any carriage of
-less than 37 kg; there a motor's spring that lowered the carriage went and stood by turns, a step each, at 1.3 times
+less than 76 kg; there a motor's spring that lowered the carriage went and stood by turns, a step each, at 1.3 times
 Shigley's torque to lower it.
 
 **Decision.**

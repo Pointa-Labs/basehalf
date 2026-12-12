@@ -1254,9 +1254,10 @@ follows from its lead, its flank, and the friction of its two surfaces.
   of ISO 2904 (DIN 103), `Tr` and its diameter and pitch, `Tr8x2`: flanks 30
   degrees apart, its pitch diameter d2 = d − 0.5 P (ISO 2904, the basic
   profile), 7 mm of a Tr8; or an ISO metric thread of ISO 68-1, `M8x1`, or a
-  thread of the table of holes by its coarse pitch, metric or inch (worlds.md,
-  "Holes"): flanks 60 degrees apart, d2 = d − 0.649519 P (ISO 724, d2 =
-  d − 2 × 3/8 H, H = 0.866025 P; ASME B1.1 has the same basic profile). The
+  thread of the table of holes by its coarse pitch, metric or inch ([holes
+  by what goes in them](worlds.md#holes-by-what-goes-in-them)): flanks 60
+  degrees apart, d2 = d − 0.649519 P (ISO 724, d2 = d − 2 × 3/8 H, H =
+  0.866025 P; ASME B1.1 has the same basic profile). The
   lead is the drive's `per`, a whole number of pitches, one for each start:
   a Tr8 of 8 mm a turn is the four-start Tr8x8(P2).
 - **Its friction is its two surfaces'**: the pair of `screw` and `nut` where
@@ -1316,9 +1317,9 @@ follows from its lead, its flank, and the friction of its two surfaces.
   takes part of, and the thread's friction grows with that push: the joint's
   inertia, m + J k² (1 + s), s = μ' / (cos λ (sin λ − μ' cos λ)) less than
   −1, comes out less than none where the rotor through the thread is the
-  heavier, J k² (μ' − tan λ) / (tan λ (1 + μ' tan λ)) > m. A stepper's
-  rotor of 54 g·cm² on a Tr8x2 of μ 0.15 is so beside any carriage of less
-  than 37 kg. Rigid parts have no motion there: a rotor that sped up would
+  heavier, J k² tan λ (1 + μ' tan λ) / (μ' − tan λ) > m. A stepper's rotor
+  of 54 g·cm² on a Tr8x2 of μ 0.15, 53.3 kg at the joint, is so beside any
+  carriage of less than 76 kg. Rigid parts have no motion there: a rotor that sped up would
   ask the thread for less friction than holds it back. The step then takes
   the friction of the steady motion, the push of the screw that holds the
   nut steady against what pushes it, so a rotor turned down at a steady

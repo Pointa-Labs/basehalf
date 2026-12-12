@@ -1780,8 +1780,8 @@ export class BaseHalfWorldPhysics {
 					const through = 1 - way * share;
 					const mass = inertia - rotor + through * rotor;
 					const beyond = outside - way * own + through * (drive - way * ofActuator);
-					// A screw that locks itself turned down by a rotor heavier through its thread than its nut, J k^2 (mu' - tan) / (tan
-					// (1 + mu' tan)) > m, has no motion of rigid parts here: its inertia comes out less than none. The step takes the
+					// A screw that locks itself turned down by a rotor heavier through its thread than its nut, J k^2 tan (1 + mu' tan) /
+					// (mu' - tan) > m, has no motion of rigid parts here: its inertia comes out less than none. The step takes the
 					// friction of its steady motion, the screw's push that holds its nut steady against what pushes it, and it starts
 					// where its rotor's push goes beyond that.
 					const accel = mass > 0 ? beyond / mass : 0;
