@@ -969,7 +969,7 @@ suite('BaseHalfAgentSkill', () => {
 			models: read.board?.parts.map(part => part.model),
 			untold: [
 				'| `inductor` |', '`surge`, `surgeSeconds`', '`ripple` (its ripple current in amperes rms)', '`henries` (or its `value`', 'its DCR', 'carried together, as one linear system', 'ring at 1378 Hz',
-				'V D (1 - D) / (8 L C f^2)', 'holds its rail while a motor\'s current rises', 'along their curve, to 0', 'absolute maximum of 40 mA', 'a diode to its `surge`', 'a MOSFET to its `pulse`',
+				'V D (1 - D) / (8 L C f^2)', 'holds its rail while a motor\'s current rises', 'along their curve, to 0', 'absolute maximum of 40 mA', 'a diode by its pulse\'s heat to its `surge`', 'a flat 25 A for 8.3 ms is', 'a MOSFET to its `pulse`',
 				'rms over each second to its `ripple`', 'drives 100 uF with no resistor is `over rating`', 'held to none, which its `figures` say', 'in 1.07 ms through a 1N4001'
 			].filter(word => !board.includes(word)),
 			// What the section no longer says: that a winding's current ends at once, and that no rating holds a peak.

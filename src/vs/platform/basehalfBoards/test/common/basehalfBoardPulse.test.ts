@@ -78,10 +78,15 @@ suite('BaseHalf boards: a pulse is held to its part\'s rating, and an inductor i
 	test('a diode above its surge current is over its rating; a current above its amps for longer than the width of its surge is said beside it', () => {
 		const rated: BaseHalfBoardModel = { is: 'diode', volts: 0.93, amps: 1, surge: 30, surgeSeconds: 0.0083 };
 		// At its start the capacitor is empty: the diode, on the piece of its curve of its 0.92 A at rest, carries 63.6 A into it, by
-		// (12 V less that piece's 0.804 V) over 0.05 ohms and the piece's 0.126.
-		const { found } = atMoments(rectifier(1e-3, 0.05, rated), [0, 0.001]);
+		// (12 V less that piece's 0.804 V) over 0.05 ohms and the piece's 0.126. A surge given without its width is held by its peak.
+		const { found } = atMoments(rectifier(1e-3, 0.05, { is: 'diode', volts: 0.93, amps: 1, surge: 30 }), [0, 0.001]);
 		assert.deepStrictEqual(found.map(finding => [finding.kind, finding.where]), [['over rating', 'D1']]);
-		assert.strictEqual(found[0].message, 'D1 carries 63.6 A forward at 0 s as C1 charges, above its surge current of 30 A for 8.3 ms. A resistance of at least 0.2 ohms more in the way of C1, or a smaller capacitor, keeps it within it.');
+		assert.strictEqual(found[0].message, 'D1 carries 63.6 A forward at 0 s as C1 charges, above its surge current of 30 A. A resistance of at least 0.2 ohms more in the way of C1, or a smaller capacitor, keeps it within it.');
+		// With its width, 8.3 ms, the pulse is held by its I²t (D240): falling by 0.1736 ms toward 0.92 A, it takes 0.92² x 0.0083 +
+		// 2 x 0.92 x 62.64 x 0.1736e-3 + 62.64² x 0.1736e-3 / 2 = 0.368 A²s over the width, within the 3.735 of a half sine of 30 A.
+		const widthGiven = atMoments(rectifier(1e-3, 0.05, rated), [0, 0.01]);
+		assert.deepStrictEqual(widthGiven.found, []);
+		assert.strictEqual(widthGiven.currents.report(0.01).parts?.['D1'].note, 'At 0 s it carries 63.6 A forward, above its surge current of 30 A: its data sheet gives that peak for a single half sine of 8.3 ms, whose heat, 3.73 A\u00b2s, a pulse of up to that width is held to, not its peak. Its largest pulse, from 0 s, took 0.368 A\u00b2s over its 8.3 ms (63.6 A at its peak), within the 3.73 A\u00b2s of its surge\'s half sine.');
 		// Through 1 ohm of supply into 100 mF, 9.9 A at most, within its 30 A; but above its 1 A for longer than 8.3 ms.
 		const slow = atMoments(rectifier(0.1, 1, rated), Array.from({ length: 21 }, (_, k) => k * 0.001));
 		assert.deepStrictEqual(slow.found, []);

@@ -131,7 +131,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D213](../decisions.md#d213--a-parts-registers-are-as-wide-as-its-data-sheet-says-and-a-part-that-keeps-time-counts-it-on-its-crystal-and-its-battery-new-2026-12-01)
 [D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12),
 [D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
-[D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13)
+[D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
+[D240](../decisions.md#d240--a-diodes-surge-is-held-by-the-heat-of-its-pulse-over-the-width-its-data-sheet-gives-it-for-not-by-its-peak-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -2698,6 +2699,7 @@ own data sheets'. The documents, by the letters the places below use:
 | Y | Yageo RC_L specification V.14 (Nov 2025): general-purpose thick-film chip resistors |
 | U | USB Type-C Cable and Connector Specification, Release 2.5 (March 2026) |
 | N | Diodes Incorporated DS28002 Rev. 11-3 (July 2024), the data sheet of the 1N4001 to 1N4007, read on 2026-11-30 (D187) |
+| N2 | Vishay General Semiconductor document 88503, revision 29-Apr-2020, the data sheet of the 1N4001 to 1N4007, read on 2026-12-13 (D240) |
 | R | Raspberry Pi Ltd, RP2040 Datasheet, release 13, build date 19/11/2026, build version 4c5ccacb2c2f, read on 2026-12-01 (D208); its pages are those it prints |
 
 - `supply`: each pin is held at its `volts` over its pin at 0 V, which
@@ -3182,7 +3184,12 @@ point, and nothing backward.
   peak forward surge current, and `surgeSeconds` the width of the pulse its
   data sheet gives it for: the 1N4001's 30 A for a single half sine of
   8.3 ms superimposed on its rated load (N p. 2). Its own pulse rating, and
-  none unless given ([a pulse](#a-pulse), D206).
+  none unless given ([a pulse](#a-pulse), D206). With its width, what it
+  takes in a pulse of up to that width is the heat of that half sine, its
+  I²t, `surge`² × `surgeSeconds` / 2: 30² × 0.0083 / 2 = 3.735 A²s for the
+  1N4001, the 3.7 A²s that Vishay's data sheet of it gives as its rating
+  for fusing below 8.3 ms (N2 p. 1, maximum ratings). A pulse is held by
+  its own I²t over that width, not by its peak (D240).
 - It is no light: it is never lit, and its current and its power, its
   forward voltage times its current, are in `currents` as a light's are.
 - **Its uses.** In series with a supply it keeps a supply put in the wrong
@@ -3191,9 +3198,9 @@ point, and nothing backward.
   carries nothing at rest: its work is the moment after the motor's way
   opens, when the winding's current flows on through it, along its curve,
   and falls to nothing ([a winding's freewheel](#a-windings-freewheel),
-  D195, D206). That current is the diode's (D211): its peak at each
-  turn-off is held to its `surge`, and its mean over each second of the run
-  to its `amps`, its average forward current. Without it, the winding's
+  D195, D206). That current is the diode's (D211): each pulse of it is
+  held to its `surge` by its I²t over `surgeSeconds` (D240), and its mean
+  over each second of the run to its `amps`, its average forward current. Without it, the winding's
   current goes on through what else conducts on its way, a MOSFET's
   avalanche that takes the winding's energy at each turn-off among them,
   or, with nothing, ends at once and is `over rating` at the winding.
@@ -3870,9 +3877,11 @@ rating, and ends with the plain fix where there is one.
 - An inductor above its `amps` ([a winding](#a-winding), D206).
 - A part whose current at a moment, with what the capacitors and the
   windings carry then, is above the most it takes in a pulse: a pin of the
-  chip above its absolute maximum, a diode above its `surge`, a MOSFET
-  above its `pulse`; and a capacitor whose ripple current is above its
-  `ripple` ([a pulse](#a-pulse), D206).
+  chip above its absolute maximum, a diode above a `surge` given without
+  its width, a MOSFET above its `pulse`; a diode whose pulse takes more
+  heat, its I²t, than the half sine of its `surge` over `surgeSeconds`
+  (D240); and a capacitor whose ripple current is above its `ripple`
+  ([a pulse](#a-pulse), D206).
 
 What is not a finding:
 
@@ -3897,6 +3906,9 @@ What is not a finding:
 - A pulse that a part's own figure of a pulse does not cover, as a current
   above a diode's `amps` that lasts longer than its `surgeSeconds`: the
   report says it beside the part ([a pulse](#a-pulse)).
+- A diode's peak above its `surge` in a pulse whose I²t over its
+  `surgeSeconds` is within the half sine's: its data sheet gives that peak
+  for the half sine alone. The report says it beside the diode (D240).
 
 ### A pulse
 
@@ -3908,7 +3920,7 @@ may give the most current it takes in a pulse:
 | Part | The figure | Its field | Where it is from |
 | --- | --- | --- | --- |
 | A pin of the chip | its absolute maximum, 40 mA (ATmega328P, ATtiny85, ATmega2560) | the engine's own | A §29.1, T, M §31: DC current per I/O pin |
-| `diode` | its non-repetitive peak forward surge current, and the width of the pulse it is given for | `surge`, `surgeSeconds` | its data sheet: the 1N4001's 30 A for a single half sine of 8.3 ms (N p. 2) |
+| `diode` | its non-repetitive peak forward surge current, and the width of the single half sine it is given for, held by its I²t where the width is given (D240) | `surge`, `surgeSeconds` | its data sheet: the 1N4001's 30 A for a single half sine of 8.3 ms (N p. 2), 3.735 A²s, against its 3.7 A²s for fusing (N2 p. 1) |
 | `mosfet` | its pulsed drain current, and the width of the pulse it is given for where its data sheet gives one | `pulse`, `pulseSeconds` | its data sheet: the AO3400A's 30 A, a width limited by its junction's temperature (Alpha and Omega's AO3400A, Rev. 3.1, July 2023, p. 1 and note C, p. 2) |
 | `capacitor` | its ripple current, in amperes rms | `ripple` | its data sheet, at the frequency it gives it for |
 | `diode` (D211) | its mean forward current over each second of the run, against its average rectified forward current | `amps` | its data sheet: the 1N4001's 1.0 A (N p. 2) |
@@ -3927,15 +3939,49 @@ may give the most current it takes in a pulse:
   pin's absolute maximum is also its rating for good, held to what lasts
   ([what is too much](#what-is-too-much)); the peak is held where a
   capacitor's charge or a winding's change carries the pin above what lasts.
+- **A diode's surge by its heat** (D240). A data sheet gives a diode's
+  surge current for one shape and width of pulse, a single half sine of
+  8.3 ms (a half period of 60 Hz) or 10 ms (of 50 Hz), and what the diode
+  takes is that pulse's heat, the integral of its current's square over
+  it, its I²t: `surge`² × `surgeSeconds` / 2. A pulse much shorter than
+  the width leaves its heat in the die before it can flow out, so the same
+  I²t holds it: so the data sheets give an I²t "for fusing" for any pulse
+  below 8.3 ms, the 1N4001's 3.7 A²s (N2 p. 1), its half sine's 3.735.
+  Where a diode gives `surge` with `surgeSeconds`, a pulse begins at a
+  moment of the run's own at which it carries forward more than the
+  current whose square over the width is the I²t, `surge` / √2 (21.2 A for
+  the 1N4001: at or below it throughout, no pulse of the width reaches the
+  I²t), and is held over the width from there: the integral of its
+  forward current's square, worked out from the closed form of each state
+  it passes through, span by span between the run's moments, to a
+  millionth of the I²t. Where it passes the I²t, it is `over rating`, with
+  the time it passed, found by halving the span: "D1 carries a pulse from
+  0 s, 31 A at its peak, whose I²t, the integral of its forward current's
+  square, passes 3.73 A²s at 0.004375 s: the I²t of a single half sine of
+  8.3 ms at its surge current of 30 A, the most heat it takes in a pulse of
+  up to that width. A diode of a larger surge current, or more resistance
+  in the pulse's way, keeps it within it." A peak above `surge` within the
+  I²t is said beside the diode, and the report says beside it its largest
+  pulse's I²t: "Its largest pulse, from 0 s, took 0.0189 A²s over its
+  8.3 ms (31 A at its peak), within the 3.73 A²s of its surge's half sine."
+  So a capacitor of 68 µF charging through a 1N4001 from 12 V behind
+  0.235 ohms, 31 A falling by 23.8 µs, takes 0.0189 A²s and is no finding,
+  where before D240 its peak of 31 A was `over rating` against the 30 A of
+  a pulse of 8.3 ms; into 0.1 F, falling by 35 ms, the same peak takes
+  3.735 A²s by 4.375 ms and is. A flat pulse of 25 A over 8.3 ms takes
+  5.19 A²s and is over its rating, though its peak is below 30 A.
 - **A width.** A diode's `surge` and a MOSFET's `pulse` hold a pulse of up
   to their width: a current above the part's own `amps` that lasts longer
   than `surgeSeconds` or `pulseSeconds`, by the run's moments, is beyond
   what its data sheet gives, and the report says so beside the part, from
-  when; a part that gives no width or no `amps` is held by its peak alone.
-  The width is no rating of the run's: a longer pulse of the same peak may
+  when; a part that gives no width or no `amps` is held by its peak alone,
+  and a diode that gives no width is held by its peak to its `surge`. The
+  width is no rating of the run's: a longer pulse of the same peak may
   heat the part more, and the data sheet's curve of its surge against the
   length of the pulse, as the 1N4001's Fig. 3 against cycles of 60 Hz
-  (N p. 3: 30 A for one, some 17 A for ten), is not read.
+  (N p. 3: 30 A for one, some 17 A for ten), is not read: the I²t of a
+  diode's pulse is held over its first `surgeSeconds`, and what lasts
+  beyond by its mean over each second.
 - **A capacitor's ripple** is what heats it for good, by its rms. The run
   holds the mean of its current's square over each second of the run, from
   the start, to the square of its `ripple`: worked out exactly, as its
@@ -3961,9 +4007,10 @@ may give the most current it takes in a pulse:
   its rated 0.3 A. A diode made for more, or less current through it, keeps
   it in its rating." What lasts is held to its `amps` too, as before.
 - **Not held:** the peak of a part between two of the run's moments; a
-  pulse's energy against the curve of a part's surge against its width;
-  and the peaks of the copper, a resistor's heat, a regulator, a light, and
-  a bridge, which are held to what lasts as before.
+  pulse's energy against the curve of a part's surge against its width,
+  beyond a diode's I²t over its width (D240); and the peaks of the copper,
+  a resistor's heat, a regulator, a light, and a bridge, which are held to
+  what lasts as before.
 
 ### What is too little
 
@@ -5391,6 +5438,23 @@ A row not yet kept is the next round's work, before any new part model
   `amps`, and so do a bridge's diodes, from its `diodeVolts` at its
   `diodeAmps` (D206); its reverse current, its heat, and the time it takes
   to recover are not modelled.
+- A diode's surge is held by the I²t of a single half sine of its
+  `surgeSeconds` at its `surge` (D240), for every pulse up to that width,
+  however short. Its data sheet may give more for a short pulse: the
+  1N4001's Vishay data sheet gives a square pulse of 45 A for 1 ms and
+  35 A for 2 ms (N2 p. 1, Fig. 3), an I²t of 2.0 and 2.5 A²s, below the
+  3.7 it gives for fusing; a part's own curve of its surge against the
+  width of a square pulse is not read, and a square pulse of 1 ms is held
+  to the half sine's I²t, which lets it 61 A. A pulse begins only at a
+  moment of the run's own, so a current that rises above `surge` / √2
+  between two moments and falls again is not held, as a peak between two
+  moments is not. The integral of a pulse's square is worked out to a
+  millionth of the I²t, on pieces of a quarter of the shortest time
+  constant or ringing period of the state, from 64 to 4096 of them over a
+  span: a ringing faster than 4096 pieces of a span may be stepped over.
+  A pulse longer than the width is held by its I²t over its first width
+  and by its mean over each second (D211), not by the data sheet's curve of
+  its surge against the number of cycles.
 
 ## Acceptance criteria
 
@@ -6374,6 +6438,16 @@ A row not yet kept is the next round's work, before any new part model
      named and unpowered it is `no power` at its `VCC`. The reader refuses a
      `source` without its `sink`, either beside `ohms`, and a second drop
      that grows less than a junction's.
+163. (D240) A 1N4001 given `surge` 30 A with `surgeSeconds` 0.0083, from
+     12 V behind 0.235 ohms into 12 ohms and an empty capacitor of 68 µF,
+     carries 31 A at 0 s falling by 23.8 µs, whose I²t over 8.3 ms,
+     0.0189 A²s, is within the 3.735 A²s of its surge's half sine: no
+     finding, its peak above 30 A said beside it with its largest pulse.
+     Into 0.1 F the same peak, falling by 35 ms, passes 3.735 A²s at
+     4.375 ms and is `over rating`, whether the run's moments are at 0 and
+     10 ms or every millisecond. A flat 25 A from a moment takes 3.735 A²s
+     by 5.976 ms; 21 A never begins a pulse. Given `surge` without its
+     width, the 31 A peak is `over rating` by its peak, as before D240.
 
 ## Verification
 

@@ -14925,3 +14925,40 @@ the end (world physics, "Problem").
 **Checked.** The servo of `basehalfWorldRun.test.ts`, criterion 91: told past the end of a joint that moves no body, it
 comes to the end at 0.092 s, where its motor's law puts it, the run gives the end in `ends`, and the finding `stalled`
 says the end holds it. The module is 2,384,380 bytes.
+
+## D240 — A diode's surge is held by the heat of its pulse over the width its data sheet gives it for, not by its peak (NEW, 2026-12-13)
+
+**Asked.** The round of engine work: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A diode that gave `surge` with `surgeSeconds` was held by the peak of its current at each of the run's
+moments against `surge`, whatever the length of the pulse. A real failure restated blind (an Uno whose regulator was
+overloaded) was run again with its fix, and the run found the diode before its regulator `over rating`: 30.9 A as the
+board's capacitors charged through it, against the 30 A of a 1N4001's surge, in a pulse of some 22 µs. A data sheet
+gives that surge for a single half sine of 8.3 ms superimposed on its rated load (Diodes Incorporated DS28002, p. 2),
+whose heat, the integral of its current's square, is 30² × 0.0083 / 2 = 3.735 A²s; Vishay's data sheet of the same
+diode (document 88503, revision 29-Apr-2020, p. 1) gives 3.7 A²s as its rating for fusing below 8.3 ms. The pulse of
+22 µs took some 0.02 A²s, a two-hundredth of it: the finding was false, and the board's fix looked like a fault.
+
+**Decision.**
+- A diode's `surge` with its `surgeSeconds` is the I²t of a single half sine of that width at that peak,
+  `surge`² × `surgeSeconds` / 2, and a pulse of up to that width is held by its own I²t, not by its peak.
+- A pulse begins at a moment of the run's own at which the diode carries forward more than `surge` / √2, the current
+  whose square over the width is the I²t (no pulse below it throughout reaches it), and is held over the width from
+  there. Its I²t is the integral of its forward current's square, worked out from the closed form of each state it
+  passes through, span by span between the run's moments, to a millionth of the I²t, on pieces of a quarter of the
+  state's shortest time constant or ringing period.
+- A pulse whose I²t passes the rating is `over rating` at the diode, with the time it passed, found by halving. A peak
+  above `surge` within it is said beside the diode, and the report says its largest pulse's I²t.
+- A diode that gives `surge` without its width is held by its peak, as before. What lasts beyond the width is held by
+  the diode's mean over each second (D211) and said beside it as before (D206).
+- What the run does not read, in the Limits: a part's own curve of its surge against the width of a square pulse (the
+  1N4001's Vishay data sheet gives 45 A for 1 ms, an I²t of 2.0 A²s, below the 3.7 it gives for fusing) and against
+  the number of cycles.
+
+**Checked.** `basehalfBoardSurge.test.ts`, criterion 163: a 1N4001 from 12 V behind 0.235 ohms into 12 ohms and an
+empty 68 µF carries 31 A falling by 23.8 µs, 0.0189 A²s over 8.3 ms by the closed form worked by hand, no finding;
+into 0.1 F the same peak passes 3.735 A²s at 4.375 ms, by the closed form solved by hand, whether the run's moments are
+two or eleven; a flat 25 A passes it at 3.735 / 625 = 5.976 ms; a half sine of 29.9 A over 8.3 ms is within and of
+30.1 A over; the integral meets the closed forms of a half sine, an exponential, and a ringing of 63 µs under a decay
+of 1 ms. The test of D206 whose 63.6 A charge of 0.17 ms was over its rating takes 0.368 A²s, now within it.
