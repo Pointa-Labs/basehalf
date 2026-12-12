@@ -15028,3 +15028,44 @@ on a Tr8x8 (tan λ 0.364) it falls as (m + J k² / η') a = −F within 1%; a ro
 raise the load leaves it standing and 1.1 times raises it as (m + η J k²) a = η k T − F within 1%; on the Tr8x2, 0.95
 times the torque to lower it leaves it standing and 1.2 times lowers it. The Node tests of the laws, the joints'
 friction, the hand, and the world's runs pass as before.
+
+## D253 — A stepper's detent is its magnets' pull, periodic in its rotor's angle with a full step's period (NEW, 2026-12-13)
+
+**Asked.** The round of the engine (D234): "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** With its coils off a stepper's `detent` held its shaft as a friction does (D193, D209): up to `detent` wherever
+the rotor stood, against its motion. A hybrid stepper's detent is its magnets' pull through its teeth. Its rotor's
+teeth face the stator's, whose poles of its two phases, both ways, stand a quarter of a tooth's pitch apart, so the
+pull comes back after each quarter of a tooth's pitch, a full step (P. Acarnley, Stepping Motors: A Guide to Theory and
+Practice, on the hybrid motor: 50 teeth make 200 full steps). A data sheet's detent torque is the most a shaft with no
+current takes without turning on. So the friction got three things wrong. A rotor stood where its coils left it,
+where a disabled stepper jumps to its nearest place. A load less than `detent` held its rotor where it stood, where it
+turns it to where the pull meets the load. And a rotor turning on lost `detent` times its angle, where the magnets
+give back over each full step what they take in it: a carriage of 2 kg that falls 17.5 mm through a stepper of 0.022 N·m
+on 8 mm a turn gives up 0.34 J, of which such a friction takes 0.30 J and the magnets nothing.
+
+**Decision.**
+- With its coils off a stepper's magnets pull its rotor by −detent sin(steps x), x its angle from the nearest of their
+  places, a full step apart, its places its full steps from where the run started it: the first term of the series of
+  a pull of a full step's period, and `detent` its most. With its coils on they are not added.
+- Each step the run gives its shaft their work over the way it goes in the step, over that way: from its angle as the
+  step begins, at its speed then and its change of speed in the step before. So a rotor at rest is pulled by
+  −detent sin(steps x), and one that passes several places in a step meets what they do over them, nothing over a whole
+  full step. A torque given at the step's start, taken over the way at its speed alone, grew a rotor's ringing until it
+  turned on; with the change of speed of the step before it rings out.
+- Near a place they are a spring of `detent` times `steps` a radian. Where that rings on its rotor and what it moves
+  faster than once in 2π steps of 1 ms, they are taken that strong, and the notes say so.
+- The physics layer holds the law (`detent` of a shaft); a stepper's actuator has no friction of its own.
+
+**Checked.** `basehalfWorldStepperDetent.test.ts`, criteria 97 and 98, the typical stepper: with its coils off on an
+upright slide of 8 mm a turn, a carriage of 1 kg sinks 3.88 µm, where the law puts it at 3.84 and the slide's 0.1 N
+holds it between 3.80 and 3.89; one of 2 kg falls 17.5 mm in 0.1 s, and its rotor and carriage keep 0.34057 J of the
+0.34064 it gives up less the slide's friction, the magnets holding the other 0.00007 within their 0.00022 between
+places. A disc on a hinge its coils leave at 3 eighths of a full step goes back to 0.007 degrees from its place, and at 5
+eighths on to 1.791, the next place at 1.8, both within the 0.026 degrees its bearing's 0.002 N·m holds; a rotor of
+0.5 g·cm² that moves nothing is taken with 0.00025 N·m, which the notes say, and rings out about its place. With the
+thread of D252, a Tr8x8 of μ 0.15 whose driver is disabled: 2 kg, which turns it back with 0.62 of the detent, sinks
+9.1 µm and stands, between where the magnets meet the load (4.3 µm) and where they took all it gave (9.6 µm), since
+raising it back takes 0.038 N·m; 5 kg falls to the slide's end within 0.3 s; on a Tr8x2, which locks itself, 5 kg stands.
+The stepper's coils (criterion 92), the runs, the lead screw, and the trials' printer pass as before.

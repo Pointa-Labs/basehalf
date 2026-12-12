@@ -105,7 +105,8 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D237](../decisions.md#d237--a-motor-pushes-into-its-joints-end-and-a-joint-stands-at-its-end-where-its-end-holds-it-new-2026-12-13),
 [D238](../decisions.md#d238--a-steppers-torque-is-its-coils-current-which-its-driver-holds-as-far-as-its-supply-pushes-it-new-2026-12-13),
 [D239](../decisions.md#d239--a-motors-place-on-a-hinge-is-given-within-a-turn-of-the-solvers-angle-new-2026-12-13),
-[D252](../decisions.md#d252--a-lead-screws-thread-holds-its-nut-or-lets-it-go-by-its-lead-its-flank-and-the-friction-of-its-two-surfaces-new-2026-12-13)
+[D252](../decisions.md#d252--a-lead-screws-thread-holds-its-nut-or-lets-it-go-by-its-lead-its-flank-and-the-friction-of-its-two-surfaces-new-2026-12-13),
+[D253](../decisions.md#d253--a-steppers-detent-is-its-magnets-pull-periodic-in-its-rotors-angle-with-a-full-steps-period-new-2026-12-13)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -870,9 +871,10 @@ against each other: a **slide** along a line, or a **hinge** about a line.
   - **A driven joint's friction** loads its actuator: a DC motor carries it
     in its current and turns slower by its line, a servo and a stepper pull
     against it. The actuator's own friction, a DC motor's (its no-load
-    current's torque) and a stepper's detent while its coils hold nothing,
-    is Coulomb's law at the same joint, seen through the transmission: the
-    joint holds the two together.
+    current's torque) and a servo's gears', is Coulomb's law at the same
+    joint, seen through the transmission: the joint holds the two together.
+    A stepper's detent is no friction but its magnets' torque, by its
+    rotor's angle (D253, "A stepper").
   - On a belt's travel it is a force (N) along the belt; on a joint that
     moves no body, a torque (N·m) at its actuator's shaft.
   - **Before D209** it was a motor of the joint holding it to no speed up to
@@ -1290,8 +1292,8 @@ follows from its lead, its flank, and the friction of its two surfaces.
   - a load turns a screw that does not lock itself back with a torque of
     F d2/2 (l − π μ' d2) / (π d2 + μ' l), its efficiency backward, η' =
     tan(λ − φ) / tan λ, tan φ = μ', of its frictionless F l / 2π: what holds
-    the rotor, a stepper's detent or a motor's friction, holds the load
-    where it is at least that.
+    the rotor, a stepper's detent (the most its magnets pull, D253) or a
+    motor's friction, holds the load where it is at least that.
 - **The motion.** The rotor turns as its actuator and G turn it, and the nut
   moves as G, the thread's friction, and the rest of what acts on it move
   it (its weight, what it touches, its joint's own friction and ends). The
@@ -1369,14 +1371,40 @@ follows from its lead, its flank, and the friction of its two surfaces.
   place is given less the whole turns the hinge has made (D239), so a
   stepper turns a wheel through any number of turns.
 - **Its coils off** (its driver not enabled, or without power), its
-  `detent` torque holds its shaft as a friction does: a twentieth of its
-  holding torque unless given, as a data sheet's 0.02 N·m of a motor of 0.4.
-  A heavy carriage on a lead screw of a steep lead falls through it; on a
-  screw with a `thread`, where the detent is less than the torque its load
-  turns the screw back with ([a screw's thread](#a-screws-thread), D252). When its
-  coils hold it again, they hold it at the place of their phase nearest its
-  rotor, four full steps apart, and its steps count on from there: none is
-  lost.
+  magnets alone pull its rotor (D253): the rotor's teeth face the stator's,
+  whose poles of its two phases, both ways, stand a quarter of a tooth's
+  pitch apart, so the pull of the magnets through the teeth comes back
+  after each quarter of a tooth's pitch, which is a full step (a hybrid
+  stepper of 200 full steps has 50 teeth, and four full steps to a tooth).
+  It is taken as the first term of its series, −detent sin(steps x), x its
+  rotor's angle from the nearest of its places of rest, a full step apart:
+  a spring of `detent` times `steps` N·m a radian at a place, up to its
+  `detent` a quarter of a full step from it. `detent` is its data sheet's
+  detent torque, the most torque its shaft takes with no current in its
+  coils without turning on: 0.022 N·m of the typical stepper (the
+  17HS4401's). A run starts its rotor at one of its places, so its places
+  are its full steps from where it started.
+  - So a load that turns its shaft back with less than `detent` turns it to
+    where the magnets' pull meets it, within a quarter of a full step, and
+    stands there; a greater one turns it on, and the magnets give back over
+    each full step what they took in it. A heavy carriage on a lead screw
+    of a steep lead falls; on a screw with a `thread`, where the detent is
+    less than the torque its load turns the screw back with ([a screw's
+    thread](#a-screws-thread), D252). A rotor its coils left between two
+    places goes to the nearer, as a disabled stepper jumps to its detent.
+  - The run takes the magnets' torque in each step over the way the rotor
+    goes in it: the work they do from its angle as the step begins to where
+    its speed then, and its change of speed in the step before, take it,
+    over that way. So a rotor that passes several places in a step meets
+    what they do over them, nothing over a whole full step, and a rotor at
+    rest is pulled by −detent sin(steps x).
+  - **Before D253** its detent held its shaft as a friction does, up to
+    `detent` wherever it stood: a rotor stood where its coils left it, and a
+    carriage that fell through it lost `detent` times the angle it turned,
+    where its magnets take nothing over whole full steps.
+- **When its coils hold it again**, they hold it at the place of their
+  phase nearest its rotor, four full steps apart, and its steps count on
+  from there: none is lost.
 - **Its torque is its coils' current** (D238). Its torque for an ampere,
   which is also the voltage its turning makes in a coil for a radian a
   second, is its holding torque `torque` (0.4 N·m unless given) over its
@@ -2290,6 +2318,7 @@ mechanism ([unresolved](#unresolved)).
 | Angular momentum through an actuator between two bodies | a geared motor between two bodies that move | with no gravity, the two keep their angular momentum: the chassis turns at −I_w / (I_w + I_c) of the joint's speed, within 0.02, and the joint spins up by the motor's line on its rotor and the two bodies' inertia in series, within 2% at 0.05 and 0.1 s | `basehalfWorldPhysicsStable.test.ts` (a motor between two loose bodies): measured −0.2093 against −0.2093 by hand; 0.4% and 0.8% | kept (D209): the rotor is the joint's armature; in the wheel's body before, the chassis turned at 0.838 of the joint |
 | Identical bodies under identical forces move alike | joints that share a body | two wheels on a chassis that moves free, each driven alike by a motor of its own: their angles within 1% of each other after 0.5 s, the chassis turning less than 0.1° about the upright and going less than 1 mm aside | `basehalfWorldPhysicsStable.test.ts` (two wheels on a chassis): measured through the command 516.71° and 516.55°, the chassis turned 0.003° | kept (D209): the joints taken forward in one step and backward in the next, and a motor's torque given to its armature; before, 4.7% apart, the chassis turned 4.7° |
 | Contact figures | two bodies that meet, rest, or are pressed | a box dropped 200 mm meets a plate at √(2 g h), 1.981 m/s, within 1%; a box of 300 g at rest presses with 2.943 N within 1%, touching from 0 at no speed; a block of 5 g that a spring of 0.075 N/mm presses on a stop, 0.2510 N within 2% | `basehalfWorldPhysicsStable.test.ts` (a box dropped, and boxes at rest) | kept (D209): before, a pair's speed was its objects' origins', and a pair that touched at the start was not said |
+| A stepper's magnets (D253) | the typical stepper (200 full steps, `detent` 0.022 N·m, a rotor of 54 g·cm²), its coils off, driving an upright slide 8 mm a turn by a screw of no friction, the slide's friction 0.1 N; and a disc on an upright hinge, its bearing's friction 0.002 N·m | a carriage of 1 kg, 0.0125 N·m at the shaft, stands where sin(200 x) = 0.568, 3.844 µm below where it started, within the slide's friction; one of 2 kg falls, and its rotor, carriage, and friction take what it gives up within 2 detent / steps; the disc its coils leave at 3 eighths of a full step goes back to the place it came from, and at 5 eighths on to the next, within asin(0.002 / 0.022) / 200 | `basehalfWorldStepperDetent.test.ts` | kept (D253): the magnets' torque, a sine of the rotor's angle, over the way it goes in each step ("A stepper") |
 | A screw's thread (D252) | a nut of 3.5 kg on an upright slide, its screw a Tr8 turned by its actuator's shaft, a rotor of 54 g·cm², μ = 0.15 | on a Tr8x2, which locks itself, it stands with nothing turning it, within 0.001 mm over 1 s; on a Tr8x8 it falls as (m + J k² / η') a = −F, within 1%; a rotor's friction 1.03 times the torque the load turns the screw back with holds it, and 0.9 times lets it fall as (m + J k² / η') a = k T_r / η' − F, within 1%; 0.98 times the torque to raise it leaves it standing, 1.1 times raises it as (m + η J k²) a = η k T − F, within 1%, on both; on the Tr8x2, 0.95 times the torque to lower it leaves it standing and 1.2 times lowers it | `basehalfWorldLeadScrew.test.ts` | kept (D252): the solver holds the thread's friction in the joint's row, from the motion, the push of its screw, and its flank worked out together for the step ([a screw's thread](#a-screws-thread)) |
 | A person's hand at the machine's boundary (D210) | what a person does, given over time and not worked out: a grip of a joint up to the hand's most, a person's 40 N at the point it holds (on a hinge, times that point's distance from the axis) unless given, and a force at a point of an object; the mechanism decides the motion | a knob of no load turned 360° in 1 s along the path of least jerk, within 0.1° of it; a key held up by a spring of 0.3 N + 0.075 N/mm: a hand that holds it at 2 mm gives 0.45 N, and at its bottom of 4 mm 0.6 N, within 1%; a finger of 0.4 N stops the key where the spring gives 0.4 N, 1.333 mm, within the grip's give; a lever pushed against a block stands, the hand at its most, 40 N times its reach: 2.403 N·m at its end, 1.2 N·m at 30 mm; a free box pushed by a force above its friction μ m g moves as (F − μ m g)/m | `basehalfWorldHand.test.ts` | kept: the force is the grip's law, the force it holds with once its path stands and its most wherever it gives it; the hand has no mass of its own; the grip is its joint's motor, beside the joint's friction in the solver (D209), and turns the joint against that friction as against any load |
 
@@ -2757,8 +2786,26 @@ limits.
   so a stepper that lost its steps under a load turns on slowly where a real
   one stands and hums. A lead screw's own friction is its `thread`'s (D252);
   without one, a drive's `per` is a screw of no friction, and its joint's
-  `friction` where the file gives one (D209) and its stepper's detent are
+  `friction` where the file gives one (D209) and its stepper's magnets are
   all that hold it.
+- **A stepper's magnets** (D253):
+  - their pull is the first term of its series, a sine of a full step's
+    period: a real motor's detent has more terms, and its places of rest
+    may lie a little off its full steps;
+  - they are taken only while its coils carry nothing: with its coils on,
+    their pull, a ripple of `detent` on its coils' torque (a twentieth of a
+    typical motor's holding torque), is left out, as is the error it gives
+    its microsteps;
+  - a rotor that rings about a place loses nothing to its magnets but to
+    its joints' friction and the step: the way it goes in a step is taken
+    from its speed and its change of speed in the step before, which rings
+    it out in some periods where a real one rings as long as its iron's
+    losses and its bearing let it, which no data sheet gives;
+  - near a place they are a spring of `detent` times `steps` a radian,
+    which a step of 1 ms follows where it rings slower than once in 2π
+    steps; on a rotor and what it moves lighter than `detent` times `steps`
+    times the step squared, they are taken that strong, and the notes say
+    so: a rotor of 0.5 g·cm² that moves nothing is taken with 0.00025 N·m.
 - A stepper's steps reach the physics once a millisecond, as so many in that
   millisecond: steps that come 75 µs apart are 13 in one millisecond and 14
   in the next, and its rotor's speed follows that by some 3% where the real
@@ -3203,6 +3250,22 @@ limits.
     load leaves the carriage standing and 1.1 times raises it as (m + η J
     k²) a = η k T − F within 1%; on the Tr8x2, 0.95 times the torque to
     lower it leaves it standing, and 1.2 times lowers it.
+97. (D253) The typical stepper, its coils off, on an upright slide of 8 mm
+    a turn of no friction but the slide's own 0.1 N: a carriage of 1 kg sinks
+    to where its magnets meet its load, 3.844 µm, within what the slide's
+    friction holds; one of 2 kg falls, and over its fall its rotor, the
+    carriage, and the friction take what it gives up, within the 2 detent /
+    steps its magnets hold between their places and 0.5%. On a Tr8x8 of μ
+    0.15 (D252) whose driver is disabled, a carriage of 2 kg sinks past where
+    the magnets meet its load and stands no lower than where they took all
+    it gave; one of 5 kg falls more than 5 mm in 0.3 s; on a Tr8x2, 5 kg
+    stands within 0.001 mm.
+98. (D253) A disc on an upright hinge whose bearing holds 0.002 N·m, that
+    its stepper's coils hold at 3 eighths of a full step and then let go,
+    goes back to its place within asin(0.002 / 0.022) / 200 radians, and
+    one let go at 5 eighths goes on to the next place, a full step on; a
+    rotor of 0.5 g·cm² that moves nothing is taken with weaker magnets, the
+    notes say so, and it rings out about its place.
 
 ## Verification
 

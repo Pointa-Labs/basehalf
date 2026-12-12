@@ -33,6 +33,14 @@ export const BASEHALF_WORLD_GRAVITY: BaseHalfWorldVec3 = [0, 0, -9810];
 const THREAD_LOCKED = 1e9;
 /** A thread slides, and takes its surfaces' coefficient while they slide, where its joint moved faster than this in the last step, metres a second (D252). */
 const THREAD_SLIDING = 1e-6;
+/**
+ * The most a stepper's magnets, a spring of its detent times its full steps a
+ * radian near a place of rest, are taken as, over its shaft's inertia times
+ * the step squared (D253): the square of the step times the spring's
+ * frequency. A torque given as the step begins, over the way the shaft goes in
+ * it, rings without growing up to some 2.5; 1 is a period of 2 pi steps.
+ */
+const DETENT_RINGING = 1;
 
 /** A surface's friction and bounce unless its object gives them. */
 export const BASEHALF_WORLD_FRICTION = 0.5;
@@ -473,6 +481,29 @@ interface IShaft {
 	/** What is to be given in the next step: a torque, and a motor. */
 	torque: number;
 	motor: BaseHalfWorldShaftMotor | undefined;
+	/** A stepper's magnets while its coils carry nothing, from the next step on (D253): its detent torque and its full steps a turn. */
+	detent?: { readonly torque: number; readonly steps: number };
+	/** Its speed as the step before began, in radians a second, by which the way it goes in a step is taken (D253). */
+	speedBefore?: number;
+}
+
+/**
+ * The torque a stepper's magnets give its rotor while its coils carry
+ * nothing (D253; docs/specs/world-physics.md, "A stepper"), in N·m: its
+ * detent torque, periodic in its rotor's angle with a period of one full
+ * step, -detent sin(steps angle), which pulls its rotor toward the nearest of
+ * its places of rest, a whole number of full steps from where its run started
+ * it. It is the mean over the way its rotor goes in a step, `turn` radians
+ * from `angle`: the magnets' work on that way over its length, so a rotor that
+ * passes several places in a step is given what they do over them, which is
+ * nothing over a whole full step.
+ */
+export function baseHalfWorldDetentTorque(detent: number, steps: number, angle: number, turn: number): number {
+	const from = steps * angle, by = steps * turn;
+	if (Math.abs(by) < 1e-6) {
+		return -detent * Math.sin(from + by / 2);
+	}
+	return detent * (Math.cos(from + by) - Math.cos(from)) / by;
 }
 
 /** The friction of a surface: its coefficient at rest, and while it slides (D197). */
@@ -665,6 +696,8 @@ export class BaseHalfWorldPhysics {
 	private readonly shafts: IShaft[] = [];
 	/** The threads of the lead screws that drives are (D252). */
 	private readonly threads: IThreadRun[] = [];
+	/** The actuators whose magnets were taken weaker than their detent, which the notes have said (D253). */
+	private readonly detentsTaken = new Set<number>();
 	private readonly bodies: IBody[] = [];
 	private readonly bodyOfObject = new Map<string, IBody>();
 	/** The start placement of each object, by its name. */
@@ -1662,9 +1695,19 @@ export class BaseHalfWorldPhysics {
 	}
 
 	/**
+	 * A stepper's magnets from the next step on, while its coils carry nothing
+	 * (D253), or nothing: in each step they turn its shaft by
+	 * `baseHalfWorldDetentTorque` over the way its shaft goes in the step, as
+	 * its speed and its change of speed in the step before have it.
+	 */
+	detent(actuator: number, detent: { readonly torque: number; readonly steps: number } | undefined): void {
+		this.shafts[actuator].detent = detent;
+	}
+
+	/**
 	 * The friction of an actuator itself from the next step on, a torque on its
 	 * shaft in N·m (D209): a DC motor's, which its no-load current holds
-	 * against, or a stepper's detent while its coils hold nothing. The solver
+	 * against, or a servo's gears'. The solver
 	 * holds its joint with the joint's own friction and this, seen at the
 	 * joint through the transmission, as one Coulomb friction.
 	 */
@@ -2278,6 +2321,23 @@ export class BaseHalfWorldPhysics {
 				this.beltLoads.set(actuator, (this.beltLoads.get(actuator) ?? 0) + dot(onBelt, belt.along) * per * MM / (2 * Math.PI));
 			}
 		}
+		// A stepper's magnets turn its shaft over the way it goes in the step (D253): from its angle as the step begins, at its speed
+		// then, and as fast speeding up as it did in the step before, which is none where it stands. Near a place of rest they are a
+		// spring of its detent times its full steps a radian, which the step follows where its rotor and what it moves ring on it
+		// slower than once in 2 pi steps (DETENT_RINGING); a lighter rotor's magnets are taken as strong as that, and the notes say so.
+		this.shafts.forEach((shaft, index) => {
+			const speed = this.speedOf(shaft.dof) / shaft.ratio;
+			const speeding = shaft.speedBefore === undefined ? 0 : (speed - shaft.speedBefore) / dt;
+			shaft.speedBefore = speed;
+			if (shaft.detent) {
+				const most = DETENT_RINGING * this.shaftInertia(index) / (shaft.detent.steps * dt * dt);
+				if (shaft.detent.torque > most && !this.detentsTaken.has(index)) {
+					this.detentsTaken.add(index);
+					this.notes.push({ object: shaft.dof.name, message: `The detent of ${shaft.actuator.name} is taken as ${most.toPrecision(3)} N·m: its rotor and what it moves ring on its magnets faster than a step of the run follows.` });
+				}
+				shaft.torque += baseHalfWorldDetentTorque(Math.min(shaft.detent.torque, most), shaft.detent.steps, shaft.dof.coordinate / shaft.ratio, speed * dt + speeding * dt * dt / 2);
+			}
+		});
 		this.threadFrictions();
 		for (const shaft of this.shafts) {
 			const dof = shaft.dof;
