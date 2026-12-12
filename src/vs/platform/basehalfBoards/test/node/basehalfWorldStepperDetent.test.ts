@@ -75,10 +75,11 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 	 * A rotor of `inertia` g·cm² on a joint that moves no body, its magnets on from the start, and a torque on its shaft each step:
 	 * its angle (radians) and speed (radians a second) at each step.
 	 */
-	const rotorAlone = (inertia: number, seconds: number, torque: (step: number) => number, from = 0) => {
+	const rotorAlone = (inertia: number, seconds: number, torque: (step: number) => number, from = 0, friction = 0) => {
 		const turning = world({ world: 1, parameters: { spin: { value: 0, range: [-1e6, 1e6] } }, objects: [{ name: 'frame', steps: [{ name: 'foot', do: 'box', from: [-10, -10, -10], to: [10, 10, 0] }] }] });
 		const physics = new BaseHalfWorldPhysics({ world: turning, meshes: meshesOfBoxes([]), actuators: [{ name: 'M1', drives: [{ joint: 'spin', per: 360 }], rotor: inertia * 1e-7 }], engine });
 		const angles: number[] = [], speeds: number[] = [];
+		physics.shaftFriction(0, friction);
 		for (let step = 0; step < seconds * 1000; step++) {
 			physics.detent(0, step >= from ? { torque: figures.detent, steps: figures.steps } : undefined);
 			physics.torque(0, torque(step));
@@ -91,18 +92,18 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 		return { angles, speeds, notes };
 	};
 
-	test('a rotor that passes its magnets\' places keeps its speed, and they give it no energy', () => {
+	test('a rotor that passes its magnets\' places keeps its mean speed, and they give it no energy', () => {
 		// Frictionless rotors of 54 and 540 g·cm², brought to 150 turns a minute in 0.1 s and then let go with their coils off: their
-		// energy of motion, 6.7e-4 and 6.7e-3 J, is more than the magnets' barrier, 2 x 0.022 / 200 = 2.2e-4 J. Over 2 s they keep
-		// their speed, and their energy of motion never grows.
+		// energy, 6.7e-4 and 6.7e-3 J of motion, is more than the magnets' barrier, 2 x 0.022 / 200 = 2.2e-4 J. Over 2 s they go at
+		// the mean speed of their energy over a full step, within 0.1%, and never faster, so their energy never grows.
 		for (const inertia of [54, 540]) {
 			const top = 150 / 60 * 2 * Math.PI, push = inertia * 1e-7 * top / 0.1;
-			const { speeds } = rotorAlone(inertia, 2.1, step => step < 100 ? push : 0, 100);
-			const start = speeds[100];
-			assert.ok(Math.abs(start - top) < 0.01 * top, `${start}`);
-			const last = speeds.slice(-500), mean = last.reduce((sum, each) => sum + each, 0) / last.length;
-			assert.ok(Math.abs(mean - start) < 0.001 * start, `${inertia}: ${mean} against ${start}`);
-			assert.ok(speeds.slice(100).every(speed => Math.abs(speed) <= Math.abs(start) * (1 + 1e-9)), `${inertia}: ${Math.max(...speeds.slice(100))} against ${start}`);
+			const { speeds, angles } = rotorAlone(inertia, 2.1, step => step < 100 ? push : 0, 100);
+			// The push gives it `top` by the end of its 100 steps; the shaft's speed the step reports is its mean over the step.
+			const energy = inertia * 1e-7 * top ** 2 / 2 - figures.detent / figures.steps * Math.cos(figures.steps * angles[99]);
+			const mean = (angles[angles.length - 1] - angles[angles.length - 501]) / 0.5;
+			assert.ok(Math.abs(mean / meanSpeed(inertia * 1e-7, energy) - 1) < 0.001, `${inertia}: ${mean} against ${meanSpeed(inertia * 1e-7, energy)}`);
+			assert.ok(speeds.slice(101).every(speed => Math.abs(speed) <= Math.abs(speeds[100]) * (1 + 1e-9)), `${inertia}: ${Math.max(...speeds.slice(101))} against ${speeds[100]}`);
 		}
 		// At 30 turns a minute the 54 g·cm² rotor's energy, 2.7e-5 J, is less than the barrier: the magnets hold it, it swings in
 		// the hollow it was let go in, and its energy of motion and in the magnets never grows.
@@ -111,6 +112,39 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 		const place = Math.round(slow.angles[100] * figures.steps / (2 * Math.PI)) * 2 * Math.PI / figures.steps;
 		assert.ok(slow.angles.slice(100).every(angle => Math.abs(angle - place) < Math.PI / figures.steps), `${slow.angles.slice(-3)} about ${place}`);
 		assert.ok(slow.speeds.slice(101).every((_, step) => energy(step + 101) <= energy(100) + 1e-9), `${energy(100)} ${Math.max(...slow.speeds.slice(101).map((_, step) => energy(step + 101)))}`);
+	});
+
+	/** The mean speed over a full step of a rotor of `inertia` kg·m² whose energy of motion and in its magnets is `energy` J: a full step over the time it takes, by Simpson's rule. */
+	const meanSpeed = (inertia: number, energy: number) => {
+		const barrier = figures.detent / figures.steps, parts = 2000, step = 2 * Math.PI / figures.steps / parts;
+		let time = 0;
+		for (let part = 0; part <= parts; part++) {
+			const weight = part === 0 || part === parts ? 1 : part % 2 ? 4 : 2;
+			time += weight / Math.sqrt(2 * (energy + barrier * Math.cos(figures.steps * part * step)) / inertia);
+		}
+		return 2 * Math.PI / figures.steps / (time * step / 3);
+	};
+
+	test('a rotor that passes its magnets\' places goes at the mean speed of its energy, and is caught where its energy comes to their barrier', () => {
+		// A frictionless rotor of 54 g·cm² spun up in 74 steps to where its energy of motion is the barrier, 0.022 / 200 J, and let
+		// go about the top between two places: its energy is about twice the barrier, and it turns on at the mean speed of that
+		// energy over a full step, 81.7 turns a minute at twice the barrier exactly, between its 61 at a top and 105 at a place.
+		const barrier = figures.detent / figures.steps, inertia = 54e-7;
+		const top = Math.sqrt(2 * barrier / inertia);
+		const free = rotorAlone(54, 2.074, step => step < 74 ? inertia * top / 0.074 : 0, 74);
+		const energy = inertia * top ** 2 / 2 - barrier * Math.cos(figures.steps * free.angles[73]);
+		assert.ok(Math.abs(energy / (2 * barrier) - 1) < 0.02, `${energy / barrier} barriers`);
+		const turned = free.angles[free.angles.length - 1] - free.angles[1073];
+		assert.ok(Math.abs(turned / meanSpeed(inertia, energy) - 1) < 0.005, `${turned} against ${meanSpeed(inertia, energy)} radians a second`);
+		assert.ok(Math.abs(meanSpeed(inertia, 2 * barrier) * 30 / Math.PI - 81.7) < 0.05, `${meanSpeed(inertia, 2 * barrier) * 30 / Math.PI}`);
+		// With 0.002 N·m of friction, let go at 150 turns a minute: it turns until the friction has taken all its energy above the
+		// barrier, (E - B) / 0.002 radians, and stops within a full step of there.
+		const fast = 150 / 60 * 2 * Math.PI;
+		const slowing = rotorAlone(54, 1.6, step => step < 100 ? inertia * fast / 0.1 + 0.002 : 0, 100, 0.002);
+		const had = inertia * slowing.speeds[99] ** 2 / 2 - barrier * Math.cos(figures.steps * slowing.angles[99]);
+		const went = slowing.angles[slowing.angles.length - 1] - slowing.angles[99];
+		assert.ok(slowing.speeds.slice(-100).every(speed => speed === 0 || Math.abs(speed) < 1e-6) || Math.abs(slowing.angles[slowing.angles.length - 1] - slowing.angles[slowing.angles.length - 100]) < 1e-6, `${slowing.speeds.slice(-3)}`);
+		assert.ok(Math.abs(went - (had - barrier) / 0.002) < 2 * Math.PI / figures.steps, `${went} against ${(had - barrier) / 0.002} radians`);
 	});
 
 	test('a rotor of any inertia is held by its whole detent, and none of it is taken away', () => {
@@ -144,7 +178,7 @@ suite('BaseHalf worlds: a stepper\'s detent is its magnets\' torque, periodic in
 		const speed = (z[n + 1] - z[n - 1]) / 1000 / 0.002;
 		const inertia = 2 + figures.rotor / (perRadian * perRadian);
 		const given = (2 * g - 0.1) * fell, kept = inertia * speed * speed / 2;
-		assert.ok(given - kept > -2 * figures.detent / figures.steps - 0.005 * given && given - kept < 2 * figures.detent / figures.steps + 0.005 * given, `${given} J given, ${kept} J kept`);
+		assert.ok(given - kept >= 0 && given - kept <= 1.1 * 2 * figures.detent / figures.steps, `${given} J given, ${kept} J kept`);
 	});
 
 	test('criterion 97: a carriage on a lead screw whose driver idles off stands or falls by its thread and its stepper\'s magnets', () => {

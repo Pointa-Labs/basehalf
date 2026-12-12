@@ -479,6 +479,29 @@ interface IShaft {
 	detent?: { readonly torque: number; readonly steps: number };
 	/** The motor row its magnets are in the next step, while they hold it (D253). */
 	magnets?: BaseHalfWorldShaftMotor;
+	/**
+	 * While its rotor passes its magnets' places (D253): its energy of motion
+	 * and in them, J w^2 / 2 - (detent / steps) cos(steps x), J; and its energy
+	 * of motion, its angle, and the magnets' torque as the last step began.
+	 */
+	passing?: { energy: number; motion: number; angle: number; torque: number };
+}
+
+/**
+ * The mean speed over a full step, in radians a second, of a rotor of inertia
+ * `inertia` that passes its magnets' places with energy `energy` of motion and
+ * in them, more than their `barrier`, detent / steps (D253): a full step takes
+ * it sqrt(J / 2) 4 K(m) / (steps sqrt(E + B)), m = 2 B / (E + B), K the
+ * complete elliptic integral of the first kind, by the arithmetic-geometric mean.
+ */
+export function baseHalfWorldPassingSpeed(inertia: number, energy: number, barrier: number): number {
+	const m = 2 * barrier / (energy + barrier);
+	let a = 1, b = Math.sqrt(Math.max(0, 1 - m));
+	for (let i = 0; i < 30 && Math.abs(a - b) > 1e-15 * a; i++) {
+		[a, b] = [(a + b) / 2, Math.sqrt(a * b)];
+	}
+	const k = Math.PI / (2 * a);
+	return Math.PI * Math.sqrt(2 * (energy + barrier) / inertia) / (2 * k);
 }
 
 /** The friction of a surface: its coefficient at rest, and while it slides (D197). */
@@ -1673,6 +1696,9 @@ export class BaseHalfWorldPhysics {
 	 */
 	detent(actuator: number, detent: { readonly torque: number; readonly steps: number } | undefined): void {
 		this.shafts[actuator].detent = detent;
+		if (!detent) {
+			this.shafts[actuator].passing = undefined;
+		}
 	}
 
 	/**
@@ -1728,7 +1754,9 @@ export class BaseHalfWorldPhysics {
 			const measured = thread.steps > 0 ? inertia * (speed - thread.speed) / dt - held.motor - thread.given - held.friction
 				: (body ? body.mass * body.gravity * dot(this.gravity, dof.axis) * MM : 0);
 			// The solver gives the push of its rows in the last of the step's substeps, not their mean over it: under a stiff motor what
-			// one step's measure lays on the outside, the next one's takes back. The mean of the last two steps' is taken.
+			// one step's measure lays on the outside, the next one's takes back. The mean of the last two steps' is taken, a smoothing
+			// that adds half a step to the lag; the balance over the whole step, each row's impulse summed over its substeps, is what
+			// is right, and the bindings do not give it (world-physics.md, a screw's thread).
 			const outside = thread.steps > 1 ? (measured + thread.outside) / 2 : measured;
 			thread.outside = measured;
 			thread.speed = speed;
@@ -2336,9 +2364,11 @@ export class BaseHalfWorldPhysics {
 		// its load; and since the sine over the way from a place grows less than the way, the spring pulls it back more than the
 		// sine where it goes from the place and less where it comes back, and a rotor that swings gains no energy. A rotor whose
 		// energy of motion and in them, J w^2 / 2 - (detent / steps) cos(steps x), is more than at the top between two places,
-		// detent / steps, passes them, and over each full step they give back what they take: the step, which may pass several,
-		// gives it their mean over full steps, nothing. Their pull on its speed within a full step is left out (world-physics.md,
-		// a stepper).
+		// detent / steps, passes them, and over each full step they give back what they take. While it passes them its energy is
+		// kept, and changes by what else does work on it; the step, which may pass several places, gives it the mean speed of its
+		// energy over a full step, baseHalfWorldPassingSpeed, and the magnets do the work that takes. They catch it where its
+		// energy comes to the barrier's, wherever between two places it is. Their pull on its speed within a full step is left
+		// out (world-physics.md, a stepper).
 		this.shafts.forEach((shaft, index) => {
 			shaft.magnets = undefined;
 			if (!shaft.detent) {
@@ -2347,9 +2377,16 @@ export class BaseHalfWorldPhysics {
 			const { torque, steps } = shaft.detent;
 			const speed = this.speedOf(shaft.dof) / shaft.ratio;
 			const angle = shaft.dof.coordinate / shaft.ratio;
-			if (this.shaftInertia(index) * speed * speed / 2 - torque / steps * Math.cos(steps * angle) > torque / steps) {
+			const inertia = this.shaftInertia(index), barrier = torque / steps, motion = inertia * speed * speed / 2;
+			const passing = shaft.passing;
+			const energy = passing ? passing.energy + motion - passing.motion - passing.torque * (angle - passing.angle) : motion - barrier * Math.cos(steps * angle);
+			if (energy > barrier && speed !== 0) {
+				const given = inertia * (Math.sign(speed) * baseHalfWorldPassingSpeed(inertia, energy, barrier) - speed) / dt;
+				shaft.passing = { energy, motion, angle, torque: given };
+				shaft.torque += given;
 				return;
 			}
+			shaft.passing = undefined;
 			const place = Math.round(angle * steps / (2 * Math.PI)) * 2 * Math.PI / steps;
 			const off = angle - place;
 			const stiffness = Math.abs(steps * off) > 1e-9 ? torque * Math.sin(steps * off) / off : torque * steps;

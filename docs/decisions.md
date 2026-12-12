@@ -15027,7 +15027,9 @@ pushing from outside, the next took back, and the joint went and stood by turns,
 - A joint at rest stands on where its frictions can hold it so: its rotor's within its rotor's friction, its nut's
   within the joint's own, and the thread's within its coefficient at rest of the flank's force. Only where they cannot
   does the step take a motion. So where m q > J k² it stands, as a real thread does as its parts give.
-- What pushed the joint from outside is the mean of what the last two steps measured.
+- What pushed the joint from outside is the mean of what the last two steps measured: a smoothing of the one-step lag,
+  which adds half a step to it. What is right is the balance of impulse and momentum over the whole step, each row's
+  impulse summed over the step's substeps, which the bindings (0018) do not give.
 - `0018-the-force-a-joints-motor-and-friction-gave.diff`: the bindings give JavaScript the impulses of a joint's
   motor and friction rows in the last substep, as 0017 gave its end's. The solver is not changed.
 - A stepper's detent stays a friction of its rotor while its coils are off: through the thread it holds a load where it
@@ -15071,8 +15073,13 @@ on 8 mm a turn gives up 0.34 J, of which such a friction takes 0.30 J and the ma
   / x, its push at most `detent`. The row is implicit, so the whole detent holds a rotor of any inertia, and it stands
   where the sine meets its load. The sine grows less than the way from a place, so the spring pulls more than the sine
   where the rotor goes from the place and less where it comes back, and it gains no energy as it swings.
-- A rotor with more passes the places: over each full step they give back what they take, and the run gives it their
-  mean over full steps, nothing. The ripple they give its speed within a full step is left out.
+- A rotor with more passes the places: over each full step they give back what they take. While it passes them the
+  run keeps that energy, which changes by the work of what else acts on it, and gives the rotor the mean speed of a
+  rotor of that energy over a full step, π √(2 (E + B) / J) / (2 K(m)), B = detent / steps, m = 2 B / (E + B), K the
+  complete elliptic integral of the first kind; they catch it where the energy comes to B. The ripple they give its
+  speed within a full step is left out. A test of the energy at each step, with the speed the passing left and the
+  angle where the rotor is, caught at the next place a rotor whose energy was up to twice the barrier, which a review
+  found: one let go at a top at 61 turns a minute, whose energy keeps it turning, was caught a full step on.
 - First the run gave the shaft, as a torque, their mean over the way its speed and its change of speed in the step
   before put it on. A review of that rule found it gave energy: the rotor locked to a whole number of full steps a
   step, and a frictionless one at 150 turns a minute went to 300 within some 0.7 s, its energy 4.6 times. And rotors
@@ -15084,12 +15091,16 @@ on 8 mm a turn gives up 0.34 J, of which such a friction takes 0.30 J and the ma
 
 **Checked.** `basehalfWorldStepperDetent.test.ts`, criteria 97 and 98, the typical stepper: with its coils off on an
 upright slide of 8 mm a turn, a carriage of 1 kg sinks 3.831 µm, where the law puts it at 3.844 and the slide's 0.1 N
-holds it between 3.799 and 3.889; one of 2 kg falls 17.08 mm in 0.1 s, and its rotor and carriage keep 0.33311 J of the
-0.33334 it gives up less the slide's friction, the magnets holding the other 0.00023, within the 0.00022 they hold
-between places and 0.5%. A disc on a hinge its coils leave at 3 eighths of a full step goes back to 0.026 degrees from its place, and at
+holds it between 3.799 and 3.889; one of 2 kg falls 17.26 mm in 0.1 s, and its rotor and carriage keep 0.33672 J of the
+0.33686 it gives up less the slide's friction, the magnets holding the other 0.00014, 0.64 times the 0.00022 they
+hold between places. A disc on a hinge its coils leave at 3 eighths of a full step goes back to 0.026 degrees from its place, and at
 5 eighths on to 1.826, the next place at 1.8, both within the 0.026 degrees its bearing's 0.002 N·m holds; a rotor of
 0.5 g·cm² that moves nothing goes back to its place, with nothing in the notes. Frictionless rotors of 54 and 540
-g·cm² spun to 150 turns a minute keep 15.70796 radians a second over 2 s and never go faster; at 30 turns a minute the
+g·cm² spun to 150 turns a minute and let go between two places go at 14.2459 and 15.5769 radians a second over 2 s,
+the mean speeds of their energies, and never faster. One of 54 g·cm² let go at a top at 61 turns a minute, its energy
+1.994 times the barrier, turns on at 8.5431 radians a second, its energy's mean speed (81.73 turns a minute at twice
+the barrier); with 0.002 N·m of friction one of 4.996 barriers turns 0.22001 radians, where its energy above the
+barrier takes 0.21978, and stops; at 30 turns a minute the
 54 g·cm² one swings 0.003 radians about its place and its energy falls from −7.67e-5 J to no more than −8.82e-5. A
 rotor of 0.5 g·cm² under 0.01 N·m stands where the sine meets it, 0.0023593 radians, and under 0.03 N·m turns on. With
 the thread of D252, a Tr8x8 of μ 0.15 whose driver is disabled: 2 kg, which turns it back with 0.62 of the detent, sinks
