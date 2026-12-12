@@ -14,7 +14,7 @@ import { CHIPS_ATMEGA328P_FIRMWARE } from './basehalfBoardChipsFirmware.js';
 
 /**
  * A chip's brown-out detector with the engine's microcontroller
- * (docs/specs/board-running.md, "Its brown-out detector", criterion 170,
+ * (docs/specs/board-running.md, "Its brown-out detector", criterion 168,
  * D245): an ATmega328P at 16 MHz with an Uno's fuses, whose firmware prints
  * how often it started, a count its working memory keeps through a reset
  * that is no power-on, and MCUSR at each start.
@@ -64,7 +64,7 @@ suite('BaseHalf boards: an ATmega328P\'s brown-out detector resets its firmware,
 		return report;
 	};
 
-	test('8 ohms across 5 V with 10 ohms inside leave 2.22 V, below 2.675 V: the chip is reset, and its firmware starts again 66.025 ms after the load goes, its count kept and BORF in MCUSR (criterion 170)', async () => {
+	test('8 ohms across 5 V with 10 ohms inside leave 2.22 V, below 2.675 V: the chip is reset, and its firmware starts again 66.025 ms after the load goes, its count kept and BORF in MCUSR (criterion 168)', async () => {
 		const uno = await run({ run: 'uno.board.json', for: 0.5, press: [{ part: 'SW1', at: 0.2, for: 0.1 }] });
 		assert.deepStrictEqual([uno.findings.map(finding => [finding.kind, finding.where]), uno.chip?.resets, uno.chip?.powered, uno.serial[0].text],
 			[[], [{ at: 0.2, cause: 'brown-out' }], undefined, 'start 1 mode 0 mcusr 01\r\nstart 2 mode 0 mcusr 04\r\n']);

@@ -15176,10 +15176,10 @@ on the ground, charged from A11's 0 V.
   long it samples.
 - What it takes from the board's capacitors stays with them, which the Limits say.
 
-**Checked.** `basehalfBoardSampleHold.test.ts`, criteria 173 to 175: 820 kΩ over 270 kΩ on 5 V, read 12 µs after the
+**Checked.** `basehalfBoardSampleHold.test.ts`, criteria 171 to 173: 820 kΩ over 270 kΩ on 5 V, read 12 µs after the
 ground and after 5 V, reads 238 and 299 where its net is 253, as one RC of 203 + 100 kΩ and 14 pF gives by hand (1.1653
 and 1.4610 V), and 253 after 1 ms; 10 kΩ over 3.3 kΩ reads 254 either way; 100 nF at the pin makes it read 253 after
-5 V. `basehalfBoardSampleHoldRunning.test.ts`, criterion 177: a sketch the Arduino command line built, reading A0 on
+5 V. `basehalfBoardSampleHoldRunning.test.ts`, criterion 175: a sketch the Arduino command line built, reading A0 on
 5 V and then A1 as `analogRead` does, reads 263 and 262 on the 820 kΩ divider, 18.5 µs and a little more on it from
 5 V by where the ADC's clock stood (263.5 by hand, below 263 past 18.72 µs), 254 on the 10 kΩ one, and 253 with 100 nF
 at the pin; and an ATmega2560 whose hand-assembled firmware reads A3 on 5 V and then chooses A10 by MUX5 and ADMUX
@@ -15206,7 +15206,7 @@ that trial's summary. The schematic shows each net's voltage in the board view, 
 - A net that no source reached is not listed, nor a pin in no net: the report stays as small as the board's named
   nets.
 
-**Checked.** `basehalfBoardNetVolts.test.ts`, criterion 176: a supply of 5 V and 1 ohm under a load of 50 ohms that a
+**Checked.** `basehalfBoardNetVolts.test.ts`, criterion 174: a supply of 5 V and 1 ohm under a load of 50 ohms that a
 pin switches on at 0.2 s gives its rail 5 V at 0 s and 4.9 V at least from 0.2 s, 5 × 49.72 / 50.72 by hand with the
 chip's own 7692 ohms beside the load; the drain 4.7 mV; the gate 0 to 4.9 V; the ground 0 V alone. The whole reports of
 the currents test and of the firmware runs of the measured board, the ATmega2560, and the buses hold their nets.
@@ -15243,7 +15243,7 @@ turns: the held motor turning against 2 V at 490 Hz and a quarter, which gives b
   its net.
 - No heat is taken from the meter, so its mean square is not worked out.
 
-**Checked.** `basehalfBoardMeter.test.ts`, criteria 178 to 180: the held motor under 490.196 Hz and 976.5625 Hz at a
+**Checked.** `basehalfBoardMeter.test.ts`, criteria 176 to 178: the held motor under 490.196 Hz and 976.5625 Hz at a
 quarter, a half, and three quarters reads its duty times 6 V over 6.36 ohms within a nanoampere, the closed form of a
 winding under a wave over whole periods, and with a turning of 2 V (4.5 − 2) / 6.36 A, and at a quarter, where it
 gives back, 0.0786 A, the size of (1.5 − 2) / 6.36 A; its supply reads what the supply gave; the meter asked every
@@ -15280,7 +15280,7 @@ decided its misses (cases e02 and e13). A cell's data sheet draws its discharge:
   `volts`; its `hours` are what it held at the start over its average.
 - A supply without a `curve` is the ideal source it was, and its report is as before.
 
-**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 168 and 169: a cell whose curve falls from 3 V to 2 V over
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 166 and 167: a cell whose curve falls from 3 V to 2 V over
 0.01 mAh, across 100 Ω, is at 3 e^(−t / 3.6 s), worked by hand: its report says 2.27 V after 1 s, 0.0262 A on average,
 and 0.00272 mAh held, within 5 nAh of the closed form; holding half at the start, 1.89 V. The reader refuses a curve that
 does not begin at 0 or that rises, and a `charge` without a `capacity` or above it.
@@ -15309,7 +15309,7 @@ pp. 145–146), both read on 2026-12-13. The board on the port browns out where 
 - `amps` stays the rating a run holds a supply to. A supply with `limitAmps` takes no lead's winding, and `henries` with
   it is refused. The report says of it `limited`, the first moment it gave its limit.
 
-**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 169 and 171: 5 V of 1 Ω that holds 0.1 A gives 0.1 A into
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 167 and 169: 5 V of 1 Ω that holds 0.1 A gives 0.1 A into
 16.74 Ω, where without it it gives 0.282 A, worked by hand. A motor of 2.5 Ω switched onto a port of 5 V that holds 1 A
 reaches 1 A 0.353 ms after the switch closes, by its winding's time constant of 0.48 ms; the ATmega328P beside it with an
 Uno's fuses is reset then, at 2.6 V, and starts again 81.398 ms after the motor's turning, rising 22.5 V a second, lets
@@ -15350,7 +15350,7 @@ DS40002061B was too large to be fetched then.
 - A chip at or below its brown-out level less half its hysteresis is held there, and is no `low supply`.
 - Not run, and said in the limits: tBOD, the RP2040's detector, and the time-out at a supply other than 5 V.
 
-**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 169, 170, and 172, with a played chip whose maker is told
+**Checked.** `basehalfBoardSupplyOverTime.test.ts`, criteria 167, 168, and 170, with a played chip whose maker is told
 each start's cause: an Uno's fuses at 1 MHz start the chip 81.398 ms after its power; a load that leaves 2.0 V resets it at
 0.4 s and it starts again from a brown-out 81.398 ms after the load goes; at 2.7 V, between its levels, it runs on or
 stays held. A motor of 1.5 Ω switched onto 3 V with 0.5 Ω inside resets it 0.213 ms after the switch closes, worked by

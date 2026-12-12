@@ -82,7 +82,7 @@ suite('BaseHalf boards: the meter reads what each part carried exactly (D248)', 
 	/** 490.196 Hz and 976.5625 Hz, an ATmega328P's analogWrite at 16 MHz: Timer1's 16 MHz / 64 / 510 and Timer0's 16 MHz / 64 / 256. */
 	const timer1 = 16e6 / 64 / 510, timer0 = 16e6 / 64 / 256;
 
-	test('a held motor under a wave at 490 Hz and at 980 Hz reads its duty times 6 V over 6.36 ohms, the closed form, within a nanoampere, and with its turning of 2 V, 4.5 V less 2 V over 6.36 ohms, or at a quarter, where it gives back, the size of 1.5 V less 2 V over 6.36 ohms (criterion 178)', () => {
+	test('a held motor under a wave at 490 Hz and at 980 Hz reads its duty times 6 V over 6.36 ohms, the closed form, within a nanoampere, and with its turning of 2 V, 4.5 V less 2 V over 6.36 ohms, or at a quarter, where it gives back, the size of 1.5 V less 2 V over 6.36 ohms (criterion 176)', () => {
 		const read: string[] = [];
 		for (const hertz of [timer1, timer0]) {
 			for (const duty of [0.25, 0.5, 0.75]) {
@@ -105,7 +105,7 @@ suite('BaseHalf boards: the meter reads what each part carried exactly (D248)', 
 		assert.ok(Math.abs(back.meter - 0.5 / 6.36) < 1e-9 && Math.abs(Math.abs(back.own) - 0.5 / 6.36) < 1e-9, `${back.meter} A and ${back.own} A`);
 	});
 
-	test('the meter asked every 0.7 ms reads what it reads asked at the ends of the span, and asked every 0.1 ms the same of a motor whose current turns (criterion 179)', () => {
+	test('the meter asked every 0.7 ms reads what it reads asked at the ends of the span, and asked every 0.1 ms the same of a motor whose current turns (criterion 177)', () => {
 		const every = (step: number) => Array.from({ length: Math.ceil(0.21 / step) }, (_, k) => 50 / timer1 + step * (k + 1)).filter(at => at < 150 / timer1);
 		const once = waved(timer1, 0.5, brake);
 		const often = waved(timer1, 0.5, brake, 0, every(0.0007));
@@ -114,7 +114,7 @@ suite('BaseHalf boards: the meter reads what each part carried exactly (D248)', 
 		assert.ok(Math.abs(backOften.charge - back.charge) < 1e-12 && Math.abs(backOften.meter - 0.5 / 6.36) < 1e-9, `${backOften.charge} A s against ${back.charge} A s`);
 	});
 
-	test('a motor that coasts on its bridge\'s diodes between the pulses reads the charge its winding carried, and its supply what it gave less what came back (criterion 180)', () => {
+	test('a motor that coasts on its bridge\'s diodes between the pulses reads the charge its winding carried, and its supply what it gave less what came back (criterion 178)', () => {
 		for (const duty of [0.25, 0.75]) {
 			const { meter, own, supply, supplied } = waved(timer1, duty, coast);
 			assert.ok(Math.abs(meter - own) < 1e-9, `${meter} A against ${own} A`);

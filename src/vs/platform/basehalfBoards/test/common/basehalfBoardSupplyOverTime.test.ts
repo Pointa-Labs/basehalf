@@ -16,8 +16,8 @@ import { testFootprints } from './basehalfBoardTestFootprints.js';
 
 /**
  * A supply over time (docs/specs/board-running.md, "A battery over time",
- * "A supply at its limit", and "Its brown-out detector", criteria 168 to
- * 172, D243 to D245): a battery whose open-circuit voltage follows the
+ * "A supply at its limit", and "Its brown-out detector", criteria 166 to
+ * 170, D243 to D245): a battery whose open-circuit voltage follows the
  * charge it has given, worked by hand; a supply that holds its current at
  * its limit; and a chip whose brown-out detector, at the level its fuses
  * choose and with its hysteresis, holds it in reset while its supply is
@@ -58,7 +58,7 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 	};
 	const kinds = (report: IBaseHalfBoardRunReport) => report.findings.map(finding => [finding.kind, finding.where]);
 
-	test('a battery\'s open-circuit voltage follows the charge it has given by its curve, from what it holds at the start: 3 V falling a volt over 0.01 mAh into 100 ohms is 3 e^(-t / 3.6 s), worked by hand (criterion 168)', () => {
+	test('a battery\'s open-circuit voltage follows the charge it has given by its curve, from what it holds at the start: 3 V falling a volt over 0.01 mAh into 100 ohms is 3 e^(-t / 3.6 s), worked by hand (criterion 166)', () => {
 		// Its curve, on its straight pieces and beyond its last point on the line of its last piece, to 0 V at most.
 		const curve = [[0, 3], [0.004, 2.8], [0.01, 2]] as const;
 		assert.deepStrictEqual([0, 0.002, 0.004, 0.007, 0.01, 0.0115, 0.1].map(given => Math.round(baseHalfBoardBatteryVolts(curve, given) * 1e9) / 1e9), [3, 2.9, 2.8, 2.4, 2, 1.8, 0]);
@@ -82,7 +82,7 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 		assert.deepStrictEqual(ideal, { amps: 0.03, at: 0, average: 0.03, hours: 0.000333 });
 	});
 
-	test('a battery\'s curve and charge, a supply\'s limit, and a chip\'s fuses, are held to what they may be, at their fields (criterion 169)', () => {
+	test('a battery\'s curve and charge, a supply\'s limit, and a chip\'s fuses, are held to what they may be, at their fields (criterion 167)', () => {
 		const supply = (model: string) => board([`{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VBAT": 1, "GND": 2 }, "model": ${model} }`], { BAT: ['J1.VBAT'], GND: ['J1.GND'] });
 		const errors = (text: string) => reading(text).errors?.filter(error => error.path?.startsWith('parts')).map(error => [error.path, error.message]);
 		assert.deepStrictEqual(errors(supply('{ "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "curve": [[0.1, 3], [225, 2]] }')),
@@ -146,7 +146,7 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 	/** An Uno's fuses: the brown-out detector at 2.7 V, and its crystal's start-up, at 1 MHz (16384 + 14) / 1 MHz + 65 ms = 81.398 ms. */
 	const uno = ', "fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFD" }';
 
-	test('a chip whose supply falls below its brown-out level less half its hysteresis is held in reset, and starts again from it, BORF in its MCUSR, its start-up time after its supply rises above the level and half of it (criterion 170)', () => {
+	test('a chip whose supply falls below its brown-out level less half its hysteresis is held in reset, and starts again from it, BORF in its MCUSR, its start-up time after its supply rises above the level and half of it (criterion 168)', () => {
 		// 2 ohms across the battery: 3 x 2 / 3 = 2.0 V, below 2.675 V and above the 1.8 V that runs it.
 		const { report, causes } = run(browned(uno, ['2']), [{ part: 'SW1', at: 0.4, for: 0.2 }], 1);
 		// It starts 81.398 ms after its power comes and after the load lets go, and lights 0.25 s after each start.
@@ -166,7 +166,7 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 			[[], [{ at: 0.5, cause: 'brown-out' }], ['power', 'brown-out'], [[0.331398, 0.5], [1.231398, 1.5]]]);
 	});
 
-	test('a supply at its limit gives that current, its voltage falling to what its load takes at it, and holds its voltage again once that is back; a motor held on a USB port at its limit resets the chip on it, worked by hand (criterion 171)', () => {
+	test('a supply at its limit gives that current, its voltage falling to what its load takes at it, and holds its voltage again once that is back; a motor held on a USB port at its limit resets the chip on it, worked by hand (criterion 169)', () => {
 		// 5 V that holds 0.1 A at most, with 1 ohm inside, across 100 ohms, 5 / 101 = 0.0495 A; with 20 ohms and the button's 0.1 ohm
 		// beside them from 0.2 s to 0.4 s, 16.74 ohms, it would give 5 / 17.74 = 0.282 A, so it gives 0.1 A, at 1.674 V, 0.0833 A of
 		// it in the 20 ohms.
@@ -233,7 +233,7 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 		assert.ok(Math.abs(on[1][0] - 0.25 - 0.4874) < 0.001, `started again at ${on[1][0] - 0.25}`);
 	});
 
-	test('a motor\'s start current pulls a battery with 0.5 ohms inside below the brown-out level: the chip resets, and starts again once the motor\'s turning lets its supply rise, worked by hand (criterion 172)', () => {
+	test('a motor\'s start current pulls a battery with 0.5 ohms inside below the brown-out level: the chip resets, and starts again once the motor\'s turning lets its supply rise, worked by hand (criterion 170)', () => {
 		// A motor of 3 V, 2 A held (1.5 ohms), 0.1 A free at 6000 rpm, 63% of its speed in 0.1 s, switched onto 3 V with 0.5 ohms
 		// inside. Held, it draws 3 / 2 = 1.5 A, which leaves 2.25 V: the chip is reset once its winding, of 0.75 mH, carries
 		// (3 - 2.675) / 0.5 = 0.65 A, 0.375 ms x ln(1.5 / 0.85) = 0.213 ms after the switch closes. Its turning makes e = 2.8 V

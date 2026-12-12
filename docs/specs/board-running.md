@@ -2641,7 +2641,7 @@ it, each a number or its text in hexadecimal, as the Arduino core's
   whose table reserves it) is refused. A chip whose file gives no low fuse
   starts at once, as before, and so does an ATtiny85 on its PLL, 0001, or
   in its ATtiny15 mode, 0011 ([limits](#limits)).
-- **Worked by hand** (criterion 172). A motor of 3 V that draws 2 A held,
+- **Worked by hand** (criterion 170). A motor of 3 V that draws 2 A held,
   1.5 Ω, switched onto a battery of 3 V with 0.5 Ω inside draws 1.5 A and
   leaves 2.25 V. An ATmega328P on the same battery, at 1 MHz with an Uno's
   fuses, is reset 0.213 ms after the switch closes, when the motor's winding
@@ -4273,7 +4273,7 @@ data sheet draws its discharge. A CR2032, by C:
   1.33 V after 700 mAh, 1.27 V after 1400, 1.2 V after 2100, and 0.8 V near
   2600. A curve read off a figure is the agent's reading, said as such in
   the board file's comment.
-- **Worked by hand** (criterion 168). A cell of 0.01 mAh whose curve falls
+- **Worked by hand** (criterion 166). A cell of 0.01 mAh whose curve falls
   from 3 V to 2 V over it, across 100 Ω and with no `ohms`: its voltage v
   gives v / 100 A, which is v / 360 mAh a second and takes 100 V a
   milliampere-hour off it, so v = 3 e^(−t / 3.6 s): 2.27 V after 1 s,
@@ -4326,7 +4326,7 @@ that current, at each of its pins above 0 V:
   it. A supply with `limitAmps` takes no lead's winding, and gives no
   `henries` with it ([limits](#limits)).
 - **The report** says of it `limited`, the first moment it gave its limit.
-- **Worked by hand** (criterion 171). 5 V that holds 0.1 A at most, with
+- **Worked by hand** (criterion 169). 5 V that holds 0.1 A at most, with
   1 Ω inside, across 100 Ω and 20 Ω beside them, 16.74 Ω with the button's
   0.1 Ω, would give 0.282 A: it gives 0.1 A at 1.674 V. A motor of 5 V and
   2.5 Ω switched onto a USB port of 5 V that holds 1 A draws from 0 with its
@@ -7188,13 +7188,13 @@ A row not yet kept is the next round's work, before any new part model
      0.05 W after at 108.7 °C 10 s on; 3 W passes at 0.79 ms. Each size's
      terms are within 1.5 % of the rating over the curve's power at each
      decade from 1 µs to 100 s.
-168. (D243) A battery whose curve falls from 3 V to 2 V over 0.01 mAh,
+166. (D243) A battery whose curve falls from 3 V to 2 V over 0.01 mAh,
      across 100 ohms, is at 3 e^(-t / 3.6 s) open-circuit: after 1 s its
      report says 2.27 V, 0.0262 A on average, about 0.00272 mAh held, and
      0.000382 hours; holding 0.005 mAh at the start, 1.89 V and 0.000229
      hours. Its curve on its pieces, and beyond its last point to 0 V; a
      supply without a curve holds its 3 V.
-169. (D243, D245) The reader refuses a curve that does not begin at 0 or
+167. (D243, D245) The reader refuses a curve that does not begin at 0 or
      that rises, a `charge` without a `capacity` or above it, a fuse that
      is no byte, a field of `fuses` other than `low`, `high`, and
      `extended`, a BODLEVEL the data sheet reserves, and a CKSEL or an SUT
@@ -7204,7 +7204,7 @@ A row not yet kept is the next round's work, before any new part model
      internal 8 MHz undivided, 0xE2, in 65.0025 ms; a crystal of
      32.768 kHz, 0xE5, in 1.0654 s; an ATtiny85's 0xFF in 65.025 ms and its
      0x62 in 64.0025 ms; an ATtiny85's level is in its high fuse.
-170. (D245) An ATmega328P at 1 MHz with an Uno's fuses on 3 V with 1 ohm
+168. (D245) An ATmega328P at 1 MHz with an Uno's fuses on 3 V with 1 ohm
      inside starts 81.398 ms after its power comes; 2 ohms across the
      battery from 0.4 s to 0.6 s leave 2.0 V, and it is reset by its
      brown-out detector at 0.4 s, `chip.resets` says so, and it starts
@@ -7215,7 +7215,7 @@ A row not yet kept is the next round's work, before any new part model
      engine's microcontroller at 16 MHz, its firmware finds BORF in MCUSR
      after the reset, and its working memory kept. Set at 4.3 V on 3 V it
      never starts, and `chip.brownOut` is the whole run.
-171. (D244) A supply of 5 V and 1 ohm that holds 0.1 A gives 0.1 A into
+169. (D244) A supply of 5 V and 1 ohm that holds 0.1 A gives 0.1 A into
      16.74 ohms, and its report says `limited` from then; without its limit
      it gives 0.282 A. A motor of 2.5 ohms switched onto a USB port of 5 V
      that holds 1 A draws from 0 and reaches 1 A 0.353 ms after the switch
@@ -7225,30 +7225,30 @@ A row not yet kept is the next round's work, before any new part model
      1 kilohm across it charges through 5 V that holds 0.1 A as
      100 V x (1 - e^(-t / 0.1 s)) until the supply is at 5 V, 5.118 ms on.
      A supply that gives `henries` with `limitAmps` is refused.
-172. (D245) A motor of 3 V and 1.5 ohms switched onto 3 V with 0.5 ohm
+170. (D245) A motor of 3 V and 1.5 ohms switched onto 3 V with 0.5 ohm
      inside resets the chip on the same battery 0.213 ms after it closes,
      and the chip starts again 151.3 ms and 81.4 ms later, as its turning
      lets the battery rise above 2.725 V, within the motor's step of 1 ms.
      On its internal 8 MHz, 0xE2, it starts again 65.0025 ms after the
      battery rises, and is no `low supply` at the 2.28 V the held motor
      would leave, below its brown-out level.
-173. (D246) An ATmega328P on 5 V measures a divider of 820 kΩ over 270 kΩ,
+171. (D246) An ATmega328P on 5 V measures a divider of 820 kΩ over 270 kΩ,
      1.2385 V, 12 µs after its multiplexer chose it: it reads 238 after a
      channel at 0 V and 299 after one at 5 V, as its sample-and-hold of 14
      pF charges through the divider's 203 kΩ and its own 100 kΩ (1.1653 V
      and 1.4610 V by hand), and 253, its net's, after 1 ms on it. The note
      beside the pin says the most it read away from its net, and why.
-174. (D246) A divider of 10 kΩ over 3.3 kΩ reads 254, its net's, 12 µs
+172. (D246) A divider of 10 kΩ over 3.3 kΩ reads 254, its net's, 12 µs
      after a channel at 0 V and after one at 5 V, and has no note.
-175. (D246) With 100 nF at the pin of the divider of 820 kΩ over 270 kΩ, it
+173. (D246) With 100 nF at the pin of the divider of 820 kΩ over 270 kΩ, it
      reads 253, its net's, 12 µs after a channel at 5 V.
-176. (D247) A supply of 5 V and 1 ohm feeds a chip at 1 MHz and a load of
+174. (D247) A supply of 5 V and 1 ohm feeds a chip at 1 MHz and a load of
      50 ohms that a pin switches on at 0.2 s through a MOSFET of 0.048 ohm:
      the report's `nets` gives the rail at 5 V from 0 s and 4.9 V at least
      from 0.2 s (5 × 49.72 / 50.72 by hand, the load beside the chip's own
      7692 ohms), the drain at 4.7 mV at least, the gate from 0 to 4.9 V, and
      the ground at 0 V alone.
-177. (D246) A sketch the Arduino command line built reads A0, on 5 V, and
+175. (D246) A sketch the Arduino command line built reads A0, on 5 V, and
      then A1 every 10 ms, at 16 MHz: A1 on 820 kΩ over 270 kΩ reads 263
      and 262, where its net is 253, as 18.5 µs on it from 5 V give by hand
      (263.5, and below 263 past 18.72 µs; 296.6 to 260.3 for the 12.25 to
@@ -7260,7 +7260,7 @@ A row not yet kept is the next round's work, before any new part model
      reads 260: 4.3733 V left by A11's 187.5 ns through 100 kΩ, then 19.3
      µs on A10 (260.4 by hand), where A11 over the whole time between the
      conversions would give 250, and A3 alone 261.
-178. (D248) A held motor of the defaults, 6 ohms and 3 mH, on a bridge's two
+176. (D248) A held motor of the defaults, 6 ohms and 3 mH, on a bridge's two
      switches of 0.18 ohm from 6 V, driven and braked at 490.196 Hz and at
      976.5625 Hz, an ATmega328P's `analogWrite` at 16 MHz, at a quarter, a
      half, and three quarters, the run's moments at the wave's edges and at
@@ -7270,10 +7270,10 @@ A row not yet kept is the next round's work, before any new part model
      976.5625 Hz and three quarters, (4.5 − 2) / 6.36 A; and turning against
      2 V at 490.196 Hz and a quarter, where it gives back while braked, the
      size of (1.5 − 2) / 6.36 A, 0.0786 A.
-179. (D248) Asked every 0.7 ms, the meter reads what it reads asked at the
+177. (D248) Asked every 0.7 ms, the meter reads what it reads asked at the
      ends of the span, within a picocoulomb; and so does the motor that
      gives back, asked every 0.1 ms.
-180. (D248) The motor coasting on the bridge's diodes into its `VM` between
+178. (D248) The motor coasting on the bridge's diodes into its `VM` between
      the pulses, at 490.196 Hz and a quarter and three quarters: the meter
      reads the charge its winding carried, and its supply what it gave less
      what came back, within a nanoampere.
@@ -7288,12 +7288,12 @@ A row not yet kept is the next round's work, before any new part model
   `basehalfBoardDc.test.ts`, 161 in `basehalfBoardGrounds.test.ts`.
 - A bridge as its data sheet has it (D235): criterion 162 in
   `basehalfBoardBipolarBridge.test.ts`.
-- An ADC's sample-and-hold (D246): criteria 173 to 175 in
+- An ADC's sample-and-hold (D246): criteria 171 to 173 in
   `basehalfBoardSampleHold.test.ts`, 177 in
   `basehalfBoardSampleHoldRunning.test.ts`.
-- The voltage of each net (D247): criterion 176 in
+- The voltage of each net (D247): criterion 174 in
   `basehalfBoardNetVolts.test.ts`.
-- What a meter reads (D248): criteria 178 to 180 in
+- What a meter reads (D248): criteria 176 to 178 in
   `basehalfBoardMeter.test.ts`.
 - A test of the command with the adapter and the measured firmware, which
   is written in the test's folder as the lines of its HEX file with what it

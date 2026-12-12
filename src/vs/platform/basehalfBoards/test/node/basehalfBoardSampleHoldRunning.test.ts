@@ -43,7 +43,7 @@ const TWO_WRITES_FIRMWARE = [
 
 /**
  * An ATmega328P's sample-and-hold under its own firmware
- * (docs/specs/board-running.md, "What the chip measures", criterion 177,
+ * (docs/specs/board-running.md, "What the chip measures", criterion 175,
  * D246): a sketch the Arduino command line built reads A0 and then A1 every
  * 10 ms, as `analogRead` does, choosing each channel and starting at once.
  * A0 is on 5 V; A1 on a divider of 820 and 270 kilohms reads over its net by
@@ -118,7 +118,7 @@ suite('BaseHalf boards: an ATmega328P\'s sample-and-hold under its own firmware 
 		return { lines, report };
 	};
 
-	test('820k over 270k read after 5 V reads over its net by what the 14 pF kept, by where the ADC\'s clock stood, and says why; 10k over 3.3k, or 100 nF at the pin, reads its net (criterion 177)', async () => {
+	test('820k over 270k read after 5 V reads over its net by what the 14 pF kept, by where the ADC\'s clock stood, and says why; 10k over 3.3k, or 100 nF at the pin, reads its net (criterion 175)', async () => {
 		// 5 x 270 / 1090 = 1.2385 V, 253.65 steps, behind 203.1 kilohms: with its own 100 the time constant is 4.2437 us. analogRead
 		// chooses A1 and sets ADSC a few cycles later; the conversion starts at the next rising edge of the ADC's clock of 125 kHz,
 		// which its prescaler gives from the cycle ADEN was set, and holds 1.5 of its cycles after: 12.25 to 20.19 us on A1 by where
@@ -136,7 +136,7 @@ suite('BaseHalf boards: an ATmega328P\'s sample-and-hold under its own firmware 
 		assert.ok(held.lines.every(line => line.a === 1023 && line.b === 253), JSON.stringify(held.lines));
 	});
 
-	test('an ATmega2560 that chooses A10 by two writes, MUX5 before ADMUX, has what A3 left on its sample-and-hold, less what A11 took between the writes (criterion 177)', async () => {
+	test('an ATmega2560 that chooses A10 by two writes, MUX5 before ADMUX, has what A3 left on its sample-and-hold, less what A11 took between the writes (criterion 175)', async () => {
 		const result = await runBaseHalfBoardCommand(JSON.stringify({ run: 'mega.board.json', for: 0.01 }), folder);
 		const report = result.output as IBaseHalfBoardRunReport & { readonly error?: string };
 		assert.strictEqual(report.error, undefined, report.error);
