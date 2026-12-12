@@ -50,7 +50,8 @@ suite('BaseHalf boards: a resistor\'s film follows its heat over time (D242)', (
 		assert.strictEqual(Number(films.celsius('R1').toFixed(1)), 135.4);
 		assert.strictEqual(films.follow('R1', 0.05, 10.001), undefined);
 		assert.strictEqual(Number(films.celsius('R1').toFixed(1)), 108.7);
-		assert.deepStrictEqual(films.lasting('R1'), { watts: 0.05, after: undefined });
+		// Its mean over the run, (2 x 0.001 + 0.05 x 10) / 10.001 = 0.0502 W, is within its rating.
+		assert.strictEqual(Number(films.mean('R1')!.watts.toFixed(4)), 0.0502);
 		// 3 W, above the curve's 2.6 W at 1 ms: it passes where its network reaches 0.1 / 3 = 0.0333, at 0.79 ms.
 		const hot = new BaseHalfBoardJunctions(new Map([['R1', { thermal: 850, network: network('0603'), junction: 155 }]]), 70);
 		assert.strictEqual(Number(hot.follow('R1', 3, 0.001)!.toFixed(7)), 0.0007935);

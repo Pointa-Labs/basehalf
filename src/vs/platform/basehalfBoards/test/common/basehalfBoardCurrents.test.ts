@@ -194,11 +194,15 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 		// 47 ohms across 5 V turn 0.532 W into heat, more than the 0.1 W of a 0603; the 1210 takes 0.5 W and the 2010 0.75. Its film
 		// follows its heat by the 0603's curve of a single pulse (D242), which lets it 0.532 W for some 40 ms: where its network reaches
 		// 0.1 / 0.532 = 0.188, worked by hand at 0.0399 s.
-		const hot = run(board(text => text.replace('["R2.2", "R3.1", "U1.PC0"]', '["R2.2", "U1.PC0"]').replace('["J1.VCC", "U1.VCC", "R2.1"]', '["J1.VCC", "U1.VCC", "R2.1", "R3.1"]')
-			.replace('"at": [9, -4], "value": "10k"', '"at": [9, -4], "value": "47"')), [{ at: 0, pins: { PB5: 'low' } }]);
+		const across = board(text => text.replace('["R2.2", "R3.1", "U1.PC0"]', '["R2.2", "U1.PC0"]').replace('["J1.VCC", "U1.VCC", "R2.1"]', '["J1.VCC", "U1.VCC", "R2.1", "R3.1"]')
+			.replace('"at": [9, -4], "value": "10k"', '"at": [9, -4], "value": "47"'));
+		const hot = run(across, [{ at: 0, pins: { PB5: 'low' } }]);
 		assert.deepStrictEqual(hot.findings.map(finding => [finding.kind, finding.where, finding.message]), [
 			['over rating', 'R3', 'R3 turns 0.532 W into heat, above the 0.1 W of a resistor in a 0603, and passes what that lets it at 0.039888 s: by its size\'s curve of a single pulse, a resistor takes more than its rating only for a time. One in a 2010, which takes 0.75 W, or another made for 0.532 W or more, keeps it in its rating.']
 		]);
+		// Run for 0.02 s, before its film passes: nothing is found, and its mean heat over the run, above its rating, is said beside it.
+		const brief = run(across, [{ at: 0, pins: { PB5: 'low' } }], { for: 0.02 });
+		assert.deepStrictEqual([brief.findings, brief.currents?.parts?.R3.note], [[], 'It turned 0.532 W into heat on average over the run, above the 0.1 W of a resistor in a 0603, which it takes for good: in the run, 0.02 s, it was within what its size\'s curve of a single pulse lets it.']);
 		const limited = run(board(text => text.replace('"capacity": 100', '"amps": 0.01')));
 		assert.deepStrictEqual(limited.findings.map(finding => [finding.kind, finding.where, finding.at, finding.message]), [
 			['over rating', 'J1', 0.25, 'J1 gives 14.2 mA, above its most current of 10 mA. A supply that gives more, or less on it, keeps it in its rating.']

@@ -3172,8 +3172,11 @@ regulator's junction by its package's curve.
   ([a regulator's heat over time](#a-regulators-heat-over-time)), fitted
   to the rating over P(t) at each decade within 1.5 % of it. A resistor
   of another size, through the board, or of a footprint that names none is
-  held in each state by its heat for good, as before. A resistor's own
-  `watts` keeps its size's shape: its film's rise for good is its `watts`'.
+  held in each state by its heat for good, as before. Each term is a share
+  of the size's 85 °C over its rating, as a package's of its curve's part
+  ([a regulator's heat over time](#a-regulators-heat-over-time)): a
+  resistor whose own `watts` differs has the difference at the slowest
+  term.
 - **Its film** starts at the air of its rating and follows the heat of
   each span between the run's moments, the integral of its voltage's
   square over its resistance in the state's closed form, held at its mean.
@@ -3185,13 +3188,13 @@ regulator's junction by its package's curve.
   table take." So a 0603 that turns 2 W into heat for 1 ms, within the
   curve's 2.6 W, is no finding; one that turns 0.532 W into heat for good
   passes at 0.04 s.
-- **What lasts past the end of the run**, as for a regulator: the mean over
-  the run's last second (or the whole run, where it is shorter) of the heat
-  each state comes to rest at, followed on from the film's state at the
-  end, is `over rating` at the end where it takes the film past what its
-  rating keeps it at: "R3 turns 0.275 W into heat on average over the run,
-  above the 0.1 W of a resistor in a 0603, and passes what that lets it
-  0.160165 s after the end of the run, 0.001 s, if it lasts."
+- **Only what the run reached is found**, as for a regulator: its film
+  followed in pieces where the state moves its heat, and where it did not
+  pass in the run but its mean heat over the run is above its rating, the
+  report says so beside it: "It turned 0.532 W into heat on average over
+  the run, above the 0.1 W of a resistor in a 0603, which it takes for
+  good: in the run, 0.02 s, it was within what its size's curve of a
+  single pulse lets it."
 
 ### A regulator's heat over time
 
@@ -3209,13 +3212,11 @@ not the heat of one state against what its package takes for good.
   a curve or a heat capacity (the AMS1117, TI's LM7805 and LM317, Torex's
   XC6206: [D241](../decisions.md#d241--a-regulators-junction-follows-its-heat-over-time-through-its-package-and-is-over-its-rating-when-it-passes-its-most-new-2026-12-13)).
   A part in the same package on a small board gives one, and the run
-  takes its shape, Z(t) over its resistance to the air at the end, for
-  every regulator in that package: the junction's rise is the heat times
-  the resistance the [table](#a-light-that-is-lit) or the regulator's `watts` gives,
-  times that share. Each curve is written as terms of a time and a share,
-  Z(t) = R × Σ shareᵢ (1 − e^(−t/τᵢ)), whose shares sum to 1, fitted to the
-  curve read at each decade from 1 ms to 100 or 1000 s, each reading within
-  0.02 of R:
+  takes its terms for every regulator in that package. Each curve is
+  written as terms of a time and a share, whose shares sum to 1, fitted to
+  the curve read at each decade from 1 ms to 100 or 1000 s, each reading
+  within 0.02 of the resistance to the air of the curve's part, R_c, at the
+  end:
 
 | Package | Its curve | τ (s) and share of each term |
 | --- | --- | --- |
@@ -3225,6 +3226,29 @@ not the heat of one state against what its package takes for good.
 | `to252`, `dpak` | the ZXMN6A25K's, on 25 × 25 mm of 1 oz copper, 0.9, 2.1, 3.6, 8.6, 18, 44, and 58 °C/W from 1 ms to 1000 s of its 59.1 (Z4 p. 3) | 0.001: 0.016, 0.003: 0.017, 0.3: 0.087, 1: 0.014, 20: 0.276, 50: 0.291, 300: 0.299 |
 | `to220` | the BTA16's, as a share of its 60 °C/W to the air: 0.01 at 1.2 ms, 0.018, 0.037, 0.063, 0.183, and 0.87 to 100 s (Z5 p. 4, Fig. 5) | 0.001: 0.012, 0.01: 0.005, 0.1: 0.02, 1: 0.025, 50: 0.938 |
 
+- **Each term is the curve's part's**, its share of R_c in °C/W: the die
+  and the package heat the same on any board, and heat reaches the board
+  last. The regulator's own resistance to the air, R, by the
+  [table](#a-light-that-is-lit) or its `watts`, differs from R_c by its
+  board, and the difference is the slowest term's:
+  Z(t) = Σ R_c shareᵢ (1 − e^(−t/τᵢ)) + (R − R_c)(1 − e^(−t/τₛ)), τₛ the
+  slowest. Where R is below R_c, the terms are taken from the slowest on,
+  each to no less than none, until they sum to R. So a sot223 of the
+  table's 100 °C/W given 10 W for 50 ms is at 25 + 10 × 6.11 = 86 °C, as
+  the FZT851's own curve puts it, where heat has gone some 2 mm into the
+  copper and the copper behind the board's 100 cannot matter yet; and a
+  TO-220 whose `watts` of 15 give it 6.67 °C/W, on a heat sink, keeps the
+  BTA16's 0.72, 0.3, 1.2, and 1.5 °C/W of 1 ms to 1 s and 2.95 of its 50 s
+  term, 3.23 °C/W at 1 s. Where R is below even the faster terms, those
+  are taken too: a TO-220 of 2 °C/W keeps 0.72, 0.3, and 0.98, and its
+  junction is then cooler early than the BTA16's die is: the part's own
+  figure for good is kept, and it is below what the package's die and
+  case give, which a board does not make.
+- **No field asks for it.** A regulator whose footprint is a package of
+  the table follows its package's terms with nothing in its file to say
+  so: its `figures` say it as assumed, and its `watts`, where given, is
+  its R.
+
 - A `to92` and a `to263` or `d2pak` have no curve read, and a regulator
   in one is held as before D241: in each state, its heat against what its
   package takes for good ([what is too much](#what-is-too-much)). So is one
@@ -3232,15 +3256,25 @@ not the heat of one state against what its package takes for good.
   heat.
 - **Its junction** is the air of the run and the sum of its terms' rises.
   Each term follows the heat as a body follows its power: toward the heat
-  times its share of R, by its time, exactly while the heat holds. The run
-  follows it from each of its moments to the next with the heat between
-  them, the integral of the power in the state the run was in, worked out
-  in the state's closed form where its capacitors and windings move it,
-  over the span. It starts at the air; a regulator that gives nothing
-  turns nothing into heat, and cools by the same law.
+  times its resistance, by its time, exactly while the heat holds. The run
+  follows it from each of its moments to the next in pieces, each with its
+  own heat, the integral of the power over the piece in the state the run
+  was in: the span whole where nothing in the state moves the heat; where
+  its capacitors and windings move it, in the state's closed form, pieces
+  no longer than the larger of a sixteenth of the state's shortest time
+  and the network's shortest term, or than a sixteenth of the time since
+  the state began, as what moves the heat dies away by then. So where the
+  junction goes does not hang on where the run's moments fall: a
+  regulator of 12 V to 5 V that charges 4.7 mF through 0.5 Ω, 70 W at
+  first, falling by 2.35 ms, passes 125 °C within 1.2 ms and is at 135 °C
+  at its hottest in a run of 0.1 s whose only moment is its start and in
+  one with a moment each millisecond, as a motor makes; held at its mean
+  over the run's 0.1 s, the start's 0.16 J would have warmed it a few
+  degrees. It starts at the air; a regulator that gives nothing turns
+  nothing into heat, and cools by the same law.
 - **Over its rating** is its junction above its `junction`, from the time
   it passes it, found between two of the run's moments by halving the
-  span: "U1's junction passes the 125 °C it takes at 3.510919 s: it turns
+  span: "U1's junction passes the 125 °C it takes at 63.205824 s: it turns
   2.39 W into heat, which in time puts it at 240 °C with 25 °C around it,
   through the 90 °C/W its "watts" give to the air. A lower input, less
   current, or a regulator that switches keeps it cool." A package that
@@ -3248,33 +3282,31 @@ not the heat of one state against what its package takes for good.
   that takes it for good in that air, as before (a d2pak takes 2 W, so a
   sot23_5 of 1.71 W has it). A regulator
   already `over rating` by its current says its junction beside it.
-- **What lasts past the end of the run.** A run is a stretch of what the
-  board does, and the heat of its last second is what the board goes on
-  turning into heat. At the end of the run, a regulator whose junction did
-  not pass its most in the run is followed on with the mean over the last
-  second (over the whole run where it is shorter, as a diode's mean over
-  each second is, D211) of the heat each state comes to rest at, its
-  capacitors and windings at what lasts, so that a start's charge that
-  ends within the run is not, and is `over rating` at the end where that
-  heat, lasting, takes it past its `junction`, with how long after: "U1's
-  junction is at 77.6 °C at the end of the run, 0.1 s, and passes the
-  125 °C it takes 60.542174 s later if the 0.38 W it turned into heat on
-  average over the run lasts, which in time puts it at 130 °C with 60 °C
-  around it, through the 184 °C/W of a sot23_5 to the air. A lower input,
-  less current, a package that takes the heat (a sot89 takes 0.406 W), or
-  a regulator that switches keeps it cool." So a board that turns more
-  into heat for good than its package takes is found whatever the length
-  of its run, and a heat of the start that ends before the last second is
-  not.
+- **Only what the run reached is found.** A junction that did not pass
+  its `junction` in the run is no finding at its end. Where its mean heat
+  over the whole run, held for good, would put it past its `junction`, the
+  report says so beside the regulator, as what that assumes: "It turned
+  0.38 W into heat on average over the run, which held for good would put
+  its junction at 130 °C with 60 °C around it, through the 184 °C/W of a
+  sot23_5 to the air, past the 125 °C it takes: in the run, 0.1 s, it was
+  at 83.8 °C at most." The mean over the run, not over its last second,
+  whose heat hangs on where in a board's cycle the run ends: a sot223 of
+  100 °C/W that turns 1.6 W into heat for 1 s in every 4 s comes to
+  84.4 °C at most however long it runs and never passes 125 °C, and the
+  1.6 W of the last second of a run of 9 s, held for good, would have
+  found it, and the nothing of the last second of a run of 10 s not. A
+  heat that a short run cannot find is found by a run as long as the
+  board runs.
 - **So a heat that is short is no finding.** An LM317 in a sot223 of
   100 °C/W that turns 2.29 W into heat for 30 ms while a motor starts,
-  and 0.23 W after, is at 25 + 2.29 × 100 × 0.12 = 52.5 °C at the end of
-  the start, and settles toward 48 °C: where before D241 the start was
-  `over rating` against its 1 W. One that turns 2.39 W into heat in a
-  sot223 of 90 °C/W, the AMS1117's on its board (its data sheet, p. 2),
-  would be at 240 °C in time, and passes 125 °C at 3.51 s, where its
-  network reaches 100 / 215.4 = 0.464. Run for 1 s, it is at 111 °C at
-  the end, and its 2.39 W, lasting, takes it past 125 °C 2.51 s later.
+  and 0.23 W after, is at 25 + 2.29 × 5.06 = 36.6 °C at the end of the
+  start, and settles toward 48 °C by its slowest term: where before D241
+  the start was `over rating` against its 1 W. One that turns 2.39 W into
+  heat in a sot223 of 90 °C/W, the AMS1117's on its board (its data
+  sheet, p. 2), would be at 240 °C in time, and passes 125 °C at 63.2 s,
+  where its terms reach 100 / 2.393 = 41.8 °C/W. Run for 1 s, it is at
+  65.4 °C at the end, which is no finding, and its mean heat held for good
+  is said beside it.
 - **The report** gives the regulator's `junction` in `currents`, the
   hottest it was in the run, and the curve it follows among its `figures`,
   said as assumed: `"network": "its inside follows its heat over time by
@@ -5652,20 +5684,22 @@ A row not yet kept is the next round's work, before any new part model
   over the width from each moment it begins, and by its mean over each
   second (D211), not by the data sheet's curve of its surge against the
   number of cycles.
-- A regulator's junction follows the curve of another part in its package
+- A regulator's junction follows the terms of another part in its package
   (D241): a transistor's or a triac's, on the board its data sheet names,
-  in still air, from a single pulse. Its own die, its copper, the other
-  parts' heat, and air that moves are not in it; its end is the
-  resistance of the table or of `watts`, and its shape is the other part's.
-  The fitted terms are within 0.02 of R of each reading, the TO-220's
-  within 0.05 and hotter at 10 s. The heat between two of the run's
-  moments is held at its mean over the span, so a peak of the heat shorter
-  than a span is the span's mean, and a span that begins before the last
-  second of the run counts in that second's mean by its share of the time.
-  What lasts past the end is the last second's mean heat held from the
-  junction's state at the end; a board whose heat changes after the run
-  ends is not foreseen. The `to92` and the `to263` have no curve and are
-  held in each state.
+  in still air, from a single pulse, with nothing in the regulator's file
+  to ask for it. Its own die, the other parts' heat, and air that moves
+  are not in it. Its board differs from the curve's part's only at the
+  slowest term, so a board of less copper than that part's warms as
+  slowly at first as that part's board, and one of more is cut from the
+  slowest term on; where R is below the faster terms, its die's terms are
+  cut too. The fitted terms are within 0.02 of R_c of each reading, the
+  TO-220's within 0.05 and hotter at 10 s. Each piece of a span is held at
+  its mean heat, pieces no longer than a sixteenth of the state's shortest
+  time or the network's shortest term, so a peak shorter than that is its
+  piece's mean. Nothing after the run is followed: a heat that a run is
+  too short to find is said beside the part from its mean over the run,
+  not found. The `to92` and the `to263` have no curve and are held in each
+  state.
 - A resistor's film follows its size's curve of a single pulse (D242),
   which its maker gives for rectangular pulses whose mean power is near
   nothing and as a limit of its drift, not of its failing: a train of
@@ -5970,10 +6004,11 @@ A row not yet kept is the next round's work, before any new part model
 50. The heat a regulator takes for good: a sot23_5 takes 0.543 W with
     25 °C around it and 0.353 W with 60 °C, and with `"junction": 150`
     0.489 W in that air; a sot23_5 that turns 0.38 W into heat with
-    `"ambient": 60` for 0.1 s is `over rating` at the end of the run, where
-    its junction, which follows its heat over time since D241 (164), would
-    pass 125 °C if that heat lasts, with a sot89's 0.406 W as the fix, and
-    with `"junction": 150` nothing is found; one in a package of no curve is
+    `"ambient": 60` for 0.1 s is at 83.8 °C at the end of the run and no
+    finding, since its junction follows its heat over time since D241
+    (164), and the report says beside it that its mean heat held for good
+    would put it at 130 °C, and with `"junction": 150` says nothing; one
+    in a package of no curve is
     `over rating` in the state where it turns more into heat than its
     package takes (before D241 the sot23_5 was found so at 0 s); a model's `watts` of 1 W at 125 °C inside is 100 °C/W; an
     `ambient` outside −40 to 125, or that is no number, is refused in
@@ -6690,22 +6725,29 @@ A row not yet kept is the next round's work, before any new part model
      `over rating` by its peak, as before D240.
 164. (D241) A regulator of 5 V from 12 V into 15 ohms, in a sot223 of
      90 °C/W, turns (12 − 5) × 333 mA + 12 V × 5 mA = 2.39 W into heat,
-     which would put its junction at 240 °C; run for 10 s it is
-     `over rating` when its junction passes 125 °C at 3.510919 s, not at
-     0 s, and its hottest, 148 °C at 10 s, is in the report; run for 1 s
-     it is at 111 °C, nothing is found in the run, and at its end it is
-     `over rating` 2.510919 s later if its 2.39 W lasts; into 47 ohms it is
-     at 66.4 °C after 10 s and nothing is found at the end. 2.29 W for 30 ms in a sot223 of 100 °C/W leaves it at
-     52.5 °C, and 0.23 W after, at 43.6 °C 100 s on. The sot223's terms
-     are within 0.02 of 42 °C/W of the FZT851's curve at each decade from
-     1 ms to 1000 s. A sot23_5 regulator that turns 1.71 W into heat is
-     `over rating` when its junction passes 125 °C at 0.150336 s, and one
-     that turns 0.38 W into heat for 0.1 s is at 42.6 °C and no finding,
-     and with 60 °C around it at 77.6 °C and `over rating` at the end of
-     the run, passing 125 °C 60.542174 s later if that heat lasts.
+     which would put its junction at 240 °C; by the FZT851's terms of its
+     42 °C/W and the board's 48 more at the slowest, run for 100 s it is
+     `over rating` when its junction passes 125 °C at 63.205824 s, not at
+     0 s, and its hottest, 139 °C at 100 s, is in the report; run for 1 s
+     it is at 65.4 °C, nothing is found, and the report says beside it
+     that its mean heat held for good would put it at 240 °C; into 47 ohms
+     it is at 45.6 °C after 10 s and nothing is found or said. 2.29 W for
+     30 ms in a sot223 of 100 °C/W leaves it at 36.6 °C, and 0.23 W after,
+     at 36.6 °C 100 s on; 10 W for 50 ms at 86.1 °C; a TO-220 of 6.67 °C/W
+     has 3.23 °C/W at 1 s, its terms 0.72, 0.3, 1.2, 1.5, and 2.947 °C/W.
+     The sot223's terms are within 0.02 of 42 °C/W of the FZT851's curve
+     at each decade from 1 ms to 1000 s. A sot23_5 regulator that turns
+     1.71 W into heat is `over rating` when its junction passes 125 °C at
+     0.090012 s (0.0897 s after it gives its 1 A, by hand), and one that
+     turns 0.38 W into heat for 0.1 s is at 48.8 °C and no finding, and
+     with 60 °C around it at 83.8 °C and no finding, its mean heat said
+     beside it. A regulator that charges 4.7 mF through 0.5 Ω is
+     `over rating` and at 135 °C at its hottest both in a run whose only
+     moment is its start and in one with a moment each millisecond.
 165. (D242) A 0603 of 0.1 W that turns 0.532 W into heat for good is
      `over rating` when its film passes what its rating keeps it at,
-     0.039888 s (0.0399 by hand), and a 2512 of 1 W that turns 3.3 W into
+     0.039888 s (0.0399 by hand), run for 0.02 s is no finding with its
+     mean heat said beside it, and a 2512 of 1 W that turns 3.3 W into
      heat at 0.127863 s, not at 0 s; a 0603 that turns 2 W into heat for
      1 ms, within the curve's 2.6 W, is at 135 °C and no finding, and with
      0.05 W after at 108.7 °C 10 s on; 3 W passes at 0.79 ms. Each size's

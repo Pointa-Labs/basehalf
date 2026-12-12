@@ -184,12 +184,12 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		// piece from 3 mA (1.99861 V) to 4 mA (2.01810 V), 19.494 ohms: i = 1.35987 / 382.994 = 3.55064 mA. The wave into 10 k
 		// 3.3 / 10033.5 = 0.328898 mA, the pull-up 3.3 / 35000.1 = 0.0942854 mA, and the chip's own 5 * 3.3 / 5 = 3.3 mA. The regulator
 		// gives the chip's 7.70228 mA with the red light and the wave, and turns (5 - 3.3) * 7.70228 mA + 5 * 0.055 mA = 13.4 mW into
-		// heat; the supply gives that and its 0.055 mA. Its junction follows its heat in its sot23_5 of 184 degrees a watt, and is at
-		// 26.4 degrees at most in 2 s, the heat of a light that blinks (D241).
+		// heat; the supply gives that and its 0.055 mA. Its junction follows its heat in its sot23_5 of 184 degrees a watt, by the
+		// FMMT491's terms taken from the slowest to sum to it, and is at 26.8 degrees at most in 2 s, the heat of a light that blinks (D241).
 		assert.deepStrictEqual([exitCode, report.findings, report.currents], [0, [], {
 			supplies: { J1: { amps: 0.00776, at: 0.250994, average: 0.00574 } },
 			parts: {
-				U1: { amps: 0.0077, watts: 0.0134, junction: 26.4, at: 0.250994 },
+				U1: { amps: 0.0077, watts: 0.0134, junction: 26.8, at: 0.250994 },
 				U2: { amps: 0.0077, at: 0.250994, pins: { PB0: { amps: 0.000329, at: 0.000994 }, PB1: { amps: 0.00355, at: 0.5 }, PB4: { amps: 0.00407, at: 0.249995 }, PB3: { amps: 0.0000943, at: 0.5 } } },
 				R3: { amps: 0.00407, watts: 0.00548, at: 0.249995 },
 				D1: { amps: 0.00407, watts: 0.00741, at: 0.249995 },
@@ -233,9 +233,10 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		// 3.3 V into 3.3 ohms is 1 A, above its own 600 mA (D173, D196): the regulator drops 0.416667 V at it, and holds its output from
 		// 5 V; it turns its 1.7 V at 1 A, 1.71 W with its own current, into heat, more than the (125 - 25) / 184 = 0.543 W a sot23_5 takes
 		// for good, and the resistor turns 3.3 W into heat, more than its 2512's 1 W. From the start: the chip has not yet driven a pin.
-		// Its junction follows its heat (D241): 1.71 x 184 = 315 degrees above the air in time, and 100 where its sot23's network reaches
-		// 100 / 315 = 0.317, at 0.15 s; at 1 s it is at 218 degrees.
-		const heat = 'junction passes the 125 °C it takes at 0.150336 s: it turns 1.71 W into heat, which in time puts it at 339 °C with 25 °C around it, through the 184 °C/W of a sot23_5 to the air';
+		// Its junction follows its heat (D241): 1.71 x 184 = 315 degrees above the air in time. Its terms are the FMMT491's of its 250
+		// degrees a watt, taken from the slowest on to sum to 184: 11.5 of 1 ms, 31.5 of 0.1 s, 108.5 of 0.3 s, and 32.5 of 10 s. It is
+		// 100 above the air where they reach 100 / 1.71 = 58.48 degrees a watt, 0.0897 s after it gives its 1 A; at 1 s it is at 283.
+		const heat = 'junction passes the 125 °C it takes at 0.090012 s: it turns 1.71 W into heat, which in time puts it at 339 °C with 25 °C around it, through the 184 °C/W of a sot23_5 to the air';
 		const cool = 'A lower input, less current, a package that takes the heat (a d2pak takes 2 W), or a regulator that switches keeps it cool.';
 		// The resistor's film follows its heat by the 2512's curve of a single pulse (D242), which lets it 3.3 W until its network reaches
 		// 1 / 3.3 = 0.303, worked by hand at 0.127863 s; found at the moment of the run's own that follows it there.
@@ -246,12 +247,12 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		const amp = await run({ run: 'one-amp.board.json', for: 1 });
 		assert.deepStrictEqual([amp.exitCode, amp.report.findings, amp.report.currents?.parts?.U1, amp.report.currents?.supplies], [1, [
 			{ kind: 'over rating', where: 'U1', message: 'U1 gives 1 A, above its most current of 600 mA. A regulator made for 1 A or more, or less on its output, keeps it in its rating.', at: 0 }, ...copper, resistor
-		], { amps: 1.01, watts: 1.71, junction: 218, at: 0.250994, note: `Its ${heat}.` }, { J1: { amps: 1.01, at: 0.250994, average: 1.01 } }]);
+		], { amps: 1.01, watts: 1.71, junction: 283, at: 0.250994, note: `Its ${heat}.` }, { J1: { amps: 1.01, at: 0.250994, average: 1.01 } }]);
 		// Given a current of 1.5 A it is over its heat alone.
 		const rated = await run({ run: 'one-amp-rated.board.json', for: 1 });
 		assert.deepStrictEqual([rated.exitCode, rated.report.findings], [1, [
 			// Found at the moment of the run's own that follows it there, the time it passed it said.
-			...copper, resistor, { kind: 'over rating', where: 'U1', message: `U1's ${heat}. ${cool}`, at: 0.150994 }
+			...copper, { kind: 'over rating', where: 'U1', message: `U1's ${heat}. ${cool}`, at: 0.090994 }, resistor
 		]]);
 		// The ATtiny85's light with 10 ohms, on the red curve from 20 mA (2 V) to 30 mA (2.08761 V), 8.7609 ohms: 3.3 - (33.5 + 10) i =
 		// 2 + 8.7609 (i - 20 mA), so i = 1.47522 / 52.2609 = 28.2279 mA: the light is over its 20 mA, and the pin is above its recommended
@@ -265,16 +266,16 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 	test('the heat a regulator takes follows the air around the board, which the request may give, and a part\'s own most temperature inside (D173)', async () => {
 		// 3.3 V into 15 ohms is 220 mA, with the chip's 3.3 mA from the start, 0.2233 A, and the wave's 0.33 mA from 0.000994 s, 0.2236 A, at
 		// which the regulator turns its 1.7 V and its own current into 0.38 W of heat. A sot23_5 takes (125 - 25) / 184 = 0.543 W with 25
-		// degrees around it, and (125 - 60) / 184 = 0.353 W with 60 for good. Its junction follows its heat over time (D241): its sot23's
-		// network reaches 0.252 at 0.1 s, 0.38 x 184 x 0.252 = 17.6 degrees above the air, 42.6 with 25 around it and 77.6 with 60. With
-		// 25 around it the heat of the run, if it lasts, puts it at 95 degrees; with 60, at 130, and it passes 125 where the network
-		// reaches 65 / 69.9 = 0.93, a minute on: over its rating at the end of the run, with a sot89's 0.406 W as the fix.
+		// degrees around it, and (125 - 60) / 184 = 0.353 W with 60 for good. Its junction follows its heat over time (D241), by the
+		// FMMT491's terms taken from the slowest to sum to 184, 62.5 degrees a watt by 0.1 s: 0.38 x 62.5 = 23.8 degrees above the
+		// air, 48.8 with 25 around it and 83.8 with 60. Within its most in the run, it is found in neither. With 60 around it the mean
+		// heat of the run, held for good, would put it at 130, past its 125: said beside it, as what that assumes.
 		const cool = await run({ run: 'warm.board.json', for: 0.1 });
-		assert.deepStrictEqual([cool.exitCode, cool.report.findings, cool.report.currents?.parts?.U1], [0, [], { amps: 0.224, watts: 0.38, junction: 42.6, at: 0.000994 }]);
+		assert.deepStrictEqual([cool.exitCode, cool.report.findings, cool.report.currents?.parts?.U1], [0, [], { amps: 0.224, watts: 0.38, junction: 48.8, at: 0.000994 }]);
 		const warm = await run({ run: 'warm.board.json', for: 0.1, ambient: 60 });
-		assert.deepStrictEqual([warm.exitCode, warm.report.findings, warm.report.currents?.parts?.U1.junction], [1, [
-			{ kind: 'over rating', where: 'U1', message: 'U1\'s junction is at 77.6 °C at the end of the run, 0.1 s, and passes the 125 °C it takes 60.542174 s later if the 0.38 W it turned into heat on average over the run lasts, which in time puts it at 130 °C with 60 °C around it, through the 184 °C/W of a sot23_5 to the air. A lower input, less current, a package that takes the heat (a sot89 takes 0.406 W), or a regulator that switches keeps it cool.', at: 0.1 }
-		], 77.6]);
+		assert.deepStrictEqual([warm.exitCode, warm.report.findings, warm.report.currents?.parts?.U1.junction, warm.report.currents?.parts?.U1.note], [0, [], 83.8,
+			'It turned 0.38 W into heat on average over the run, which held for good would put its junction at 130 °C with 60 °C around it, through the 184 °C/W of a sot23_5 to the air, past the 125 °C it takes: in the run, 0.1 s, it was at 83.8 °C at most.'
+		]);
 		// A most of 150 degrees inside, as the AP2112K's own, takes (150 - 60) / 184 = 0.489 W with 60 around it.
 		await fs.writeFile(join(folder, 'warm-own.board.json'), (await fs.readFile(join(folder, 'warm.board.json'), 'utf8')).replace('"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 125 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 150 }'));
 		assert.deepStrictEqual((await run({ run: 'warm-own.board.json', for: 0.1, ambient: 60 })).report.findings, []);

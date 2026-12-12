@@ -391,7 +391,10 @@ export const BASEHALF_BOARD_PACKAGE_THERMAL: readonly (readonly [string, number]
  * Its film's rise after a time over its rise for good is then its rated
  * power over P(t): written as terms of a time in seconds and a share, which
  * sum to 1, fitted to the curve's points at each decade from 1 us to 100 s
- * within 1.3 percent of each. The other sizes have none.
+ * within 1.3 percent of each. Each term's share is of the 85 degrees a watt
+ * of film over air the size's rating makes, (155 - 70) / its watts; a
+ * resistor whose own `watts` differ has the difference at the slowest term.
+ * The other sizes have none.
  */
 export const BASEHALF_BOARD_RESISTOR_NETWORKS: readonly (readonly [string, readonly (readonly [number, number])[]])[] = [
 	['0402', [[1e-7, 0.0024], [1e-5, 0.0026], [3e-5, 0.0087], [0.001, 0.0169], [0.003, 0.0796], [0.1, 0.2203], [0.3, 0.3373], [3, 0.0668], [10, 0.2654]]],
@@ -434,6 +437,16 @@ export const BASEHALF_BOARD_PACKAGE_NETWORKS: readonly (readonly [string, readon
 	['dpak', [[0.001, 0.016], [0.003, 0.017], [0.3, 0.087], [1, 0.014], [20, 0.276], [50, 0.291], [300, 0.299]]],
 	['to220', [[0.001, 0.012], [0.01, 0.005], [0.1, 0.02], [1, 0.025], [50, 0.938]]]
 ];
+
+/**
+ * The resistance to the air of the part each package's network was fitted
+ * to, on the board its curve was taken on, in degrees Celsius for each watt
+ * (the figures above): each term keeps its share of it, and a part's own
+ * resistance differs from it at the slowest term, its board's (D241).
+ */
+export const BASEHALF_BOARD_PACKAGE_NETWORK_THERMAL: Readonly<Record<string, number>> = {
+	sot223: 42, sot23: 250, sot23_5: 250, sot89: 125, dpak: 59.1, to220: 60
+};
 
 /** Where each package's network is from, as the report says it. */
 export const BASEHALF_BOARD_PACKAGE_NETWORK_FROM: Readonly<Record<string, string>> = {

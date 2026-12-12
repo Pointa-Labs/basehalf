@@ -14996,40 +14996,65 @@ the ZXMN6A25K in a DPAK (Zetex, Issue 3, p. 3), and ST's BTA16 in a TO-220 (DS21
 FZT851. The MOSFET's junction since D191 is the heat of its state times its resistance, at once, with no heat held: no
 lumped model of a junction over time was there to take.
 
+A review of the first form (ebd88da89, 93f9cd825) found three faults in it:
+- Its curve was scaled whole to the regulator's resistance to the air, so the board's copper changed the die's rise at a
+  millisecond, and each term's heat capacity, its time over its resistance, was made by the scaling. A sot223 of the
+  table's 100 °C/W given 10 W for 50 ms came to 170 °C and `over rating` at 15.6 ms, where the FZT851's own curve, at
+  its 42 °C/W, puts it at 86 °C, and heat has gone some 2 mm into the copper by then. A TO-220 of `watts` 15, 6.67 °C/W,
+  had 0.48 °C/W at 1 s, below any TO-220's junction to its case.
+- At the end of a run, the heat of its last second was followed on and found `over rating`: a forecast raised as a
+  finding, whose answer turned on where in a board's cycle the run ended. A sot223 of 100 °C/W that turns 1.6 W into
+  heat for 1 s in every 4 s comes to 109.6 °C at most and never passes 125 °C; a run of 9 s or 601 s found it at its
+  end, one of 10 s or 600 s did not.
+- The heat of a span between two of the run's moments was held at its mean, so a short peak was lost where moments
+  were sparse: 16 W for 4 ms and 0.2 W after reached 144.5 °C and was found at 2.29 ms in spans of 1 ms, as a board
+  with a motor has, and 35.5 °C in one span of 1 s. The same regulator was found or not by whether a motor was on the
+  board.
+
 **Decision.**
 - A regulator's junction is the air of the run and the rise its heat gives it through its package's transient
-  thermal impedance, written as terms of a time and a share of its resistance to the air, Z(t) = R × Σ shareᵢ
-  (1 − e^(−t/τᵢ)), fitted to a data sheet's curve of a part in that package, read at each decade from 1 ms, each
-  reading within 0.02 of R (the TO-220's within 0.05). R is the table's or the regulator's `watts`, as before; the
-  curve gives its shape. `sot23` with any pads, `sot89`, `sot223`, `dpak`, and `to220` have one; `to92` and `d2pak`
-  have none and are held in each state as before, and so is a regulator of `watts` whose footprint is no package.
-- Each term follows the heat as a body follows its power, toward the heat times its share of R by its time, from each
-  of the run's moments to the next, with the heat between them held at its mean over the span: the integral of
-  (Vin − Vout) × I + Vin × its `quiescent` in the closed form of the state the run was in.
+  thermal impedance, written as terms of a time and a share, fitted to a data sheet's curve of a part in that
+  package, read at each decade from 1 ms, each reading within 0.02 of that part's resistance to the air, R_c (the
+  TO-220's within 0.05). `sot23` with any pads, `sot89`, `sot223`, `dpak`, and `to220` have one; `to92` and `d2pak`
+  have none and are held in each state as before, and so is a regulator of `watts` whose footprint is no package. A
+  regulator in a package that has one follows it with nothing in its file asking for it; its `figures` say so, as
+  assumed.
+- Each term keeps the °C/W it has in the curve's part, its share of R_c: the die and the package heat the same on any
+  board. The regulator's own R, the table's or its `watts`, differs from R_c by its board, which heat reaches last: the
+  difference is the slowest term's, Z(t) = Σ R_c shareᵢ (1 − e^(−t/τᵢ)) + (R − R_c)(1 − e^(−t/τₛ)). Where R is below
+  R_c, the terms are taken from the slowest on, each to no less than none, until they sum to R; where R is below even
+  the faster terms, the die's are taken too, and the part's figure for good is kept, below what its package's die
+  and case give.
+- Each term follows the heat as a body follows its power, toward the heat times its resistance by its time, from each
+  of the run's moments to the next in pieces, each held at its own mean heat, the integral of (Vin − Vout) × I + Vin ×
+  its `quiescent` in the closed form of the state the run was in: the span whole where nothing in the state moves the
+  heat, and where capacitors or windings do, pieces no longer than the larger of a sixteenth of the state's shortest
+  time and the network's shortest term, or than a sixteenth of the time since the state began, as what moves the
+  heat dies away by then. Where it goes does not hang on where the run's moments fall.
 - Its junction above its `junction` is `over rating` at the regulator, with the time it passed it, found by halving
   the span, and the smallest package of the table that takes its heat for good as a fix; said beside it where its
   current already is. The report gives its hottest junction, and its `figures` the curve it follows, said as assumed.
-- A run is a stretch of what the board does. At its end, a junction that did not pass its most is followed on with the
-  mean over the run's last second (over the whole run where it is shorter, as a diode's mean is held over each second,
-  D211) of the heat each state comes to rest at, its capacitors and windings at what lasts, and is `over rating` at the
-  end where that heat, lasting, takes it past its most, with how long after. A heat
-  that lasts beyond what the package takes for good is found whatever the run's length; one of a start that ends
-  within the run is not.
+- Only what the run reached is found. At its end, where a junction did not pass its most but its mean heat over the
+  whole run, held for good, would put it past it, the report says so beside the regulator, with the heat, where it
+  would put it, and the hottest it was in the run: what that assumes, not a finding. The mean over the run, not over
+  its last second, does not turn on where in a board's cycle the run ends.
 - Not run, in the Limits: the thermal shutdown (the AMS1117 at 165 °C, p. 4; the LM7805 above 150 °C, SNOSBT0L p. 4;
   the LM317 at a temperature not given; the XC6206 has none; no hysteresis given in any of the four), and the
   current limit (0.9 to 1.5 A in the AMS1117 at 5 V across it, p. 3; 2.1 A typical into a short in the LM7805, p. 6;
   1.5 to 2.2 A in the LM317 at up to 15 V across it, p. 8; a foldback to 100 mA in the XC6206, p. 5). A regulator
   keeps giving past its junction's most and above its `amps`, and both are `over rating`.
 
-**Checked.** `basehalfBoardJunction.test.ts`, criterion 164: one term of 2 s, 50 °C/W, 3 W passes 125 °C at
-2 ln 3 = 2.197 s and cools by e^(−t/2); the sot223's terms are within 0.02 of 42 of the FZT851's seven readings; an
-LM317's 2.29 W for 30 ms in a sot223 of 100 °C/W leaves it at 52.5 °C, and 0.23 W after at 43.6 °C 100 s on, worked
-by hand from the terms; a regulator of 5 V from 12 V into 15 ohms in a sot223 of 90 °C/W, 2.39 W, is `over rating` at
-3.510919 s, where the network reaches 100 / 215.4, not at 0; run for 1 s it is at 111 °C, nothing found in the run,
-and at its end `over rating` 2.510919 s later; into 47 ohms at 66.4 °C after 10 s and nothing found. The tests of D173
-now find the sot23_5 of 1.71 W at 0.150336 s rather than at 0, and its 0.38 W for 0.1 s at 60 °C around it, 77.6 °C
-inside, `over rating` at the end of the run, 60.5 s later if it lasts, where before it was found at 0, with the same
-fix of a sot89.
+**Checked.** `basehalfBoardJunction.test.ts`, criterion 164, each figure worked by hand from the terms: one term of
+2 s, 50 °C/W, 3 W passes 125 °C at 2 ln 3 = 2.197 s and cools by e^(−t/2); the sot223's terms are within 0.02 of 42 of
+the FZT851's seven readings; a sot223 of 100 °C/W given 10 W for 50 ms is at 86.1 °C, and a TO-220 of 6.67 °C/W has
+3.23 °C/W at 1 s, its terms 0.72, 0.3, 1.2, 1.5, and 2.947; an LM317's 2.29 W for 30 ms in a sot223 of 100 °C/W leaves
+it at 36.6 °C, and 0.23 W after at 36.6 °C 100 s on; a regulator of 5 V from 12 V into 15 ohms in a sot223 of
+90 °C/W, 2.39 W, is `over rating` at 63.205824 s, where its terms reach 100 / 2.393 = 41.78 °C/W, not at 0; run for
+1 s it is at 65.4 °C, nothing found, its mean heat said beside it; into 47 ohms at 45.6 °C after 10 s and nothing
+found. A regulator that charges 4.7 mF through 0.5 Ω, 70 W at first, is `over rating` and at 135 °C at its hottest in
+a run of 0.1 s whose only moment is its start and in one with a moment each millisecond. The tests of D173 now find
+the sot23_5 of 1.71 W at 0.090012 s rather than at 0 (0.0897 s after it gives its 1 A, by hand), and its 0.38 W for
+0.1 s at 48.8 °C with 25 °C around it and 83.8 °C with 60, no finding, the mean heat said beside it in the warmer air.
 
 ## D242 — A chip resistor's film follows its heat over time by its size's curve of a single pulse (NEW, 2026-12-13)
 
@@ -15054,8 +15079,10 @@ resistor's heat capacity or time constant.
   run, as its rating is.
 - Its film follows the heat of each span between the run's moments, held at its mean, the integral of its voltage's
   square over its resistance in the state's closed form; past what its rating keeps it at, it is `over rating` from the
-  time it passed it, with the fix of a larger size as before. At the end of a run, the heat of its last second, the
-  mean of what each state comes to rest at, is followed on as a regulator's is (D241).
+  time it passed it, with the fix of a larger size as before, followed in pieces as a regulator's junction is (D241).
+  Each term is a share of the size's 85 °C over its rating; a resistor whose own `watts` differ has the difference
+  at the slowest term. At the end of a run, a mean heat over the run above its rating, in a film that did not pass,
+  is said beside it, not found.
 - A resistor of another size, through the board, or of a footprint that names none is held in each state as before. A
   train of pulses is held by the same film, not by the maker's curve of continuous pulses, and its pulse voltage is not
   held: both in the Limits.
