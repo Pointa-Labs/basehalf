@@ -168,6 +168,29 @@ suite('BaseHalf boards: a supply over time, and a chip\'s brown-out detector (D2
 		const free = run(bench(''), [{ part: 'SW1', at: 0.2, for: 0.2 }], 0.5).report;
 		assert.deepStrictEqual([free.currents?.supplies?.J1?.amps, free.currents?.supplies?.J1?.limited, free.currents?.parts?.RL1?.amps], [0.282, undefined, 0.235]);
 
+		// A capacitor of 100 uF, 0.01 ohm in series, with 1 kilohm across it, switched through the button across 5 V of no
+		// resistance that holds 0.1 A: it charges toward the 100 V that 0.1 A makes across 1 kilohm, as 100 V x (1 - exp(-t / 0.1
+		// s)), rather than at once, until the supply is at 5 V, at 4.989 V on the capacitor with the 0.011 V the button and its series
+		// resistance drop: 0.1 s x ln(100 / 95.011) = 5.118 ms on. It gave 0.1 A for that, 0.5118 mC, and then 5 mA to the end of the
+		// run and 1.1 uC more into the capacitor, 0.5273 mC over the run of 0.01 s: 0.0527 A.
+		const charging = board([
+			'{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VOUT": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VOUT": 5, "GND": 0 }, "limitAmps": 0.1 } }',
+			'{ "name": "SW1", "footprint": "0603", "at": AT, "value": "load", "model": "button" }',
+			'{ "name": "C1", "footprint": "0603", "at": AT, "value": "100u", "model": { "is": "capacitor", "ohms": 0.01 } }',
+			'{ "name": "R1", "footprint": "0603", "at": AT, "value": "1k", "model": "resistor" }'
+		], { OUT: ['J1.VOUT', 'SW1.1'], GND: ['J1.GND', 'C1.2', 'R1.2'], C: ['SW1.2', 'C1.1', 'R1.1'] });
+		const charged = run(charging, [{ part: 'SW1', at: 0.002, for: 0.008 }], 0.01).report;
+		assert.deepStrictEqual([kinds(charged), charged.currents?.supplies?.J1], [[], { amps: 0.1, at: 0.002, average: 0.0527, limited: 0.002 }]);
+		// A capacitor of no series resistance across a supply of none takes its voltage at once, as before, whatever its limit: 0.5 uC
+		// at once, 0.05 mA over the run of 0.01 s, beside the 5 mA of 1 kilohm.
+		const decoupled = board([
+			'{ "name": "J1", "footprint": "pinrow2", "at": AT, "pins": { "VOUT": 1, "GND": 2 }, "model": { "is": "supply", "volts": { "VOUT": 5, "GND": 0 }, "limitAmps": 0.1 } }',
+			'{ "name": "C1", "footprint": "0603", "at": AT, "value": "100n", "model": "capacitor" }',
+			'{ "name": "R1", "footprint": "0603", "at": AT, "value": "1k", "model": "resistor" }'
+		], { OUT: ['J1.VOUT', 'C1.1', 'R1.1'], GND: ['J1.GND', 'C1.2', 'R1.2'] });
+		const held = run(decoupled, [], 0.01).report;
+		assert.deepStrictEqual([kinds(held), held.currents?.supplies?.J1?.average, held.currents?.supplies?.J1?.limited], [[], 0.00505, undefined]);
+
 		// A USB port of 5 V whose power switch holds 1 A once a load would draw more (TPS2051B, IOS 1 A typical), an ATmega328P on it
 		// with an Uno's fuses, and a motor of 5 V, 2 A held (2.5 ohms, and 1.25 mH in its winding), 0.1 A free at 6000 rpm, 63% of
 		// its speed in 0.1 s, switched on at 0.4 s through a button of 0.1 ohm. Its winding's current rises as 5 V / 2.6 ohms x (1 -

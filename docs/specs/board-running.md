@@ -5611,7 +5611,12 @@ A row not yet kept is the next round's work, before any new part model
   share of the limit, so one that a load beside it takes current from moves
   to its share at once, where on the desk it moves over its time constant.
   It takes no lead's winding, and a file that gives `henries` with
-  `limitAmps` is refused.
+  `limitAmps` is refused. A capacitor charged through it is followed at
+  its limit where a part beside it conducts, so that its charge has a rest
+  to go toward; one with nothing beside it that conducts, and one of no
+  series resistance across a supply of no `ohms`, takes the supply's
+  voltage at once, as before, its current beyond the limit for that
+  moment.
 - Not found: a supply too low for a part other than the microcontroller,
   the sum of the currents of a group of pins of the ATmega328P and the
   ATtiny85, which their data sheets limit below the chip's own 200 mA (A:
@@ -6659,8 +6664,10 @@ A row not yet kept is the next round's work, before any new part model
      that holds 1 A draws from 0 and reaches 1 A 0.353 ms after the switch
      closes, when the ATmega328P beside it is reset by its brown-out
      detector; it starts again 81.398 ms after the motor's turning lets the
-     port above 2.725 V, within the motor's step of 1 ms. A supply that
-     gives `henries` with `limitAmps` is refused.
+     port above 2.725 V, within the motor's step of 1 ms. 100 uF with
+     1 kilohm across it charges through 5 V that holds 0.1 A as
+     100 V x (1 - e^(-t / 0.1 s)) until the supply is at 5 V, 5.118 ms on.
+     A supply that gives `henries` with `limitAmps` is refused.
 172. (D245) A motor of 3 V and 1.5 ohms switched onto 3 V with 0.5 ohm
      inside resets the chip on the same battery 0.213 ms after it closes,
      and the chip starts again 151.3 ms and 81.4 ms later, as its turning
