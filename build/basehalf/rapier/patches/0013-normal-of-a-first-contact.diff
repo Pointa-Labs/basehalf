@@ -1,0 +1,55 @@
+diff -ru a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs
+--- a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs	2026-12-12 16:49:35
++++ b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs	2026-12-12 16:49:35
+@@ -3,6 +3,9 @@
+ // two shapes that just touch, where neither has a face that gives it, is found with the two drawn a little apart.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0012-faces-of-more-than-four-corners.diff: a face of
+ // more than four corners is taken by all of them where a face's normal is looked for.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0013-normal-of-a-first-contact.diff: where two shapes
++// meet for the first time and the direction found leaves them far deeper in each other than one of their own axes does,
++// that axis is one more direction to look for the normal toward.
+ use crate::math::{Pose, Real, Vector};
+ use crate::query::contact_manifolds::{NormalConstraints, NormalConstraintsPair};
+ use crate::query::{
+@@ -223,7 +226,31 @@
+     let mut best = dir;
+     let mut best_separation = separation_along(pos12, pfm1, pfm2, dir);
+     let mut best_is_face = false;
+-    for (index, toward) in [Some(dir), before].into_iter().enumerate() {
++
++    // BaseHalf (0013): a first contact, with no normal of a step before to hold the new one against. Two shapes that
++    // touch exactly, as a prism put on a floor, are in each other by nothing, and the search for how deep they are (EPA)
++    // starts from a simplex of no volume: for a prism of six sides in the middle of a box's top it gave the direction
++    // along the top, in which the two are in each other by the box's half width and the prism's. The shapes are least in
++    // each other along the contact's normal, so a direction along which they are less in each other by more than the
++    // search's own tolerance, a thousandth of their size, is nearer the normal. The axes of the two shapes are looked
++    // at, which cost two farthest points each: the one that parts them most is one more direction to look for a face
++    // toward, and is the normal where no face is found.
++    let mut axis = None;
++    if before.is_none() && best_separation < -tolerance {
++        let margin = tolerance / (16.0 * crate::math::DEFAULT_EPSILON) * 1.0e-3;
++        let mut most = best_separation + margin;
++        for own in [Vector::X, Vector::Y, Vector::Z] {
++            for toward in [own, -own, pos12.rotation * own, pos12.rotation * -own] {
++                let separation = separation_along(pos12, pfm1, pfm2, toward);
++                if separation > most {
++                    most = separation;
++                    axis = Some(toward);
++                }
++            }
++        }
++    }
++
++    for (index, toward) in [Some(dir), before, axis].into_iter().enumerate() {
+         let Some(toward) = toward else { continue };
+         if index == 1 && toward == dir {
+             continue;
+@@ -254,7 +281,7 @@
+                 best_is_face = true;
+             }
+         }
+-        if index == 1 && !best_is_face {
++        if index >= 1 && !best_is_face {
+             let separation = separation_along(pos12, pfm1, pfm2, toward);
+             if separation > best_separation + tolerance {
+                 best = toward;

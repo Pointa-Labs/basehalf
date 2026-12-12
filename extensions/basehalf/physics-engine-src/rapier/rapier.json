@@ -20,8 +20,8 @@
 	"esbuild": "0.28.1",
 	"module": {
 		"file": "rapier.wasm",
-		"bytes": 2342797,
-		"sha256": "8d9f9fa3aa685b845366bd72eb096c84a3430986cd747e4dd45acc8102c73630"
+		"bytes": 2367418,
+		"sha256": "240227207de3861c4f2c52982aae5ab0427c43e9ab2fab75fd340b3f6397fd44"
 	},
 	"javascript": {
 		"file": "rapier.js",
@@ -40,6 +40,8 @@
 		"0009-time-symmetric-step.diff": "fa72ba3045838bea253681732aaeacc6ace22b391215331edb0dd902aaae9766",
 		"0010-rolling-resistance.diff": "64666a2e9a0e2e952313985cf83d250b3d1a8dce7b58bf58b4e3f7a35347ecd1",
 		"0011-normal-of-shapes-that-just-touch.diff": "7bedadbba692977bdf83222c360ca752ea7d8a7659bd6e7ea442282c7b3f52bd",
+		"0012-faces-of-more-than-four-corners.diff": "8ed059f4bbfacdf8cb2968e4c634dab9266dc9cbc69031f482d1b0fe6c2646b1",
+		"0013-normal-of-a-first-contact.diff": "a57456f1c1de5a08c45d25eea774bce25d1a0a129d87bd28c729cb1e6ac0447f",
 		"doubles/0001-bindings-in-doubles.diff": "fe01cd7e61ede9bdb7cb3e2d8e233f6b511b319822dfcd9d06527c53f7f3ad31"
 	},
 	"sources": {

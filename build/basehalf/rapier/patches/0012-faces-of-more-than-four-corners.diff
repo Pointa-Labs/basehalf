@@ -1,0 +1,342 @@
+diff -ru a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs
+--- a/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs	2026-12-12 16:43:03
++++ b/crates/parry3d/src/query/contact_manifolds/contact_manifolds_pfm_pfm.rs	2026-12-12 16:43:24
+@@ -1,6 +1,8 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0007-contact-points-of-curved-shapes.diff.
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0011-normal-of-shapes-that-just-touch.diff: the normal of
+ // two shapes that just touch, where neither has a face that gives it, is found with the two drawn a little apart.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0012-faces-of-more-than-four-corners.diff: a face of
++// more than four corners is taken by all of them where a face's normal is looked for.
+ use crate::math::{Pose, Real, Vector};
+ use crate::query::contact_manifolds::{NormalConstraints, NormalConstraintsPair};
+ use crate::query::{
+@@ -139,8 +141,15 @@
+     if face1.num_vertices < 3 {
+         return None;
+     }
+-    let normal1 = (face1.vertices[2] - face1.vertices[1])
+-        .cross(face1.vertices[0] - face1.vertices[1])
++    // BaseHalf (0012): of a face of more than four corners, three that lie a third of the way around it from each other.
++    let count1 = face1.count();
++    let (a1, b1, c1) = if count1 > 4 {
++        (0, count1 / 3, 2 * count1 / 3)
++    } else {
++        (0, 1, 2)
++    };
++    let normal1 = (face1.corner(c1) - face1.corner(b1))
++        .cross(face1.corner(a1) - face1.corner(b1))
+         .try_normalize()?;
+     let normal1 = if normal1.dot(toward) < 0.0 {
+         -normal1
+@@ -155,17 +164,19 @@
+     }
+ 
+     // The vertices of that feature that are its deepest, in their order: one point, a line, or a face.
+-    let mut heights = [0.0; 4];
++    let count2 = feature2.count();
+     let mut least = Real::MAX;
+-    for i in 0..feature2.num_vertices {
+-        heights[i] = (pos12 * feature2.vertices[i]).dot(normal1);
+-        least = least.min(heights[i]);
++    for i in 0..count2 {
++        least = least.min((pos12 * feature2.corner(i)).dot(normal1));
+     }
+     let mut deepest2 = PolygonalFeature::default();
+-    for i in 0..feature2.num_vertices {
+-        if heights[i] <= least + tolerance {
+-            deepest2.vertices[deepest2.num_vertices] = feature2.vertices[i];
+-            deepest2.num_vertices += 1;
++    for i in 0..count2 {
++        if (pos12 * feature2.corner(i)).dot(normal1) <= least + tolerance {
++            deepest2.push_corner(
++                feature2.corner(i),
++                feature2.corner_vid(i),
++                feature2.corner_eid(i),
++            );
+         }
+     }
+     for i in deepest2.num_vertices..4 {
+diff -ru a/crates/parry3d/src/shape/convex_polyhedron.rs b/crates/parry3d/src/shape/convex_polyhedron.rs
+--- a/crates/parry3d/src/shape/convex_polyhedron.rs	2026-12-12 16:43:03
++++ b/crates/parry3d/src/shape/convex_polyhedron.rs	2026-12-12 16:43:24
+@@ -1,4 +1,5 @@
+ // Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0007-contact-points-of-curved-shapes.diff.
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0012-faces-of-more-than-four-corners.diff.
+ use crate::math::{Real, Vector, DIM};
+ use crate::shape::{FeatureId, PackedFeatureId, PolygonalFeature, PolygonalFeatureMap, SupportMap};
+ // use crate::transformation;
+@@ -974,6 +975,20 @@
+ 
+         out_feature.fid = PackedFeatureId::face(best_fid as u32);
+         out_feature.num_vertices = num_vertices as usize;
++
++        // BaseHalf: the face's corners after its fourth.
++        out_feature.more.clear();
++        let i3 = i1 + face.num_vertices_or_edges;
++        for (vid, eid) in self.vertices_adj_to_face[i2 as usize..i3 as usize]
++            .iter()
++            .zip(self.edges_adj_to_face[i2 as usize..i3 as usize].iter())
++        {
++            out_feature.more.push((
++                self.points[*vid as usize],
++                PackedFeatureId::vertex(*vid),
++                PackedFeatureId::edge(*eid),
++            ));
++        }
+     }
+ 
+     fn is_convex_polyhedron(&self) -> bool {
+diff -ru a/crates/parry3d/src/shape/cuboid.rs b/crates/parry3d/src/shape/cuboid.rs
+--- a/crates/parry3d/src/shape/cuboid.rs	2026-12-12 16:43:03
++++ b/crates/parry3d/src/shape/cuboid.rs	2026-12-12 17:00:54
+@@ -1,3 +1,5 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0012-faces-of-more-than-four-corners.diff: a face's
++// feature has a list of its corners after the fourth, which a box's face leaves empty.
+ //! Support mapping based Cuboid shape.
+ 
+ #[cfg(feature = "dim3")]
+@@ -385,6 +387,7 @@
+             eids: PackedFeatureId::edges(eids),
+             fid: PackedFeatureId::face(fid),
+             num_vertices: 4,
++            more: alloc::vec::Vec::new(),
+         }
+     }
+ 
+diff -ru a/crates/parry3d/src/shape/polygonal_feature3d.rs b/crates/parry3d/src/shape/polygonal_feature3d.rs
+--- a/crates/parry3d/src/shape/polygonal_feature3d.rs	2026-12-12 16:43:03
++++ b/crates/parry3d/src/shape/polygonal_feature3d.rs	2026-12-12 16:43:24
+@@ -1,4 +1,8 @@
++// Changed by BaseHalf (Pointa Labs), build/basehalf/rapier/patches/0012-faces-of-more-than-four-corners.diff: a face of
++// more than four corners is a feature of all its corners. It was its first four, a sliver at one side of it, so a
++// solid stood on a face of six corners, or of the 64 a round end is drawn with, as on that sliver.
+ use crate::math::{Pose, Vector};
++use alloc::vec::Vec;
+ use crate::shape::{PackedFeatureId, Segment, Triangle};
+ #[cfg(feature = "alloc")]
+ use crate::{
+@@ -22,6 +26,9 @@
+     pub fid: PackedFeatureId,
+     /// The number of vertices on this polygon (must be <= 4).
+     pub num_vertices: usize,
++    /// BaseHalf: the corners of a face after its fourth, in their order around it, each with the ids of its vertex and
++    /// of the edge that leaves it. Empty for every feature of four corners or fewer.
++    pub more: Vec<(Vector, PackedFeatureId, PackedFeatureId)>,
+ }
+ 
+ impl Default for PolygonalFeature {
+@@ -32,6 +39,7 @@
+             eids: [PackedFeatureId::UNKNOWN; 4],
+             fid: PackedFeatureId::UNKNOWN,
+             num_vertices: 0,
++            more: Vec::new(),
+         }
+     }
+ }
+@@ -44,6 +52,7 @@
+             eids: PackedFeatureId::edges([0, 1, 2, 2]),
+             fid: PackedFeatureId::face(0),
+             num_vertices: 3,
++            more: Vec::new(),
+         }
+     }
+ }
+@@ -56,6 +65,7 @@
+             eids: PackedFeatureId::edges([0, 0, 0, 0]),
+             fid: PackedFeatureId::face(0),
+             num_vertices: 2,
++            more: Vec::new(),
+         }
+     }
+ }
+@@ -71,8 +81,55 @@
+         for p in &mut self.vertices[0..self.num_vertices] {
+             *p = pos * *p;
+         }
++        for corner in &mut self.more {
++            corner.0 = pos * corner.0;
++        }
+     }
+ 
++    /// BaseHalf: how many corners this feature has, those after its fourth with them.
++    pub fn count(&self) -> usize {
++        self.num_vertices + self.more.len()
++    }
++
++    /// BaseHalf: the corner `i` of this feature, of `count()`.
++    pub fn corner(&self, i: usize) -> Vector {
++        if i < self.num_vertices {
++            self.vertices[i]
++        } else {
++            self.more[i - self.num_vertices].0
++        }
++    }
++
++    /// BaseHalf: the id of the vertex at corner `i`.
++    pub fn corner_vid(&self, i: usize) -> PackedFeatureId {
++        if i < self.num_vertices {
++            self.vids[i]
++        } else {
++            self.more[i - self.num_vertices].1
++        }
++    }
++
++    /// BaseHalf: the id of the edge from corner `i` to the next.
++    pub fn corner_eid(&self, i: usize) -> PackedFeatureId {
++        if i < self.num_vertices {
++            self.eids[i]
++        } else {
++            self.more[i - self.num_vertices].2
++        }
++    }
++
++    /// BaseHalf: adds a corner after the last.
++    pub fn push_corner(&mut self, vertex: Vector, vid: PackedFeatureId, eid: PackedFeatureId) {
++        if self.num_vertices < 4 && self.more.is_empty() {
++            self.vertices[self.num_vertices] = vertex;
++            self.vids[self.num_vertices] = vid;
++            self.eids[self.num_vertices] = eid;
++            self.num_vertices += 1;
++        } else {
++            self.more.push((vertex, vid, eid));
++        }
++    }
++
+     /// Computes all the contacts between two polygonal features.
+     #[cfg(feature = "alloc")]
+     pub fn contacts<ManifoldData, ContactData: Default + Copy>(
+@@ -85,6 +142,12 @@
+         manifold: &mut ContactManifold<ManifoldData, ContactData>,
+         flipped: bool,
+     ) {
++        // BaseHalf: a face of more than four corners is clipped by all of them.
++        if !feature1.more.is_empty() || !feature2.more.is_empty() {
++            return Self::contacts_of_many_corners(
++                pos12, feature1, sep_axis1, feature2, manifold, flipped,
++            );
++        }
+         match (feature1.num_vertices, feature2.num_vertices) {
+             (2, 2) => {
+                 Self::contacts_edge_edge(pos12, feature1, sep_axis1, feature2, manifold, flipped)
+@@ -358,6 +421,121 @@
+                             pos12.inverse_transform_point(local_p2_1),
+                             face1.eids[i],
+                             face2.eids[j],
++                            dist,
++                            flipped,
++                        ));
++                    }
++                }
++            }
++        }
++    }
++}
++
++impl PolygonalFeature {
++    /// BaseHalf: the contacts of two features of which one has more than four corners: the corners of the part of the
++    /// plane across `sep_axis1` that both cover, as `contacts_face_face` finds them for faces of four. Each corner of
++    /// one that lies within the other, and each place where an edge of one crosses an edge of the other.
++    #[cfg(feature = "alloc")]
++    fn contacts_of_many_corners<ManifoldData, ContactData: Default + Copy>(
++        pos12: &Pose,
++        face1: &PolygonalFeature,
++        sep_axis1: Vector,
++        face2: &PolygonalFeature,
++        manifold: &mut ContactManifold<ManifoldData, ContactData>,
++        flipped: bool,
++    ) {
++        let count1 = face1.count();
++        let count2 = face2.count();
++        let basis = sep_axis1.orthonormal_basis();
++        let project = |p: Vector| Vector2::new(p.dot(basis[0]), p.dot(basis[1]));
++        let vertices1: Vec<Vector> = (0..count1).map(|i| face1.corner(i)).collect();
++        let vertices2_1: Vec<Vector> = (0..count2).map(|i| pos12 * face2.corner(i)).collect();
++        let projected_face1: Vec<Vector2> = vertices1.iter().map(|p| project(*p)).collect();
++        let projected_face2: Vec<Vector2> = vertices2_1.iter().map(|p| project(*p)).collect();
++        // A face's normal, from three of its corners that lie a third of the way around it from each other: three in a
++        // row of a face of many corners are nearly on one line.
++        let normal_of = |vertices: &[Vector]| {
++            let count = vertices.len();
++            let (a, b, c) = (0, count / 3, 2 * count / 3);
++            (vertices[c] - vertices[b]).cross(vertices[a] - vertices[b])
++        };
++        // Whether `p` lies within the polygon: on one side of every edge of it.
++        let within = |p: Vector2, polygon: &[Vector2]| {
++            let last = polygon.len() - 1;
++            let mut sign = (polygon[0] - polygon[last]).perp_dot(p - polygon[last]);
++            for j in 0..last {
++                let new_sign = (polygon[j + 1] - polygon[j]).perp_dot(p - polygon[j]);
++                if sign == 0.0 {
++                    sign = new_sign;
++                } else if sign * new_sign < 0.0 {
++                    return false;
++                }
++            }
++            true
++        };
++
++        if count2 > 2 {
++            let normal2_1 = normal_of(&vertices2_1);
++            let denom = normal2_1.dot(sep_axis1);
++            if !relative_eq!(denom, 0.0) {
++                for i in 0..count1 {
++                    if !within(projected_face1[i], &projected_face2) {
++                        continue;
++                    }
++                    let dist = (vertices2_1[0] - vertices1[i]).dot(normal2_1) / denom;
++                    let local_p1 = vertices1[i];
++                    let local_p2_1 = vertices1[i] + dist * sep_axis1;
++                    manifold.points.push(TrackedContact::flipped(
++                        local_p1,
++                        pos12.inverse_transform_point(local_p2_1),
++                        face1.corner_vid(i),
++                        face2.fid,
++                        dist,
++                        flipped,
++                    ));
++                }
++            }
++        }
++
++        if count1 > 2 {
++            let normal1 = normal_of(&vertices1);
++            let denom = -normal1.dot(sep_axis1);
++            if !relative_eq!(denom, 0.0) {
++                for i in 0..count2 {
++                    if !within(projected_face2[i], &projected_face1) {
++                        continue;
++                    }
++                    let dist = (vertices1[0] - vertices2_1[i]).dot(normal1) / denom;
++                    let local_p2_1 = vertices2_1[i];
++                    let local_p1 = vertices2_1[i] - dist * sep_axis1;
++                    manifold.points.push(TrackedContact::flipped(
++                        local_p1,
++                        pos12.inverse_transform_point(local_p2_1),
++                        face1.fid,
++                        face2.corner_vid(i),
++                        dist,
++                        flipped,
++                    ));
++                }
++            }
++        }
++
++        for j in 0..count2 {
++            let projected_edge2 = [projected_face2[j], projected_face2[(j + 1) % count2]];
++            for i in 0..count1 {
++                let projected_edge1 = [projected_face1[i], projected_face1[(i + 1) % count1]];
++                if let Some(bcoords) = closest_points_line2d(projected_edge1, projected_edge2) {
++                    if bcoords.0 > 0.0 && bcoords.0 < 1.0 && bcoords.1 > 0.0 && bcoords.1 < 1.0 {
++                        let edge1 = (vertices1[i], vertices1[(i + 1) % count1]);
++                        let edge2 = (vertices2_1[j], vertices2_1[(j + 1) % count2]);
++                        let local_p1 = edge1.0 * (1.0 - bcoords.0) + edge1.1 * bcoords.0;
++                        let local_p2_1 = edge2.0 * (1.0 - bcoords.1) + edge2.1 * bcoords.1;
++                        let dist = (local_p2_1 - local_p1).dot(sep_axis1);
++                        manifold.points.push(TrackedContact::flipped(
++                            local_p1,
++                            pos12.inverse_transform_point(local_p2_1),
++                            face1.corner_eid(i),
++                            face2.corner_eid(j),
+                             dist,
+                             flipped,
+                         ));

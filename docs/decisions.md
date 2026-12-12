@@ -14549,3 +14549,65 @@ the seam of two pieces was not measured. How far a shape near its solid lies fro
 else the keypad's agent stalled on: the files an assembly service takes (each service has its own columns and its own
 turn of each part, so the export stays the board's own lists), and where to move a part that a check finds no room for.
 The hand pressed each key to its end in a millisecond: left as it is.
+
+## D229 — A solid stands on the whole of a face of more than four corners, and two shapes that meet for the first time touch by the normal that parts them most (NEW, 2026-12-12)
+
+**What was found**, while D228's pieces were measured, on the owner's same word:
+"继续迭代。还是那个很重要的一句话：我们只做引擎相关的建设，并不修具体的项目。" (2026-12-12). Two scenes of nothing but a solid put on a table, on the engine
+before D228 as after it.
+
+- A round of 15 mm radius made of two cylinders, which is no one cylinder and so touches by its hull, its ends drawn
+  with 64 flats: on a level table it went 28 mm in 5 s and ended 1.5 mm from where it was put. On a slope of 20 degrees,
+  which its friction of 0.5 holds to 26.6, it slid 42 mm in 5 s. With its middle 1 mm within the table's edge it fell.
+- A prism of six sides put in the very middle of a box's top fell through the box, and a note said the two shared space
+  112 mm deep. Put 0.001 mm to the side it stood.
+
+**The causes**, both in parry, the solver's geometry.
+
+- A convex shape gives a contact the face it touches by as a feature of four corners at most. A hull gave a face of more
+  corners as its first four, which parry's source marks as left to do: of an end of 64 flats, a sliver at its side. The
+  solid stood on that sliver, and the search for the face's normal, which asks whether the other shape lies over the
+  face, was answered for the sliver.
+- Two shapes that touch exactly are in each other by nothing. The search for how deep two shapes are (EPA) then starts
+  from a simplex of no volume, and for the prism it gave a direction along the box's top, in which the two are in each
+  other by the box's half width and the prism's, 111.5 mm. The run read that as two that share space at the start, and
+  kept them apart.
+
+**Decision.** Two patches of parry ([world physics, "Rapier, built from its
+source"](specs/world-physics.md#rapier-built-from-its-source)).
+
+- **`0012-faces-of-more-than-four-corners.diff`.** A feature carries the corners after its fourth. A hull gives all the
+  corners of a face. The points of a contact with such a face are found by all of them, as they were by four: each
+  corner of one feature that lies within the other, and each place where their edges cross. Where a face's normal is
+  looked for, the face is taken by all its corners. A contact of features of four corners or fewer goes the way it went.
+- **`0013-normal-of-a-first-contact.diff`.** The shapes are least in each other along the contact's normal. Where two
+  shapes meet with no normal of a step before, and the direction found leaves them in each other, the three axes of each
+  shape are looked at, both ways. One along which they are less in each other by more than a thousandth of their size,
+  which is the search's own tolerance, is one more direction to look for a face's normal toward, and is the normal where
+  no face is found. A contact that has the normal of a step before goes the way it went.
+
+**Not chosen:** four corners of the face that span the most of it, which parry's source proposes. They are a
+quadrilateral within the face, and the solid would stand on less than its face. To repair EPA for a simplex of no
+volume: the axes cost two farthest points each and are asked only at a first contact, and what they find is held against
+the same rule as every other direction.
+
+**Checked**, on 2026-12-12, each scene on the solver before and after. The round on a level table: 28.2 mm of path in 5
+s before, 0.002 after. Its middle 1 mm within the table's edge: fell, stays within 0.002 mm; 1 mm beyond, it falls as
+before. On the slope of 20 degrees: 42 mm in 5 s and 5.6 to the side, 0.001 mm. On a slope of 30 for 0.3 s, where
+Coulomb's law gives g (sin 30 − 0.5 cos 30) t² / 2 = 29.56 mm: 31.4 mm and 2.5 to the side, 29.62 and none. The prism in
+the table's middle: fell through, stays within 0.001 mm; on the slope of 30, 29.63 mm. The run of nine keys of D228,
+whose shapes have faces of four corners, is the same in every figure of its report. The module is 2,367,418 bytes
+against 2,342,797, and two builds of it are the same to the byte. The Node tests of worlds and boards: 476 passing and
+none failing. The Electron tests of boards, worlds, and the Agent Area: 502 passing; of the platform: 509. The type
+check, eslint, the documents' check, the four bundles, and the smoke's `worlds` suite, which runs a world in the window,
+passed.
+
+**Tests.** `basehalfWorldStandingFaces.test.ts` (criterion 81), for the round and for the prism: it stays where it is
+put for 5 s; it stays with its middle 1 mm within a table's edge and falls with it 1 mm beyond; it holds on the slope of
+20 degrees and goes by the law within 0.5% on the slope of 30.
+
+**Not done here:** Rapier holds a contact by four of its points, the deepest, the one farthest from it, and the two
+farthest to each side of the line between them: a body on a face of many corners is held by four that lie far apart, and
+whether one whose weight lies over the rest of the face tips was not measured. A first contact where no axis of either
+shape parts the two better than the direction found, as shapes that meet on faces turned about two axes, is found as
+before. EPA itself is as it was.

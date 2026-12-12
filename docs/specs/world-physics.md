@@ -66,7 +66,9 @@ found with the two drawn a little apart; D227: no table of materials and no
 and the round bodies that nothing held back; D228: a moving solid that is
 not convex touches by convex pieces cut by its own faces, which hold its
 space and no other, and the notes say a body of too many faces for that
-which touched by a shape near it)
+which touched by a shape near it; D229: a solid stands on the whole of a
+face of more than four corners, and two shapes that meet for the first time
+touch by the normal that parts them most)
 Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-with-mass-that-gravity-pulls-that-touch-slide-and-are-carried-moved-by-actuators-under-load-and-sensed-by-touch-and-by-sensors-new-2026-11-30),
 [D195](../decisions.md#d195--what-a-sorter-and-a-balancing-robot-found-the-engine-doing-wrong-is-fixed-and-a-board-has-analog-sensors-of-their-own-and-motor-drivers-of-two-bridges-new-2026-11-30),
 [D196](../decisions.md#d196--an-engine-of-real-physics-and-real-circuits-the-laws-it-keeps-a-parts-figures-from-its-own-data-sheet-or-plainly-none-and-the-mass-of-every-object-new-2026-11-30),
@@ -90,6 +92,7 @@ Decisions: [D193](../decisions.md#d193--a-world-runs-under-physics-rigid-bodies-
 [D226](../decisions.md#d226--the-normal-of-two-curved-shapes-that-just-touch-is-found-with-the-two-drawn-a-little-apart-new-2026-12-07),
 [D227](../decisions.md#d227--the-engine-has-no-table-of-materials-an-object-gives-its-own-figures-and-the-report-says-what-stood-in-for-those-it-left-out-new-2026-12-07)
 [D228](../decisions.md#d228--a-moving-solid-touches-by-convex-pieces-cut-by-its-own-faces-and-the-report-says-a-body-that-touched-by-a-shape-near-it-new-2026-12-12)
+[D229](../decisions.md#d229--a-solid-stands-on-the-whole-of-a-face-of-more-than-four-corners-and-two-shapes-that-meet-for-the-first-time-touch-by-the-normal-that-parts-them-most-new-2026-12-12)
 Related: [running a world](world-running.md), [worlds](worlds.md),
 [running a board](board-running.md), [agent skill](agent-skill.md),
 [dependency policy](../dependency-policy.md),
@@ -1856,6 +1859,35 @@ direction at hand, and again along what that gives, four times; it is taken
 only where it parts the shapes better than the one at hand, so that every
 other contact is the same to the bit.
 
+The twelfth, `0012-faces-of-more-than-four-corners.diff` (D229), is of
+parry. A convex shape's face is given to a contact as a feature, which held
+four corners at most, and a hull gave a face of more as its first four: a
+sliver at one side of it. A solid whose end is drawn with 64 flats stood on
+a floor by that sliver. On a level floor it wandered 28 mm in 5 s; on a
+slope of 20 degrees, which its friction of 0.5 holds, it slid 42 mm in 5 s;
+with its middle 1 mm within a table's edge it fell. A feature now carries
+the corners after its fourth, a hull gives all of a face's, and the points
+of a contact with such a face are found by all of them, as they were by
+four: each corner of one feature that lies within the other, and each place
+where their edges cross. Where a face's normal is looked for, the face is
+taken by all its corners too. A contact of features of four corners or fewer
+is found as before.
+
+The thirteenth, `0013-normal-of-a-first-contact.diff` (D229), is of parry.
+Two shapes that touch exactly are in each other by nothing, and the search
+for how deep two shapes are (EPA) then starts from a simplex of no volume.
+For a prism of six sides put in the middle of a box's top it gave a
+direction along the top, in which the two are in each other by 111.5 mm, the
+box's half width and the prism's: the run took the two to share space, kept
+them apart, and the prism fell through the box. The shapes are least in each
+other along the contact's normal. So where two shapes meet with no normal of
+a step before, and the direction found leaves them in each other, the three
+axes of each shape are looked at, both ways: one along which they are less
+in each other by more than a thousandth of their size, the search's own
+tolerance, is one more direction to look for a face's normal toward, and is
+the normal where no face is found. A contact that has the normal of a step
+before is found as before.
+
 `patches/doubles/0001-bindings-in-doubles.diff` (D221) is applied after the
 bindings were written for double precision: the colours of Rapier's debug
 drawing, which stay single precision, given to JavaScript as doubles, and a
@@ -1963,6 +1995,9 @@ Measured on 2026-11-30 in Node 24 on the developer's machine, through the comman
   which have no rolling rows, 5 s of the world in 9.3 to 9.5 s, against 9.0
   to 9.2 s with the ninth patch alone, 3% more, the pile at rest at 9e-12
   mm/s as before.
+- (D229) With the twelfth and thirteenth patches the module is 2,367,418
+  bytes against 2,342,797. A run of nine keys on slides, whose shapes have
+  faces of four corners, is the same in every figure of its report.
 
 ## The laws it keeps
 
@@ -2059,6 +2094,12 @@ a scene that breaks one of them is added to it.
 - **The seams of a body's pieces** (D228, not measured): two pieces of one
   solid that share a face lie flush, and a corner that slides over their
   seam may catch on it, as on the seam between two fixed objects below.
+- **A contact is held by four of its points** (Rapier's, not changed): of
+  the points a contact has, the solver takes the deepest, the one farthest
+  from it, and the two farthest to each side of the line between those. A
+  body that stands on a face of many corners is held by four of them that
+  lie far apart, which is less than the face where its weight lies over the
+  rest: not measured.
 - **A seam between two fixed objects** (D195, not fixed): a block that
   slides from one fixed object onto another catches on the edge of the
   second, though the two are flush. A body rests some micrometres into what
@@ -2673,20 +2714,30 @@ a scene that breaks one of them is added to it.
     that touched something where one of the two gave no `elastic`. A run
     whose touching objects all give theirs has neither note, and an object
     that touches nothing is in neither.
-80. (D228) A moving solid that is not convex touches by convex pieces cut
-    by its own faces. A cap of 18.5 by 18.5 by 7.4 mm with walls of 1.2,
-    open below, is five pieces, its top and its four walls; let go 1 mm
-    above a block that stands 0.25 mm within its skirt on every side, it
-    falls 7.2 mm, within 0.02, until its top lies on the block. A tray
-    holds a weight that lies on its floor, the two touch, and no note says
-    that their shapes lie in each other. A tube of 32 flat sides is 32
-    pieces, none of which reaches into its bore. A moving plate of two
-    round holes is cut, and a pin that stands in one of them touches
-    nothing. One of nine holes, of more than 64 pieces, touches by its
-    hull: a note names it once it touched something, and not where it
-    touched nothing; a peg that stands in one of its holes is kept apart
-    from it, which a note says. Several bodies that weigh as water are said in one note,
-    each with its grams, eight named at most, and their sum.
+80. (D228) A moving solid that is not convex touches by convex pieces cut by
+    its own faces. A cap of 18.5 by 18.5 by 7.4 mm with walls of 1.2, open
+    below, is five pieces, its top and its four walls; let go 1 mm above a
+    block that stands 0.25 mm within its skirt on every side, it falls 7.2
+    mm, within 0.02, until its top lies on the block. A tray holds a weight
+    that lies on its floor, the two touch, and no note says that their
+    shapes lie in each other. A tube of 32 flat sides is 32 pieces, none of
+    which reaches into its bore. A moving plate of two round holes is cut,
+    and a pin that stands in one of them touches nothing. One of nine holes,
+    of more than 64 pieces, touches by its hull: a note names it once it
+    touched something, and not where it touched nothing; a peg that stands
+    in one of its holes is kept apart from it, which a note says. Several
+    bodies that weigh as water are said in one note, each with its grams,
+    eight named at most, and their sum.
+81. (D229) A moving solid stands on the whole of a face of more than four
+    corners. One whose ends are drawn with 64 flats, and a prism of six
+    sides, each put on a level table: after 5 s each is within 0.002 mm of
+    where it was put, having gone less than 0.01 mm; the prism in the
+    table's very middle touches it, and no note says they share space. With
+    its middle 1 mm within the table's edge each stays within 0.01 mm, and
+    with it 1 mm beyond each falls. With a friction of 0.5 each holds within
+    0.01 mm for 5 s on a slope of 20 degrees, and on one of 30 goes g (sin
+    30 − 0.5 cos 30) t² / 2, 29.56 mm in 0.3 s, within 0.5%, straight down
+    the slope.
 
 ## Verification
 
@@ -2770,6 +2821,13 @@ a scene that breaks one of them is added to it.
   `basehalfWorldAtRest.test.ts`. The figures before each patch were measured
   by the round's probes, the same scenes on a bundle of the solver before
   it.
+- A face of more than four corners, and a first contact (D229): criterion
+  81 in `basehalfWorldStandingFaces.test.ts`, each scene a world run
+  through the command. What the first four corners did was measured on the
+  solver before the twelfth patch, the same scenes: the round wandered 28 mm
+  in 5 s, slid 42 mm in 5 s on the slope of 20 degrees, and fell with its
+  middle 1 mm within the edge; the prism fell through the table from its
+  middle.
 - The shape a moving solid touches by (D228): criterion 80 in
   `basehalfWorldConvexPieces.test.ts`, the pieces of solids given as
   triangles, and in `basehalfWorldTouchShapes.test.ts`, each scene a world
