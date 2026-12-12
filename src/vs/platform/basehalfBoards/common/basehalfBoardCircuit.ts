@@ -144,7 +144,7 @@ export type BaseHalfBoardModel =
 	 */
 	| { readonly is: 'bridge'; readonly ohms?: number; readonly amps?: number; readonly inputVolts?: number; readonly diodeVolts?: number; readonly diodeAmps?: number; readonly channels?: 2; readonly table?: 'pair' | 'halves'; readonly source?: readonly (readonly [number, number])[]; readonly sink?: readonly (readonly [number, number])[] }
 	/** A step driver with its motor: the full `steps` of a turn, its `microsteps` where it does not read them from its pins, the `amps` it draws while enabled, and `inputVolts` the most of its `VM` (D187). */
-	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly amps?: number; readonly inputVolts?: number; readonly torque?: number; readonly rpm?: number; readonly inertia?: number; readonly detent?: number; readonly mass?: number }
+	| { readonly is: 'stepper'; readonly steps?: number; readonly microsteps?: number; readonly limit?: number; readonly rated?: number; readonly ohms?: number; readonly henries?: number; readonly inputVolts?: number; readonly torque?: number; readonly inertia?: number; readonly detent?: number; readonly mass?: number }
 	/** A hobby servo: the `pulse` widths at the ends of its travel in microseconds, its travel `angle`, its `speed` in seconds for 60 degrees, and the `amps` it draws while it moves. */
 	| { readonly is: 'servo'; readonly pulse?: readonly [number, number]; readonly angle?: number; readonly speed?: number; readonly volts?: number; readonly stall?: number; readonly noLoad?: number; readonly idle?: number; readonly torque?: number; readonly inertia?: number; readonly mass?: number; readonly deadBand?: number }
 	/**

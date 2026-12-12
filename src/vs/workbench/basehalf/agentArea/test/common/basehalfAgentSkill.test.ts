@@ -618,7 +618,7 @@ suite('BaseHalfAgentSkill', () => {
 			untold: [
 				'"range"', 'has no ends', '720 for two turns', '"carriage": "x + 12"', 'connector its wires plug into', 'the connector of its coils has no model', '`between`',
 				'`motor`', '`bridge`', '`stepper`', '`servo`', '`mosfet`', '`potentiometer`', '`encoder`', '`volts` 6', '`rpm` 200', '`stall` 1', '`noLoad` 0.1', '`seconds` 0.05',
-				'`ohms` 0.18', '`diodeVolts` 0.8', '`steps` 200', '`microsteps`', '`amps` 0.5', '`pulse` [544, 2400]', '`angle` 180', '`speed` 0.1', '`volts` 2.5', '`wiper` 0.5',
+				'`ohms` 0.18', '`diodeVolts` 0.8', '`steps` 200', '`microsteps`', '`rated` 1.7, its rated amperes a phase', 'a higher `VM` keeps its torque to a higher speed', '`pulse` [544, 2400]', '`angle` 180', '`speed` 0.1', '`volts` 2.5', '`wiper` 0.5',
 				'Give each part its own figures from its datasheet, in its model or in its part file', 'the board needs a `supply`', 'as the DRV8833 does', 'both high brake', 'by a typical step driver\'s table, the A4988\'s', 'EN` low, as on the common carriers',
 				'1472 microseconds', 'set the timer\'s mode before its compare value', 'with a `note` beside it in `currents`',
 				'teeth times their pitch (20 x 2 = 40 mm)', 'by its lead (8 mm)', 'by 360 degrees', 'a joint is driven by one drive', '`stalled`', '`lost steps`',

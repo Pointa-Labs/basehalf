@@ -211,8 +211,8 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
 | --- | --- | --- | --- |
 | `motor` | pads 1 and 2 | `volts` 6, the rated voltage; `rpm` 200, its speed at `volts` with nothing on its shaft; `stall` 1, its current in amperes at `volts` with its shaft held; `noLoad` 0.1, its current at `volts` with nothing on its shaft; `seconds` 0.05, its time constant; `henries`, the inductance of its winding: what gives its winding a time constant of 0.5 ms, its resistance times 0.0005 (3 mH for these figures); `mass` 9.5 g (D196) | a DC motor: it turns forward while pin 1 is above pin 2, at the speed the voltage across it gives ([a DC motor](#a-dc-motor)) |
 | `bridge` | `IN1`, `IN2`, `OUT1`, `OUT2`, `VM`, `GND`, and `EN` where the part names it; for two bridges (D195), `AIN1`, `AIN2`, `AOUT1`, `AOUT2`, `BIN1`, `BIN2`, `BOUT1`, `BOUT2` in place of the first four | `ohms` 0.18, of each of its switches; `diodeVolts` 0.8, the drop of each of its switches' diodes at `diodeAmps`, 1 A, by which their curve is drawn (D196, D206); `amps`, the most current of an output, and `inputVolts`, the most voltage of `VM` over `GND`, its own ratings | a motor driver of the H-bridge kind, of one bridge or two ([a motor driver](#a-motor-driver)) |
-| `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `amps` 0.5, what the driver and its motor draw from `VM` while enabled; `inputVolts`, the most voltage of `VM` over `GND`, its own rating; `mass` 280 g (D196) | a step driver with its motor ([a stepper](#a-stepper)) |
-| `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees; `amps` 0.25, what it draws while it moves; `mass` 9 g (D196); `deadBand` 10, its dead band in microseconds of its pulse (D214) | a hobby servo ([a servo](#a-servo)) |
+| `stepper` | `STEP`, `DIR`, `VM`, `GND`, and `EN`, `MS1`, `MS2`, `MS3` where the part names them | `steps` 200, full steps a turn; `microsteps`, the steps of each full step, by the `MS` pins where it is left out; `rated` 1.7, its coils' rated current in amperes; `limit`, the current its driver holds in each coil, its `rated` where it is left out; `ohms` 1.5 and `henries` 0.0028, each coil's resistance and inductance (D238); `inputVolts`, the most voltage of `VM` over `GND`, its own rating; `mass` 280 g (D196) | a step driver with its motor ([a stepper](#a-stepper)) |
+| `servo` | `SIG`, `VCC`, `GND` | `pulse` [544, 2400], the widths in microseconds at the two ends of its travel; `angle` 180, its travel in degrees; `speed` 0.1, the seconds it takes for 60 degrees at `volts` 4.8; `stall` 0.65 and `noLoad` 0.08, its motor's currents at `volts` held and with nothing on it, and `idle` 0.005, what it draws at rest (D236); `mass` 9 g (D196); `deadBand` 10, its dead band in microseconds of its pulse (D214) | a hobby servo ([a servo](#a-servo)) |
 | `mosfet` | `G`, `D`, `S` | `volts` 2.5, the voltage of its gate over its source from which it conducts; `ohms` 0.05, what it is between `D` and `S` while it conducts; `amps`, its most current, its own rating; and for its heat (D191) `switching` 0.0000001, the seconds its drain takes to rise or fall; `junction`, the most temperature of its junction, and `watts`, the heat it takes with 25 °C around it, its own rating of heat (D196); `pulse`, its pulsed drain current, with `pulseSeconds`, the width its data sheet gives it for, its own rating of a pulse (D206); `diodeVolts` 0.7 at `diodeAmps` 1, its body diode's forward voltage at a current; `drainVolts` 30, its drain's breakdown voltage over its source, at which it avalanches; `avalanche`, the energy it takes in one avalanche, in joules, its own rating (D211) | an N-channel MOSFET that switches a load to the ground: a motor, a fan, a heater, a strip of lights |
 | `potentiometer` | pads 1, 2, and 3; 2 is the wiper | `ohms`, or the part's `value` read as a resistor's is; `wiper` 0.5, where the wiper stands where no sense moves it, from 0 at pad 1 to 1 at pad 3 | two resistors that meet at the wiper ([senses](#senses)) |
 | `encoder` | `A`, `B`, `C` | none | two contacts, from `A` and from `B` to `C`, which a joint closes in turn ([senses](#senses)) |
@@ -256,13 +256,15 @@ others ([running a board, "What a part is"](board-running.md#what-a-part-is)).
     continuous output current, and `inputVolts` the absolute maximum of its
     motor supply;
   - a stepper's `steps` are its full steps a turn (200 for 1.8 degrees),
-    `torque` its holding torque, `detent` its detent torque, `inertia` its
-    rotor's inertia in g cm², `rpm` the speed at which its pull-out torque
-    falls to none, `amps` what its driver and motor draw from `VM`,
-    `inputVolts` its driver's absolute maximum, and `mass` its motor's mass;
+    `torque` its holding torque, `rated` its rated current a phase, `ohms`
+    and `henries` its resistance and inductance a phase, `detent` its
+    detent torque, `inertia` its rotor's inertia in g cm², `limit` the
+    current its driver is set to, `inputVolts` its driver's absolute
+    maximum, and `mass` its motor's mass (D238);
   - a servo's `pulse` and `angle` are the widths at the ends of its travel
-    and its travel, `speed` its seconds for 60 degrees, `torque` its stall
-    torque, `amps` what it draws while it moves, `inertia` its rotor through
+    and its travel, `speed` its seconds for 60 degrees and `torque` its stall
+    torque, each at `volts`, `stall`, `noLoad`, and `idle` its currents held,
+    turning with nothing on it, and at rest (D236), `inertia` its rotor through
     its gears, `mass` its mass, and `deadBand` its dead band width, the
     change of its pulse within which it does not move (D214);
   - a MOSFET's `volts` is the gate voltage at which its on-resistance `ohms`
@@ -483,14 +485,21 @@ SLRS008D, Table 1).
   quarter; high, high, low an eighth; and high, high, high a sixteenth. The
   three others, which that table does not have, are a sixteenth. A driver of
   another table is given `microsteps`.
-- In the circuit, it draws `amps` from `VM` while it is enabled and has
-  power, as a resistance that draws that much at the supply that holds `VM`.
+- In the circuit, its driver draws from `VM` while it is enabled and has
+  power what its coils take (D238): their current, the peak `limit` held in
+  each or less where the supply cannot push it at its speed, loses its
+  square times `ohms` in the two, and their torque does work at its speed;
+  as a resistance that takes that power at the supply that holds `VM`. A
+  NEMA 17 of 1.7 A and 1.5 ohms at rest on 12 V draws 0.361 A; turning a
+  load, more by the load's power over the supply's voltage. A board's
+  stepper alone turns at its steps' speed and does no work.
 - The run sees every edge, as the logic of a board sees the edges of a
   clock, at the moment the chip makes it: a wave of 10 kHz on `STEP` is
   10,000 steps a second ([speed](#speed)).
-- The motor follows every step: a stepper that loses steps because it is
-  stepped too fast or started too hard is not modelled. It loses steps only
-  at a joint's end.
+- A board's stepper alone follows every step. In a world its rotor follows
+  them as far as its coils' torque at its speed carries what it moves, and
+  loses them where it does not: stepped too fast for its supply, started too
+  hard, or at a joint's end (world-physics.md, "A stepper").
 
 ### A servo
 
@@ -1471,9 +1480,13 @@ joints, on one time base.
   follows the circuit as it was in that time, so a wave on a bridge's input
   drives a motor by each of its edges, and a body takes the heat of the
   state its heaters were in, with the loss of its fans at their speed then
-  ([how a body follows time](#how-a-body-follows-time)). This is the one
-  place where a part's state follows time; a thermistor takes its body's
-  temperature there, as a sense's wiper is taken where its joint moves.
+  ([how a body follows time](#how-a-body-follows-time)). A stepper's driver
+  takes its supply's voltage there, through which it pushes its coils'
+  current until the next such moment, and a board's stepper alone stands
+  there once it has not stepped for twice the time between its last two
+  steps (D238). This is the one place where a part's state follows time; a
+  thermistor takes its body's temperature there, as a sense's wiper is
+  taken where its joint moves.
 - **Trails.** A trail takes its point at the moment a joint it reads moves,
   after the senses of that moment ([trails](#trails)): where the placement
   of its object puts it, and for a trail made on an object, taken back

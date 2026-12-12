@@ -10,7 +10,7 @@ import { BASEHALF_WORLD_FRICTION, BASEHALF_WORLD_PHYSICS_STEP, BaseHalfWorldPhys
 import { IBaseHalfWorldPhysicsEngine } from '../../basehalfWorlds/common/basehalfWorldPhysicsEngine.js';
 import { BASEHALF_WORLD_HAND_FORCE, BASEHALF_WORLD_HAND_STALL, BASEHALF_WORLD_PUSH_BUTTON_MOST, IBaseHalfWorldHandAction, baseHalfWorldHandJoints, baseHalfWorldHandMost, baseHalfWorldHandPath, baseHalfWorldHandTypical } from '../../basehalfWorlds/common/basehalfWorldHand.js';
 import { BaseHalfWorldTrailPath, IBaseHalfWorldRunTrail, IBaseHalfWorldRunTrailGrown, IBaseHalfWorldRunTrailNow, baseHalfWorldTrailKept } from '../../basehalfWorlds/common/basehalfWorldTrails.js';
-import { BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_SERVO_BAND, BASEHALF_BOARD_STEPPER, IBaseHalfBoardActuatorMotion, IBaseHalfBoardServoFigures, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoBand, baseHalfBoardServoDrive, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
+import { BASEHALF_BOARD_MOTOR, BASEHALF_BOARD_SERVO, BASEHALF_BOARD_SERVO_BAND, BASEHALF_BOARD_STEPPER, IBaseHalfBoardActuatorMotion, IBaseHalfBoardServoFigures, IBaseHalfBoardStepperFigures, baseHalfBoardEncoderContacts, baseHalfBoardMotorFigures, baseHalfBoardServoBand, baseHalfBoardServoDrive, baseHalfBoardServoFigures, baseHalfBoardStepperCurrent, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
 import { BaseHalfBoardModel, BaseHalfBoardSensedQuantity, IBaseHalfBoardCircuit, baseHalfBoardLoneNode } from './basehalfBoardCircuit.js';
 import type { IBaseHalfBoardCopperAt } from './basehalfBoardCopperCurrent.js';
 import { IBaseHalfBoardNetlist } from './basehalfBoardLogic.js';
@@ -488,12 +488,16 @@ interface IActuator {
 	readonly friction: number;
 	readonly stallTorque: number;
 	readonly rated: number | undefined;
-	/** A stepper's: its holding torque, its detent torque, its pull-out speed in radians a second, its rotor, its full steps, and where it is told to be in radians of its shaft. */
-	readonly holding: number;
+	/**
+	 * A stepper's: its coils' figures (D238), its detent torque, its rotor, its full steps, and where it is told to be in radians of
+	 * its shaft; the most torque its coils gave in the step and the torque they gave its rotor as it began.
+	 */
+	readonly stepper: IBaseHalfBoardStepperFigures | undefined;
 	readonly detent: number;
 	/** Whether its coils held it in the step before: where they did not, its rotor may have turned under its detent. */
 	held: boolean;
-	readonly pullOut: number;
+	coilMost: number;
+	coilTorque: number;
 	readonly rotor: number;
 	readonly fullSteps: number;
 	told: number;
@@ -503,7 +507,7 @@ interface IActuator {
 	toldLow: number;
 	/** A servo's travel in degrees. */
 	readonly travel: number;
-	/** A servo's motor seen at its output shaft, the nets of its VCC and its GND, and how hard its loop drove it in the step (D236). */
+	/** A servo's motor seen at its output shaft, the nets of its VCC (a stepper's VM, D238) and its GND, and how hard its loop drove it in the step (D236). */
 	readonly servo: IBaseHalfBoardServoFigures | undefined;
 	readonly supply: readonly [string, string] | undefined;
 	drive: number;
@@ -562,10 +566,10 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				name: named, board: index, part: part.name, is: model.is as IActuator['is'], index: place,
 				torqueConstant: motor?.torqueConstant ?? 0, friction: motor?.friction ?? 0, stallTorque: motor ? motor.torqueConstant * motor.stall : 0,
 				rated: motor?.rated,
-				holding: stepper?.torque ?? 0, detent: stepper?.detent ?? 0, held: false, pullOut: stepper ? stepper.rpm / 60 * 2 * Math.PI : 0, rotor: motor?.rotor ?? stepper?.rotor ?? servo?.rotor ?? 0, fullSteps: stepper?.steps ?? 0,
+				stepper, detent: stepper?.detent ?? 0, held: false, coilMost: 0, coilTorque: 0, rotor: motor?.rotor ?? stepper?.rotor ?? servo?.rotor ?? 0, fullSteps: stepper?.steps ?? 0,
 				told: 0, toldBefore: 0, toldHigh: 0, toldLow: 0,
 				travel: servo?.travel ?? 0,
-				servo, supply: servo ? [part.nodes.get('VCC') ?? baseHalfBoardLoneNode(part.name, 'VCC'), part.nodes.get('GND') ?? baseHalfBoardLoneNode(part.name, 'GND')] : undefined, drive: 0, servoPower: 0,
+				servo, supply: servo || stepper ? [part.nodes.get(servo ? 'VCC' : 'VM') ?? baseHalfBoardLoneNode(part.name, servo ? 'VCC' : 'VM'), part.nodes.get('GND') ?? baseHalfBoardLoneNode(part.name, 'GND')] : undefined, drive: 0, servoPower: 0,
 				standingSince: undefined, standingAngle: 0, standingWay: 0, said: false, ratedSaid: false, torque: 0, speedBefore: 0, passed: [], angleBefore: 0
 			});
 			physicsActuators.push({ name: named, drives: [], rotor: actuators[place].rotor });
@@ -1743,16 +1747,32 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 				actuator.toldHigh = actuator.toldLow = actuator.told;
 				actuator.held = true;
 			}
-			// Its magnets pull its rotor toward where it is told, as a spring of its holding torque times its teeth, up to its pull-out torque at its speed;
-			// its driver's control of its current damps it critically, for its rotor and what its joint moves.
-			const stiffness = actuator.holding * actuator.fullSteps / 4;
-			const torque = actuator.holding * Math.max(0, 1 - Math.abs(shaft.speed) / actuator.pullOut);
+			// Its coils' current (D238): what its driver holds in them, or less where its supply cannot push that through their
+			// resistance, their inductance, and what its turning makes. Its magnets pull its rotor toward where it is told by that
+			// current's torque, as a spring of that torque times its teeth, up to that torque; its driver's control of its current
+			// damps it critically, for its rotor and what its joint moves. So its torque falls with its speed as its supply lets it.
+			const figures = actuator.stepper!;
+			const [vm, gnd] = actuator.supply!;
+			const plus = runner.volts(vm), minus = runner.volts(gnd);
+			const most = figures.torqueConstant * baseHalfBoardStepperCurrent(figures, shaft.speed, plus !== undefined && minus !== undefined ? plus - minus : undefined);
+			const stiffness = most * actuator.fullSteps / 4;
 			// The place its steps were at as the step started and the speed they went at in it: the solver's spring holds the place
 			// that moves at that speed through the step (D224), so the rotor that follows the steps is neither ahead of them nor behind.
 			const speed = (actuator.told - actuator.toldBefore) / dt;
 			const held = actuator.toldBefore;
 			actuator.toldBefore = actuator.told;
-			physics.motor(actuator.index, { position: held, speed, stiffness, damping: 2 * Math.sqrt(stiffness * physics.shaftInertia(actuator.index)), most: torque });
+			// Its coils pull its rotor by their torque times the sine of how far it is from where it is told in the turn of its phase,
+			// 4 full steps to a turn (D238). Within a full step of it that pull is the spring and its damping; farther, where the
+			// pull falls as its rotor slips, it is that sine, and they no longer hold its rotor to its steps' speed: a rotor that
+			// slips is pulled forward and back by turns, and its load stops it.
+			const phase = (held - shaft.angle) * actuator.fullSteps / 4;
+			const slipping = Math.abs(phase) > Math.PI / 2;
+			const pull = slipping ? most * Math.abs(Math.sin(phase)) : most;
+			const damping = slipping ? 0 : 2 * Math.sqrt(stiffness * physics.shaftInertia(actuator.index));
+			physics.motor(actuator.index, { position: held, speed, stiffness, damping, most: pull });
+			// What its coils give its rotor as the step begins, by which its driver draws from its supply.
+			actuator.coilMost = most;
+			actuator.coilTorque = Math.max(-pull, Math.min(pull, stiffness * (held - shaft.angle) + damping * (speed - shaft.speed)));
 			return 0;
 		}
 		// A servo's own loop drives its motor (D214, D236): not within its dead band of where it is told, and beyond it in proportion to
@@ -1867,7 +1887,10 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			find('stalled', actuator.name, actuator.standingSince!, `${actuator.name} is driven and held from ${seconds(actuator.standingSince!)} s: ${heldBy(actuator, pushWay)} holds it, and its shaft turned less than a tenth of a degree in ${STALL} s${draws}. ${actuator.is === 'servo' ? 'A servo held so strains and heats; a command its load lets it reach keeps it from straining.' : 'A stalled motor heats and strains what it drives; a switch the firmware reads stops it before, or a lighter load lets it turn.'}`);
 		}
 		const turns = shaft.angle / (2 * Math.PI);
-		return { turns, speed: shaft.speed / (2 * Math.PI), held, ...held ? { since: actuator.standingSince } : {}, ...actuator.is === 'servo' ? { drive: actuator.drive } : {} };
+		return {
+			turns, speed: shaft.speed / (2 * Math.PI), held, ...held ? { since: actuator.standingSince } : {},
+			...actuator.is === 'servo' ? { drive: actuator.drive } : {}, ...actuator.is === 'stepper' ? { torque: runner.holds(actuator.part) ? actuator.coilTorque : 0 } : {}
+		};
 	};
 	/** What holds an actuator's joint, in words, as it pushes it one way: an end it pushes into, a body its joint's bodies touch, or its load. */
 	const heldBy = (actuator: IActuator, way: number): string => {
@@ -1910,7 +1933,7 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 			const runner = boards[actuator.board].runner;
 			workIn += actuator.is === 'motor' ? Math.max(0, actuator.torque * turned)
 				: actuator.is === 'servo' ? actuator.servoPower * dt
-					: runner.holds(actuator.part) ? actuator.holding * actuator.pullOut * dt : 0;
+					: runner.holds(actuator.part) ? actuator.coilMost * Math.abs(turned) : 0;
 		}
 		const { kinetic, potential } = physics.energy();
 		const given = energyAtStart.kinetic + workIn + physics.workDoneFromOutside + Math.max(0, energyAtStart.potential - potential);

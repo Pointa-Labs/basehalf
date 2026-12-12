@@ -130,11 +130,13 @@ suite('BaseHalf boards: a trail made on an object that moves, at any speed of it
 		assert.deepStrictEqual(Object.keys(report.trails!), ['print', 'nozzle']);
 		assert.deepStrictEqual([report.trails!['print'].object, report.trails!['print'].on], ['nozzle', 'bed']);
 		assertTrail(report.trails!['print'], squareReport, 0.05);
+		// In the world the nozzle goes along a line and back: where it turns, its rotor passes its last step and comes back by as
+		// much, so each layer is longer by twice that.
 		assertTrail(report.trails!['nozzle'], {
 			length: 80, box: [[10, 0, 0.2], [30, 0, 0.4]],
 			layers: [{ z: 0.2, length: 40, box: [[10, 0], [30, 0]] }, { z: 0.4, length: 40, box: [[10, 0], [30, 0]] }],
 			path: { within: 0.05, polylines: [line(0.2), line(0.4)] }
-		}, 0.05);
+		}, 2 * TRAIL_WITHIN);
 		assert.strictEqual(report.ok, true);
 		// A runner advanced in many pieces reports the same, and says each trail by its name.
 		const runner = startBaseHalfWorldRun(bedWorld([{ name: 'print', object: 'nozzle', on: 'bed', while: 'e' }, { object: 'nozzle', while: 'e' }]), [{ object: 'pcb', circuit: printer(), firmware }], moving(twoLayers(800)));

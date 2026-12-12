@@ -110,10 +110,13 @@ export function baseHalfBoardFiguresSaid(part: IBaseHalfBoardCircuitPart, figure
 		case 'stepper':
 			assume('steps', model.steps, `${BASEHALF_BOARD_STEPPER.steps} full steps a turn: a typical stepper's`);
 			assume('microsteps', model.microsteps, 'read from MS1, MS2, and MS3 by the table of a typical step driver: low, low, low a full step to high, high, high a sixteenth', ['MS1', 'MS2', 'MS3'].some(pin => part.nodes.has(pin)));
-			assume('amps', model.amps, `${amps(BASEHALF_BOARD_STEPPER.amps)} drawn from VM while enabled: a typical step driver's`, worked);
+			// Its coils, by which its torque falls with its speed and its driver draws from VM (D238).
+			assume('rated', model.rated, `${amps(BASEHALF_BOARD_STEPPER.rated)} rated in each coil: a typical NEMA 17 stepper's`, worked || world);
+			assume('limit', model.limit, 'its rated current held in each coil by its driver', worked || world);
+			assume('ohms', model.ohms, `${BASEHALF_BOARD_STEPPER.ohms} ohms of each coil: a typical NEMA 17 stepper's`, worked || world);
+			assume('henries', model.henries, `${BASEHALF_BOARD_STEPPER.henries * 1000} mH of each coil: a typical NEMA 17 stepper's`, world);
 			leave('inputVolts', model.inputVolts, 'the most voltage of its VM is not held', worked);
 			assume('torque', model.torque, `${BASEHALF_BOARD_STEPPER.torque} N m of holding torque: a typical NEMA 17 stepper's`, world);
-			assume('rpm', model.rpm, `${BASEHALF_BOARD_STEPPER.rpm} rpm, at which its torque falls to none: a typical stepper's`, world);
 			assume('inertia', model.inertia, `${BASEHALF_BOARD_STEPPER.inertia} g cm^2 of its rotor: a typical NEMA 17 stepper's`, world);
 			assume('detent', model.detent, `${BASEHALF_BOARD_STEPPER.detent} N m of detent torque: a typical NEMA 17 stepper's`, world);
 			break;
