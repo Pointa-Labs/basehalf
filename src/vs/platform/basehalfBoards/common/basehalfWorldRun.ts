@@ -20,6 +20,7 @@ import { BASEHALF_BOARD_GIVEN_EDGES_MOST, BaseHalfBoardGivenDriver, IBaseHalfBoa
 import { isBaseHalfBoardWorkedQuantity } from './basehalfBoardSensors.js';
 import { BASEHALF_BOARD_CHIP_FAR, BaseHalfBoardChipQuantity } from './basehalfBoardRegisterMap.js';
 import type { IBaseHalfBoardDisplayNow } from './basehalfBoardDisplay.js';
+import { IBaseHalfWorldExpectFinding, IBaseHalfWorldExpectation, IBaseHalfWorldRunExpected, startBaseHalfWorldExpect } from './basehalfWorldRunExpect.js';
 
 /**
  * The run of a world (docs/specs/world-running.md, docs/specs/world-physics.md):
@@ -167,6 +168,8 @@ export interface IBaseHalfWorldRunContact {
 export interface IBaseHalfWorldRunReport {
 	readonly ok: boolean;
 	readonly ran: number;
+	/** What the request expected of the machine, each with whether it held, and the moment and the value that decided it (D249). */
+	readonly expected?: readonly IBaseHalfWorldRunExpected[];
 	/** The time between two samples of a joint, in seconds. */
 	readonly every: number;
 	readonly joints: Readonly<Record<string, IBaseHalfWorldRunJoint>>;
@@ -252,6 +255,24 @@ export interface IBaseHalfWorldRunner {
 	readonly moving: readonly string[];
 	/** The objects a person's hand can pull (D217): those whose bodies lie loose or move on a joint, in the order of the file. */
 	readonly byHand: readonly string[];
+	/** The bodies that lie loose, by their first objects, in the order of the file: those the report's `objects` gives (D195). */
+	readonly loose: readonly string[];
+	/**
+	 * Where a loose body stands now, by its first object (D249): the centre of
+	 * its mass in the world's millimetres, and how it is turned from how it
+	 * stood at the start, a vector along the axis as long as the angle in
+	 * degrees. Nothing for an object that is no loose body.
+	 */
+	place(object: string): { readonly centre: BaseHalfWorldVec3; readonly turn: BaseHalfWorldVec3 } | undefined;
+	/**
+	 * A motor's mean current over the last step of the physics, from its pin 1
+	 * to its pin 2, by its actuator as `pcb.J2`: the current its torque was of
+	 * (D249); 0 before the first step. Nothing for a part that is no motor the
+	 * world drives.
+	 */
+	winding(part: string): number | undefined;
+	/** Whether the bodies of two objects touch after the last step of the physics, as the report's `contacts` counts a pair that touched (D249). */
+	touching(a: string, b: string): boolean;
 	/** How long the world has run, in seconds: the time it was last advanced to. */
 	readonly time: number;
 	advance(to: number): void;
@@ -1949,9 +1970,16 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		return true;
 	};
 
+	/** Each motor's mean current in the last step, by its actuator as `pcb.J2` (D249). */
+	const windings = new Map(actuators.filter(actuator => actuator.is === 'motor').map(actuator => [actuator.name, 0]));
 	/** A step of the physics at the end of a step of the boards: the actuators drive, the bodies move, and what follows them is taken. */
 	const stepPhysics = (at: number) => {
 		const amps = actuators.map(drive);
+		for (const [index, actuator] of actuators.entries()) {
+			if (actuator.is === 'motor') {
+				windings.set(actuator.name, amps[index]);
+			}
+		}
 		// A person's hand acts in the step as the actuators do (D210).
 		applyHand(at);
 		physics.step();
@@ -2179,6 +2207,10 @@ export function startBaseHalfWorldRun(world: IBaseHalfWorld, given: readonly IBa
 		joints: reported,
 		moving: physics.moving,
 		byHand: world.objects.map(object => object.name).filter(name => physics.roles.get(name) === 'free' || physics.roles.get(name) === 'jointed'),
+		loose: free.map(entry => entry.name),
+		place: object => free.some(entry => entry.name === object) ? physics.placeOf(object) : undefined,
+		winding: part => windings.get(part),
+		touching: (a, b) => physics.touches().some(touch => (touch.a === a && touch.b === b) || (touch.a === b && touch.b === a)),
 		get time() {
 			return time;
 		},
@@ -2371,6 +2403,8 @@ export interface IBaseHalfWorldRunRequest {
 	/** Each press, and for a control a finger presses along its joint, the seconds the finger takes and its most (D210). */
 	readonly presses: readonly { readonly part: string; readonly at: number; readonly for: number; readonly in?: number; readonly most?: number }[];
 	readonly serial?: readonly ((IBaseHalfBoardSend | IBaseHalfBoardLinesSend) & { readonly board: string })[];
+	/** What the machine is expected to do, as the request's `expect` gives it, read (D249). */
+	readonly expect?: readonly IBaseHalfWorldExpectation[];
 }
 
 /**
@@ -2408,6 +2442,21 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 		return runner.boards.find(each => each.object === part.slice(0, dot))?.runner.display(part.slice(dot + 1));
 	};
 	try {
+		// What the machine is expected to do is looked at as the run goes, each quantity at each millisecond of its time, after what the
+		// request does at that moment; its names are held against the world and its boards before the run (D249).
+		const expecting = request.expect && request.expect.length > 0 ? startBaseHalfWorldExpect(request.expect, runner, boards, world.objects.map(object => object.name)) : undefined;
+		if (expecting?.problem !== undefined) {
+			throw new BaseHalfWorldRunError(expecting.problem);
+		}
+		const judge = expecting?.judge;
+		/** Advances the run to a time, looking at what is expected at each step before it on the way. */
+		const advance = (to: number) => {
+			for (let step = judge?.next(); judge && step !== undefined && step / STEPS_A_SECOND < to - 1e-9; step = judge.next()) {
+				runner.advance(step / STEPS_A_SECOND);
+				judge.look(step);
+			}
+			runner.advance(to);
+		};
 		const presses: { part: string; at: number; changed: boolean; held?: boolean }[] = [];
 		/** The presses a finger makes along a control's joint that it still holds, by what was pressed, with their place in `presses` (D210). */
 		const fingered = new Map<string, number>();
@@ -2424,7 +2473,7 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 		const order = (moment: typeof changes[number]) => moment.take ? 3 : moment.text !== undefined || moment.lines ? 2 : moment.hand !== undefined ? (moment.ends ? 0 : 1) : Number(moment.down);
 		changes.sort((a, b) => a.at - b.at || order(a) - order(b));
 		for (const moment of changes) {
-			runner.advance(moment.at);
+			advance(moment.at);
 			if (moment.take) {
 				moments!.take(moment.at, runner.moving, runner.poses(), runner.values(), shownOf, name => runner.trailPlaced(name));
 			} else if (moment.hand !== undefined) {
@@ -2456,7 +2505,11 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 				}
 			}
 		}
-		runner.advance(request.for);
+		advance(request.for);
+		// What is expected at the end of the run is looked at as the run ends, before a finger lets go.
+		for (let step = judge?.next(); judge && step !== undefined && step / STEPS_A_SECOND <= request.for + 1e-9; step = judge.next()) {
+			judge.look(step);
+		}
 		// A finger that still holds its key at the end changed something where its switch closed while it held it.
 		for (const [part, place] of fingered) {
 			presses[place].changed = runner.release(part);
@@ -2466,9 +2519,15 @@ export function runBaseHalfWorld(world: IBaseHalfWorld, boards: readonly IBaseHa
 				moments!.take(at, runner.moving, runner.poses(), runner.values(), shownOf, name => runner.trailPlaced(name));
 			}
 		}
-		const { boards: boardReports, findings, notes, notModelled, ...report } = runner.report();
+		const { ok, ran, boards: boardReports, findings, notes, notModelled, ...report } = runner.report();
+		// What was expected is said after how long the run ran, by the findings of the world and of each board, a board's at its place
+		// with its object before it (D249).
+		const expected = judge?.results([
+			...findings,
+			...Object.entries(boardReports).flatMap(([object, board]) => board.findings.map((finding): IBaseHalfWorldExpectFinding => ({ kind: finding.kind, where: `${object}.${finding.where}`, at: finding.at, message: finding.message })))
+		], ran);
 		// The presses are said after the senses, before what each board did.
-		return { ...report, ...presses.length > 0 ? { presses } : {}, boards: boardReports, findings, ...notes ? { notes } : {}, notModelled };
+		return { ok, ran, ...expected ? { expected } : {}, ...report, ...presses.length > 0 ? { presses } : {}, boards: boardReports, findings, ...notes ? { notes } : {}, notModelled };
 	} finally {
 		runner.dispose();
 	}

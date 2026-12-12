@@ -10,13 +10,14 @@ import { parse as parseYaml } from '../../../../../base/common/yaml.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { readBaseHalfBoard } from '../../../../../platform/basehalfBoards/common/basehalfBoardReader.js';
 import { readBaseHalfBoardSerialEntry } from '../../../../../platform/basehalfBoards/common/basehalfBoardSerialHost.js';
+import { readBaseHalfWorldExpectations } from '../../../../../platform/basehalfBoards/common/basehalfWorldRunExpect.js';
 import { testFootprints } from '../../../../../platform/basehalfBoards/test/common/basehalfBoardTestFootprints.js';
 import { IBaseHalfWorldBodySense } from '../../../../../platform/basehalfWorlds/common/basehalfWorldFormat.js';
 import { readBaseHalfWorld } from '../../../../../platform/basehalfWorlds/common/basehalfWorldReader.js';
 import { writeBaseHalfNoteBlock } from '../../../markdown/common/basehalfNoteWriter.js';
 import { BASEHALF_AGENT_BOARD_EXAMPLE, BASEHALF_AGENT_BOARDS_SECTION, BASEHALF_AGENT_RUNNING_BOARD_SECTION } from '../../common/basehalfAgentBoardsSection.js';
 import { BASEHALF_AGENT_SHARED_SECTIONS } from '../../common/basehalfAgentLaunchInstructions.js';
-import { BASEHALF_AGENT_HEAT_BODIES, BASEHALF_AGENT_HEAT_FAN, BASEHALF_AGENT_HEAT_HEATER, BASEHALF_AGENT_HEAT_THERMISTOR, BASEHALF_AGENT_HEATS, BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION, BASEHALF_AGENT_SERIAL_FILE, BASEHALF_AGENT_TRAIL, BASEHALF_AGENT_TRAIL_COLOR, BASEHALF_AGENT_TRAIL_ON } from '../../common/basehalfAgentRunningWorldSection.js';
+import { BASEHALF_AGENT_EXPECT, BASEHALF_AGENT_HEAT_BODIES, BASEHALF_AGENT_HEAT_FAN, BASEHALF_AGENT_HEAT_HEATER, BASEHALF_AGENT_HEAT_THERMISTOR, BASEHALF_AGENT_HEATS, BASEHALF_AGENT_RUNNING_BOARD_PARTS, BASEHALF_AGENT_RUNNING_WORLD_EXAMPLE, BASEHALF_AGENT_RUNNING_WORLD_SECTION, BASEHALF_AGENT_SERIAL_FILE, BASEHALF_AGENT_TRAIL, BASEHALF_AGENT_TRAIL_COLOR, BASEHALF_AGENT_TRAIL_ON } from '../../common/basehalfAgentRunningWorldSection.js';
 import {
 	BASEHALF_AGENT_COMMENTS_SECTION,
 	BASEHALF_AGENT_HARDWARE_SECTION,
@@ -775,6 +776,23 @@ suite('BaseHalfAgentSkill', () => {
 			untoldOfBoardRuns: [],
 			untoldOfWorldRuns: []
 		});
+	});
+
+	test('tells agents what a run is expected to do and how its report and its exit code say whether it held, with an example the reader of the request reads (world running, D249)', () => {
+		const world = BASEHALF_AGENT_RUNNING_WORLD_SECTION.join('\n');
+		const read = readBaseHalfWorldExpectations((JSON.parse(`{ ${BASEHALF_AGENT_EXPECT} }`) as { expect: unknown }).expect, 5);
+		assert.deepStrictEqual({
+			problem: read.problem,
+			quantities: read.expectations?.map(each => each.quantity),
+			untold: [
+				'**What the machine is for.**', BASEHALF_AGENT_EXPECT, 'never into the world or the board file, which say what exists',
+				'a `joint`\'s value', '`"turned"`, the degrees it turned from the start', 'whether two objects `touch`, `"is": "touching"` or `"apart"`', 'its mean over each millisecond as a size', '`"is": "high"`', 'a switch `"is": "closed"`', '`"is": "present"` or `"absent"`', '`"where": "pcb.J2"`',
+				'`within` as `[least, most]`', '`at` a moment', 'throughout, the whole run unless given', '`by` a moment, once', 'Times are whole milliseconds',
+				'`expected` in the report, right after `ran`', '`held`, `failed`, or `undecided`', '`when` and `value`', 'the moment it came nearest its bound',
+				'The command exits with 2 when an expectation failed', '`ok` says only that nothing was found', 'by its place (`expect[2]`)',
+				'with 2 when an expectation failed in a run that kept to physics to its end'
+			].filter(word => !world.includes(word))
+		}, { problem: undefined, quantities: ['joint', 'object', 'touch', 'current', 'sense', 'finding'], untold: [] });
 	});
 
 	test('tells agents of a trail made on an object, several trails of one object, a feed of any speed, layers that keep their length, lines sent a line at a time, a MOSFET\'s notes, and an export that makes its folder, with fragments the readers read (world running and board running, D190)', () => {

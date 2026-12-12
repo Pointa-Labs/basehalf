@@ -49,7 +49,9 @@ closed at rest opens, and a servo's dead band is a band of its error, of
 its data sheet's width, in place of a band between two commands; and D215,
 2026-12-03: the world view has two states, Arrange and Run, and a run is
 the second; and D217, 2026-12-06: in Run the pointer is a person's hand
-that takes a body and pulls it)
+that takes a body and pulls it; and D249, 2026-12-13: the request says
+what the machine is expected to do, as a test bench does, and the report
+and the exit code say whether it did)
 Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the-actuators-on-them-move-its-joints-which-the-boards-sense-back-new-2026-11-30),
 [D184](../decisions.md#d184--the-world-view-plays-a-running-world-its-bodies-posed-from-the-joints-in-each-frame-its-controls-pressed-with-the-pointer-and-its-boards-lights-lit-and-serial-text-read-and-answered-new-2026-11-30),
 [D185](../decisions.md#d185--a-board-heats-a-body-that-its-thermistor-reads-and-its-fan-cools-and-a-world-records-the-trail-a-point-leaves-while-a-joint-feeds-new-2026-11-30),
@@ -67,7 +69,8 @@ Decisions: [D182](../decisions.md#d182--a-world-runs-its-boards-firmware-and-the
 [D217](../decisions.md#d217--in-run-the-pointer-is-a-persons-hand-that-takes-a-body-at-a-point-and-pulls-it-with-a-persons-force-new-2026-12-06),
 [D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
 [D236](../decisions.md#d236--a-servo-is-a-dc-motor-behind-its-gears-and-its-own-bridge-its-torque-its-speed-and-its-current-follow-its-supply-and-its-load-new-2026-12-13),
-[D237](../decisions.md#d237--a-motor-pushes-into-its-joints-end-and-a-joint-stands-at-its-end-where-its-end-holds-it-new-2026-12-13)
+[D237](../decisions.md#d237--a-motor-pushes-into-its-joints-end-and-a-joint-stands-at-its-end-where-its-end-holds-it-new-2026-12-13),
+[D249](../decisions.md#d249--the-request-says-what-a-run-expects-of-the-machine-and-the-report-and-the-exit-code-say-whether-it-held-new-2026-12-13)
 Related: [world physics](world-physics.md), [worlds](worlds.md), [running a board](board-running.md),
 [boards](boards.md), [agent skill](agent-skill.md),
 [code organization](../harness/code-organization.md)
@@ -1557,6 +1560,11 @@ The run is a runner, as a board's is
   asking for it at each frame costs what it grew by: 0.35 ms a look of a
   dense zigzag, measured in Node, where working it all out again took 4.3 ms.
   What is kept for good is worked out as before.
+- At any moment it says where each loose body stands and how it is turned,
+  each motor's mean current over the last step of the physics, the one its
+  torque was of, and whether the bodies of two objects touch (D249): what a
+  request's `expect` looks at, with the joints, the senses, and the boards'
+  nets and currents.
 - `report()` ends it and says what the run did.
 
 ## A run in the world view
@@ -2151,6 +2159,11 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   `{ "at": 2, "part": "pcb.U5", "out": "frames/screen.png" }`. A part that is
   no display of the world's boards is refused before the run.
 
+- `expect` says what the machine is expected to do (D249): a list of
+  expectations, each a quantity the run reports, a bound, and a time, which
+  the report says held or failed ([what a run is expected to
+  do](#what-a-run-is-expected-to-do)):
+  `[{ "joint": "z", "above": 39.9, "from": 0.8 }, { "sense": "pcb.J4", "is": "closed", "by": 4 }]`.
 - The command reads each board file from the folder of the world file, its
   firmware and netlists from the board file's folder, and the files they
   share sizes with and their footprint files, as the other forms do. It
@@ -2165,7 +2178,11 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   without a serial port, and what a board's run refuses of `serial`
   ([running a board, "Serial input"](board-running.md#serial-input)).
 - It exits with 0 when the world ran and nothing was found, by the world or
-  by any board, and with 1 otherwise.
+  by any board, and each expectation held; with 2 when the world ran to the
+  end of its time and an expectation failed (D249); and with 1 otherwise: a
+  request that was refused or could not start, a run that left physics, and
+  a run in which something was found and no expectation failed. So a run
+  without `expect` exits as before D249, with 0 or 1.
 
 ```json
 {
@@ -2252,7 +2269,12 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   the step it left physics in, and `ran` says when: the boards' reports, the
   joints, and the senses end there too. A board's own findings
   are in its report.
-- `ok` is that the world found nothing and every board's report is `ok`.
+- `ok` is that the world found nothing and every board's report is `ok`. It
+  says nothing of `expect`: whether the machine did what it was built for is
+  `expected` (D249).
+- `expected`, after `ran`, where the request gave `expect`: each
+  expectation as the request gave it, with its `result`, `when`, and
+  `value` ([what a run is expected to do](#what-a-run-is-expected-to-do)).
 - `written` lists the pictures the request asked for, in its order, where it
   asked for some (D195). A picture that cannot be written ends the report
   with `ok` false and an `error` that says why; those before it are
@@ -2263,6 +2285,141 @@ basehalf --world '{"run": "conveyor.world.json", "for": 5,
   its width, its height, and the solid it makes, are not modelled."
 - No list is longer than 200 entries; beyond that the report gives the
   count, as a board's does.
+
+### What a run is expected to do
+
+A machine is built for something: a carriage that stays up while its driver
+is off, a robot that stays on its wheels as its board tilts, beads that flow
+through a throat. Before D249 a run said what happened and left the agent
+to read it from the samples: in the real-failure trial of 2026-12-12 the
+carriage that fell, the robot that tipped, and the beads that arched were
+each found only by reading samples, with `findings` empty, and each case
+needed its verdict by hand. What the machine is expected to do is no part of
+the world or of its boards, which say what exists (D196): it is the
+request's, the outside of the machine, as a test bench's limits are, given
+beside the presses and the hand that drive it.
+
+`expect` is a list of at most 200 expectations. Each names one quantity
+that the report gives, by one of seven fields:
+
+- `joint`: a joint of the world, by its parameter: its value, in millimetres
+  of a slide or degrees of a hinge, as `joints` gives it.
+- `object` with `of`: a body that lies loose, by its first object, as
+  `objects` gives it: `x`, `y`, or `z`, where the centre of its mass stands,
+  in the world's millimetres, or `turned`, the angle in degrees it is turned
+  by from how it stood at the start.
+- `touch`: two objects of the world, as `["rearWheel", "floor"]`: whether
+  their bodies touch, `touching` or `apart` by `is`, as the physics finds
+  them after each of its steps and the report's `contacts` counts a pair
+  that touched. A pair apart for a step is apart then, where the report's
+  spans join two less than 10 ms apart.
+- `current`: a part of a board, as `pcb.J2`: the current it carries in
+  amperes, its mean over the millisecond that ends at the moment, as a meter
+  that reads each millisecond does, as a size whichever way it flows. Of a
+  motor that the world drives, the mean of its winding's current in that
+  millisecond, by which the physics turned it; of another part, what its
+  board's run counts that it carried (D194), which takes a part's current
+  as it is at the start of each state of the circuit and of each
+  millisecond, and holds it to the next: exact where a state holds its
+  currents, as a resistor's behind a pin, and the left end of each piece
+  where a winding's current changes within a state, as a bridge's under a
+  wave. A part of a board whose currents are not worked out has none, and
+  is refused.
+- `net`: a net of a board, as `pcb.VM`: its level, `high` or `low`, by `is`,
+  or its voltage in volts by a bound, where the currents of its state are
+  worked out and a source reaches it.
+- `sense`: a sense, by its part as `senses` gives it (`pcb.J4`), or by an
+  axis of a sensor chip's quantity (`pcb.U2.acceleration.z`): a switch's
+  contact, `closed` or `open`, by `is`; a wiper, a sensor's reading, or an
+  encoder's cycles by a bound.
+- `finding`: a kind of finding of the world or of a board, as `stalled`,
+  `lost steps`, `over rating`, or `no power`, and `where`, its place as the
+  findings give it, a board's with its object before it (`pcb.J2`), to name
+  one place: `present` or `absent` by `is`.
+
+Its bound is one of `above` a number, `below` a number, and `within` the
+least and the most of two, both of them included; or `is` a state. Its time
+is one of three:
+
+- `at`: the moment, at which it holds.
+- `from` and `to`: throughout, at every millisecond of the run from `from`
+  to `to`, both included; `from` is 0 and `to` the end of the run unless
+  given, so an expectation with no time holds throughout the run.
+- `by`: once, at some millisecond from `from`, 0 unless given, to `by`.
+
+Each time is a whole number of milliseconds, from 0 to the run's `for`, as
+the physics steps; `to` and `by` are not before `from`. A current's moment
+and a touch's are 0.001 s or later: the first millisecond, and the first
+step of the physics, end then. A finding is made
+once for each kind at each place, at the moment it was first so: `present`
+holds where one of its kind, at its place where it names one, was made at
+a moment of its time, and `absent` where none was.
+
+The quantity is looked at, at each moment of its time, after what the
+request does at that moment, a press, a hand's action, a text: a joint, a
+place, a net, and a sense as the run has them at the end of that
+millisecond's step. The run is the same however often it is looked at:
+the runner says what it does at a time the same however it was advanced
+([the runner](#the-runner)), so a run with `expect` reports what it reports
+without it, and `expected` beside it.
+
+`expected` in the report has each expectation as the request gave it, in
+its order, with:
+
+- `result`: `held`, `failed`, or `undecided`, where the run stopped before
+  the expectation's time was over (it left physics) and nothing before
+  decided it;
+- `when` and `value`, the moment that decided it and the quantity then: of
+  `at`, that moment; of a time throughout, the first moment it did not
+  hold, or where it held, the moment of a bound of numbers it came nearest
+  to its bound; of `by`, the first moment it held, or where it failed, the
+  moment of a bound of numbers it came nearest to its bound; of a finding,
+  the first finding of its kind and place within its time, with its message
+  as `value`. A state that held throughout, or never held by its time, and a
+  finding `absent` that held or `present` that failed, have none. A value is
+  given as the report gives its quantity: a joint's to a millionth of its
+  unit, a place to a thousandth of a millimetre, a turn to a thousandth of a
+  degree, a current and a voltage to four figures; a level and a state as
+  their words; a net that no source reaches as `none`, which no bound of
+  numbers holds.
+
+```json
+"expect": [{ "joint": "z", "above": 39.9, "from": 0.8, "to": 2 },
+           { "object": "robot", "of": "turned", "below": 5, "to": 6 },
+           { "touch": ["rearWheel", "board"], "is": "touching", "from": 0.5 },
+           { "current": "pcb.J2", "below": 1.5 },
+           { "finding": "stalled", "is": "absent" }]
+```
+
+```json
+"expected": [{ "joint": "z", "above": 39.9, "from": 0.8, "to": 2, "result": "failed", "when": 0.912, "value": 39.81 },
+             { "object": "robot", "of": "turned", "below": 5, "to": 6, "result": "held", "when": 6, "value": 0.007 },
+             { "touch": ["rearWheel", "board"], "is": "touching", "from": 0.5, "result": "failed", "when": 3.862, "value": "apart" },
+             { "current": "pcb.J2", "below": 1.5, "result": "held", "when": 0.503, "value": 0.6123 },
+             { "finding": "stalled", "is": "absent", "result": "held" }]
+```
+
+The command exits with 2 where an expectation failed in a run that kept to
+physics to the end of its time, whether or not something was found
+([the command for agents](#the-command-for-agents)). A request whose
+`expect` is not so is refused before the run, as its other fields are, in
+words that name the expectation by its place, `expect[2]`, and say what is
+wrong: an entry that is no object in braces, a field it does not have, none
+or two of the seven quantities, a `touch` that is not two objects, an
+`object` without `of` or an `of` that is
+none of the four, a `where` beside no `finding`, none or two of the bounds,
+a `within` that is not two numbers, the least first, an `is` that is no
+state of its quantity, a bound of numbers of a finding, `at` beside
+`from`, `to`, or `by`, `to` beside `by`, a time that is no whole number of
+milliseconds within the run or that comes before `from`, and a current's
+moment or a touch's at 0. And once the world and its boards are read, before the run:
+a joint that is no joint of the world, an object that is no loose body, an
+object of a touch that is none of the world's, a board that is none of the
+world's, a part or a net that is none of its
+board's, a part of a board whose currents are not worked out, a sense the
+run has none of, a state of a sense that reads a number or a bound of one
+that reads a contact, and a kind that is no finding the run makes, each
+with what there is.
 
 ### In a board's report
 
@@ -2331,6 +2488,8 @@ actuators are free: no joint holds them.
   a slanted piece holds all of its length. A request without `lines`,
   `file`, `after`, and a world's `pin`, and a board whose MOSFETs' gates
   its chip drove, report as before.
+- A request without `expect` (D249) reports and exits as before, byte for
+  byte.
 
 ## The engine and where it is
 
@@ -2617,6 +2776,17 @@ after its key and START were pressed with the pointer:
   points, and a serial line its newest 100,000 characters, with `sent`,
   how many it sent, where it sent more
   ([running a board, "The command for agents"](board-running.md#the-command-for-agents)).
+- (D249) A request's `expect` looks at its quantities on the run's
+  milliseconds, so what lasts less than a millisecond between two of them,
+  a contact that parts and closes within a step, or a pulse of a wave, is
+  seen as the step ends, and a current as its mean over the step. The
+  current of a part other than a motor of the world is what its board's run
+  counts it carried (D194), which holds a part's current from the start of
+  each state and of each millisecond to the next: where a winding's current
+  changes within a state, as a bridge's on the way of a motor under a wave,
+  a millisecond's mean is that of the current at the start of each piece.
+  A supply's own current is not looked at: a board's runner gives no
+  supply's charge, and its most is in its board's `currents.supplies`.
 - The limits of the physics are [world physics](world-physics.md), "Limits"
   (D193).
 - A joint's move ends where it stands still for 10 ms, and pushes of a stall
@@ -3121,6 +3291,30 @@ after its key and START were pressed with the pointer:
     links on hinges with no rotor, in a line, bent 90 degrees, and bent
     150, taken 5 mm aside from rest, has after one step the speed that a
     spring of 20 Hz gives it, 79 mm/s, within a tenth.
+71. (D249) A request's `expect` reads, and each wrong expectation is refused
+    before the run in words that name it by its place, `expect[1]`, and say
+    what is wrong, as [what a run is expected to
+    do](#what-a-run-is-expected-to-do) lists; a name that is none of the
+    world's or of its boards' is refused with what there is.
+72. (D249) On a conveyor run by its firmware, each of the seven quantities
+    holds and fails: a joint by a time, throughout, and at a moment; a loose
+    parcel's place and turn; the parcel on the belt and at the plate; a
+    motor's current and a resistor's; a net's level and its voltage; a
+    switch's contact; and a finding present and absent; each with the moment
+    and the value that decided it, which agree with the report's own
+    samples, spans, contacts, currents, and findings, and with the motor's
+    current worked by hand.
+73. (D249) A run in which an expectation failed exits with 2, one whose
+    expectations held and which found nothing with 0, and one that found
+    something with each expectation held with 1; and one that left physics
+    exits with 1, with an expectation whose time it did not reach
+    `undecided`.
+74. (D249) A request without `expect` gives the report and the exit code it
+    gave before, byte for byte; and with `expect`, the report is the same as
+    without it but for `expected`.
+75. (D249) The skill says `expect`: its seven quantities, its bounds and its
+    times, `expected` with `result`, `when`, and `value`, and the exit code
+    2, with an example that the reader of the request reads.
 
 ## Verification
 
@@ -3264,9 +3458,16 @@ after its key and START were pressed with the pointer:
   `world-hand-pulls-a-loose-body` of the smoke's suite `worlds`: in a
   window, a crate of 100 g pulled up by 90 pixels hangs under the pointer,
   and let go it falls back (criteria 65 and 68).
+- D249: a test of the command with the conveyor's firmware and a world
+  that leaves physics, and of the reader of `expect`
+  (`basehalfWorldRunExpect.test.ts`): criteria 71 to 74; the skill's test:
+  criterion 75.
 
 ## Unresolved
 
+- (D249) An expectation of a count, as how many of sixty beads passed a
+  throat by a time, which is now one expectation of each bead's place; and
+  one of a supply's current (see [limits](#limits)).
 - (D196) The typical figures of a small DC gear motor (but its mass), a step
   driver's draw and a stepper's speed of no torque, a micro servo's travel,
   draw, and rotor, and a small MOSFET are round figures read from no data
