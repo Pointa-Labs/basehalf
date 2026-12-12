@@ -264,12 +264,15 @@ suite('BaseHalf boards: the currents of a board that runs its firmware (D168)', 
 		// 3.3 V into 15 ohms is 220 mA, with the chip's 3.3 mA from the start, 0.2233 A, and the wave's 0.33 mA from 0.000994 s, 0.2236 A, at
 		// which the regulator turns its 1.7 V and its own current into 0.38 W of heat. A sot23_5 takes (125 - 25) / 184 = 0.543 W with 25
 		// degrees around it, and (125 - 60) / 184 = 0.353 W with 60 for good. Its junction follows its heat over time (D241): its sot23's
-		// network reaches 0.252 at 0.1 s, 0.38 x 184 x 0.252 = 17.6 degrees above the air, 42.6 with 25 around it and 77.6 with 60; in
-		// 60 degrees it would pass 125 where the network reaches 65 / 69.9 = 0.93, more than a minute on, and in 0.1 s it is no finding.
+		// network reaches 0.252 at 0.1 s, 0.38 x 184 x 0.252 = 17.6 degrees above the air, 42.6 with 25 around it and 77.6 with 60. With
+		// 25 around it the heat of the run, if it lasts, puts it at 95 degrees; with 60, at 130, and it passes 125 where the network
+		// reaches 65 / 69.9 = 0.93, a minute on: over its rating at the end of the run, with a sot89's 0.406 W as the fix.
 		const cool = await run({ run: 'warm.board.json', for: 0.1 });
 		assert.deepStrictEqual([cool.exitCode, cool.report.findings, cool.report.currents?.parts?.U1], [0, [], { amps: 0.224, watts: 0.38, junction: 42.6, at: 0.000994 }]);
 		const warm = await run({ run: 'warm.board.json', for: 0.1, ambient: 60 });
-		assert.deepStrictEqual([warm.exitCode, warm.report.findings, warm.report.currents?.parts?.U1.junction], [0, [], 77.6]);
+		assert.deepStrictEqual([warm.exitCode, warm.report.findings, warm.report.currents?.parts?.U1.junction], [1, [
+			{ kind: 'over rating', where: 'U1', message: 'U1\'s junction is at 77.6 °C at the end of the run, 0.1 s, and passes the 125 °C it takes 60.542174 s later if the 0.38 W it turned into heat on average over the run lasts, which in time puts it at 130 °C with 60 °C around it, through the 184 °C/W of a sot23_5 to the air. A lower input, less current, a package that takes the heat (a sot89 takes 0.406 W), or a regulator that switches keeps it cool.', at: 0.1 }
+		], 77.6]);
 		// A most of 150 degrees inside, as the AP2112K's own, takes (150 - 60) / 184 = 0.489 W with 60 around it.
 		await fs.writeFile(join(folder, 'warm-own.board.json'), (await fs.readFile(join(folder, 'warm.board.json'), 'utf8')).replace('"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 125 }', '"model": { "is": "regulator", "volts": 3.3, "amps": 0.6, "junction": 150 }'));
 		assert.deepStrictEqual((await run({ run: 'warm-own.board.json', for: 0.1, ambient: 60 })).report.findings, []);

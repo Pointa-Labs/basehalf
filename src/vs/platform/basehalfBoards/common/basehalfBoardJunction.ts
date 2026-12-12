@@ -28,6 +28,12 @@ export interface IBaseHalfBoardJunctionFigures {
 /** How many halvings find the time a junction passes a temperature within a span. */
 const HALVINGS = 50;
 
+/** The time over which the heat at the end of a run is its mean, in seconds: a second, as a diode's mean is held (D211). */
+const LAST = 1;
+
+/** The longest a heat that lasts is followed on from the end of a run, in seconds: past the longest term of any package. */
+const ON_MOST = 1e5;
+
 /** Each term's rise after a time from where it stands, with a heat in watts held over the time: toward its share of the heat times the resistance, by its time. */
 export function baseHalfBoardRisesAfter(rises: readonly number[], figures: IBaseHalfBoardJunctionFigures, watts: number, time: number): number[] {
 	return figures.network.map(([seconds, share], term) => {
@@ -58,6 +64,8 @@ interface IFollowed {
 	most: { readonly celsius: number; readonly at: number; readonly watts: number } | undefined;
 	/** When it first passed its most temperature. */
 	passed: number | undefined;
+	/** Its heat over the last second it was followed, each span's from, to, and mean watts. */
+	last: { readonly from: number; readonly to: number; readonly watts: number }[];
 }
 
 /**
@@ -87,7 +95,7 @@ export class BaseHalfBoardJunctions {
 	private of(part: string): IFollowed {
 		let followed = this.followed.get(part);
 		if (!followed) {
-			followed = { rises: this.figures.get(part)!.network.map(() => 0), at: 0, most: undefined, passed: undefined };
+			followed = { rises: this.figures.get(part)!.network.map(() => 0), at: 0, most: undefined, passed: undefined, last: [] };
 			this.followed.set(part, followed);
 		}
 		return followed;
@@ -137,6 +145,10 @@ export class BaseHalfBoardJunctions {
 			followed.passed = passed;
 		}
 		followed.rises = after;
+		followed.last.push({ from: followed.at, to, watts });
+		while (followed.last.length > 1 && followed.last[0].to <= to - LAST) {
+			followed.last.shift();
+		}
 		followed.at = to;
 		const celsius = this.ambient + baseHalfBoardRise(after);
 		const hottest = passed !== undefined ? figures.junction : celsius;
@@ -144,6 +156,50 @@ export class BaseHalfBoardJunctions {
 			followed.most = { celsius: Math.max(hottest, celsius), at: passed !== undefined && hottest >= celsius ? passed : to, watts };
 		}
 		return passed;
+	}
+
+	/**
+	 * Where a part's junction goes from where it was followed to, if the heat
+	 * of its last second, its mean over the second (or over all it was
+	 * followed, if less), lasts (D241): the heat, and how long after it
+	 * passes its most temperature, if it does; nothing where it already did
+	 * or was not followed.
+	 */
+	lasting(part: string): { readonly watts: number; readonly after: number | undefined } | undefined {
+		const figures = this.figures.get(part);
+		const followed = this.followed.get(part);
+		if (!figures || !followed || followed.passed !== undefined || !(followed.at > 0)) {
+			return undefined;
+		}
+		const from = Math.max(0, followed.at - LAST);
+		let joules = 0;
+		for (const span of followed.last) {
+			const begin = Math.max(span.from, from);
+			if (span.to > begin) {
+				joules += span.watts * (span.to - begin);
+			}
+		}
+		const watts = joules / (followed.at - from);
+		const limit = figures.junction - this.ambient;
+		const above = (time: number) => baseHalfBoardRise(baseHalfBoardRisesAfter(followed.rises, figures, watts, time)) > limit;
+		if (!(watts * figures.thermal > limit * (1 + 1e-9))) {
+			return { watts, after: undefined };
+		}
+		// From a millisecond, doubling to past it, then halving to it: the terms each go one way, toward their own.
+		let high = 1e-3;
+		while (!above(high) && high < ON_MOST) {
+			high *= 2;
+		}
+		let low = 0;
+		for (let halving = 0; halving < HALVINGS; halving++) {
+			const middle = (low + high) / 2;
+			if (above(middle)) {
+				high = middle;
+			} else {
+				low = middle;
+			}
+		}
+		return { watts, after: high };
 	}
 
 	/** The hottest its junction was, with when and the heat then, where it was followed. */

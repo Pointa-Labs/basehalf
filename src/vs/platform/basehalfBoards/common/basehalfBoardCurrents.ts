@@ -2104,6 +2104,32 @@ export class BaseHalfBoardCurrents {
 	}
 
 	/**
+	 * At the end of a run, each regulator whose junction did not pass its most
+	 * in the run but would with the heat of its last second, its mean, if it
+	 * lasts (D241): `over rating` at the end, with how long after.
+	 */
+	private junctionsLast(ran: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		for (const part of this.junctions.parts) {
+			const lasting = this.junctions.lasting(part);
+			const figures = this.electrical.parts.get(part);
+			if (lasting?.after === undefined || figures?.is !== 'regulator' || figures.thermal === undefined) {
+				continue;
+			}
+			const steady = this.ambient + lasting.watts * figures.thermal;
+			const through = figures.package !== undefined ? `the ${figure(figures.thermal)} \u00b0C/W of a ${figures.package}` : `the ${figure(figures.thermal)} \u00b0C/W its "watts" give`;
+			const second = ran >= 1 ? 'its last second' : 'the run';
+			const heat = `junction is at ${celsius(this.junctions.celsius(part))} at the end of the run, ${seconds(ran)} s, and passes the ${celsius(figures.junction)} it takes ${seconds(lasting.after)} s later if the ${wattsText(lasting.watts)} it turned into heat on average over ${second} lasts, which in time puts it at ${celsius(steady)} with ${celsius(this.ambient)} around it, through ${through} to the air`;
+			const takes = (thermal: number) => Math.max(0, figures.junction - this.ambient) / thermal;
+			const larger = BASEHALF_BOARD_PACKAGE_THERMAL.map(([name, thermal]) => [name, takes(thermal)] as const).filter(([, most]) => most >= lasting.watts).sort((a, b) => a[1] - b[1])[0];
+			if (!this.said.has(`over|${part}`) && !this.current?.fought) {
+				this.find(findings, 'over rating', part, [], `${part}'s ${heat}. A lower input, less current, ${larger ? `a package that takes the heat (a ${larger[0]} takes ${wattsText(larger[1])}), ` : ''}or a regulator that switches keeps it cool.`);
+			} else {
+				this.say(part, 'junction', `Its ${heat}.`, true);
+			}
+		}
+	}
+
+	/**
 	 * The heat a regulator turns its drop and its own current into between two
 	 * times of the state the run is in, in joules: what comes in at its input
 	 * less what goes out at its output, by the state's closed form where its
@@ -2195,8 +2221,9 @@ export class BaseHalfBoardCurrents {
 		}
 		// A pulse held by its I2t, to the end of the run (D240).
 		this.surgeTo(this.current, ran, findings);
-		// A regulator's junction, to the end of the run (D241).
+		// A regulator's junction, to the end of the run, and where the heat of its last second takes it (D241).
 		this.junctionsTo(this.current, ran, findings);
+		this.junctionsLast(ran, findings);
 		if (this.rippled.length === 0 && this.diodeMeans.size === 0) {
 			return findings;
 		}

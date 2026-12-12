@@ -3197,6 +3197,22 @@ not the heat of one state against what its package takes for good.
   that takes it for good in that air, as before (a d2pak takes 2 W, so a
   sot23_5 of 1.71 W has it). A regulator
   already `over rating` by its current says its junction beside it.
+- **What lasts past the end of the run.** A run is a stretch of what the
+  board does, and the heat of its last second is what the board goes on
+  turning into heat. At the end of the run, a regulator whose junction did
+  not pass its most in the run is followed on with its mean heat over the
+  last second (over the whole run where it is shorter, as a diode's mean
+  over each second is, D211), and is `over rating` at the end where that
+  heat, lasting, takes it past its `junction`, with how long after: "U1's
+  junction is at 77.6 °C at the end of the run, 0.1 s, and passes the
+  125 °C it takes 60.542174 s later if the 0.38 W it turned into heat on
+  average over the run lasts, which in time puts it at 130 °C with 60 °C
+  around it, through the 184 °C/W of a sot23_5 to the air. A lower input,
+  less current, a package that takes the heat (a sot89 takes 0.406 W), or
+  a regulator that switches keeps it cool." So a board that turns more
+  into heat for good than its package takes is found whatever the length
+  of its run, and a heat of the start that ends before the last second is
+  not.
 - **So a heat that is short is no finding.** An LM317 in a sot223 of
   100 °C/W that turns 2.29 W into heat for 30 ms while a motor starts,
   and 0.23 W after, is at 25 + 2.29 × 100 × 0.12 = 52.5 °C at the end of
@@ -3204,8 +3220,8 @@ not the heat of one state against what its package takes for good.
   `over rating` against its 1 W. One that turns 2.39 W into heat in a
   sot223 of 90 °C/W, the AMS1117's on its board (its data sheet, p. 2),
   would be at 240 °C in time, and passes 125 °C at 3.51 s, where its
-  network reaches 100 / 215.4 = 0.464. A run shorter than that is no
-  finding: it is at 111 °C at 1 s.
+  network reaches 100 / 215.4 = 0.464. Run for 1 s, it is at 111 °C at
+  the end, and its 2.39 W, lasting, takes it past 125 °C 2.51 s later.
 - **The report** gives the regulator's `junction` in `currents`, the
   hottest it was in the run, and the curve it follows among its `figures`,
   said as assumed: `"network": "its inside follows its heat over time by
@@ -5544,8 +5560,12 @@ A row not yet kept is the next round's work, before any new part model
   The fitted terms are within 0.02 of R of each reading, the TO-220's
   within 0.05 and hotter at 10 s. The heat between two of the run's
   moments is held at its mean over the span, so a peak of the heat shorter
-  than a span is the span's mean. The `to92` and the `to263` have no
-  curve and are held in each state.
+  than a span is the span's mean, and a span that begins before the last
+  second of the run counts in that second's mean by its share of the time.
+  What lasts past the end is the last second's mean heat held from the
+  junction's state at the end; a board whose heat changes after the run
+  ends is not foreseen. The `to92` and the `to263` have no curve and are
+  held in each state.
 - A regulator keeps giving when its junction is past its most: its
   thermal shutdown is not run (D241). The AMS1117 turns off at 165 °C
   (its data sheet, p. 4), TI's LM7805 above 150 °C (SNOSBT0L, p. 4),
@@ -5843,11 +5863,12 @@ A row not yet kept is the next round's work, before any new part model
 50. The heat a regulator takes for good: a sot23_5 takes 0.543 W with
     25 °C around it and 0.353 W with 60 °C, and with `"junction": 150`
     0.489 W in that air; a sot23_5 that turns 0.38 W into heat with
-    `"ambient": 60` is no finding in a run of 0.1 s, whose junction
-    follows its heat over time since D241 (164), and one in a package of no
-    curve is `over rating` in the state where it turns more into heat than
-    that, with the smallest package that takes it as the fix (before D241
-    the sot23_5 was found so at 0 s); a model's `watts` of 1 W at 125 °C inside is 100 °C/W; an
+    `"ambient": 60` for 0.1 s is `over rating` at the end of the run, where
+    its junction, which follows its heat over time since D241 (164), would
+    pass 125 °C if that heat lasts, with a sot89's 0.406 W as the fix, and
+    with `"junction": 150` nothing is found; one in a package of no curve is
+    `over rating` in the state where it turns more into heat than its
+    package takes (before D241 the sot23_5 was found so at 0 s); a model's `watts` of 1 W at 125 °C inside is 100 °C/W; an
     `ambient` outside −40 to 125, or that is no number, is refused in
     words; `junction` of 25 or less is an error of the file.
 51. A USB-C sink's Rd is its whole resistance: 2.7 kΩ and 2.4 kΩ in a row,
@@ -6558,14 +6579,16 @@ A row not yet kept is the next round's work, before any new part model
      which would put its junction at 240 °C; run for 10 s it is
      `over rating` when its junction passes 125 °C at 3.510919 s, not at
      0 s, and its hottest, 148 °C at 10 s, is in the report; run for 1 s
-     it is at 111 °C and nothing is found; into 47 ohms it is at 66.4 °C
-     after 10 s. 2.29 W for 30 ms in a sot223 of 100 °C/W leaves it at
+     it is at 111 °C, nothing is found in the run, and at its end it is
+     `over rating` 2.510919 s later if its 2.39 W lasts; into 47 ohms it is
+     at 66.4 °C after 10 s and nothing is found at the end. 2.29 W for 30 ms in a sot223 of 100 °C/W leaves it at
      52.5 °C, and 0.23 W after, at 43.6 °C 100 s on. The sot223's terms
      are within 0.02 of 42 °C/W of the FZT851's curve at each decade from
      1 ms to 1000 s. A sot23_5 regulator that turns 1.71 W into heat is
      `over rating` when its junction passes 125 °C at 0.150336 s, and one
-     that turns 0.38 W into heat for 0.1 s is at 42.6 °C, and at 77.6 °C
-     with 60 °C around it, and no finding.
+     that turns 0.38 W into heat for 0.1 s is at 42.6 °C and no finding,
+     and with 60 °C around it at 77.6 °C and `over rating` at the end of
+     the run, passing 125 °C 60.542174 s later if that heat lasts.
 
 ## Verification
 

@@ -58,6 +58,13 @@ suite('BaseHalf boards: a regulator\'s junction follows its heat over time (D241
 		assert.strictEqual(Number(junctions.celsius('U3').toFixed(1)), 52.5);
 		assert.strictEqual(junctions.follow('U3', 0.23, 100.03), undefined);
 		assert.strictEqual(Number(junctions.celsius('U3').toFixed(1)), 43.6);
+		// What lasts past the end is its last second's 0.23 W, which puts it at 48 degrees: nothing to foresee.
+		assert.deepStrictEqual(junctions.lasting('U3'), { watts: 0.23, after: undefined });
+		// Run for 0.5 s, the mean of all of it, (2.29 x 0.03 + 0.23 x 0.47) / 0.5 = 0.3536 W, which lasting puts it at 60.4 degrees.
+		const short = new BaseHalfBoardJunctions(new Map([['U3', { thermal: 100, network: network('sot223'), junction: 125 }]]), 25);
+		short.follow('U3', 2.29, 0.03);
+		short.follow('U3', 0.23, 0.5);
+		assert.deepStrictEqual([Number(short.lasting('U3')!.watts.toFixed(4)), short.lasting('U3')!.after], [0.3536, undefined]);
 	});
 
 	/** 12 V into a regulator of 5 V in a sot223 of 90 degrees a watt, an AMS1117's on its board (its data sheet, p. 2), into a load. */
@@ -88,11 +95,15 @@ suite('BaseHalf boards: a regulator\'s junction follows its heat over time (D241
 		assert.strictEqual(hot.found[0].message, 'U1\'s junction passes the 125 °C it takes at 3.510919 s: it turns 2.39 W into heat, which in time puts it at 240 °C with 25 °C around it, through the 90 °C/W its "watts" give to the air. A lower input, less current, or a regulator that switches keeps it cool.');
 		// Nothing turns it off in this run: at 10 s its junction is at 25 + 215.4 x 0.572 = 148 degrees.
 		assert.strictEqual(hot.currents.report(10).parts?.['U1'].junction, 148);
-		// Run for a second only, it is not over: its junction is at 25 + 2.393 x 90 x 0.398 = 111 degrees.
+		// Run for a second only, it is not over in the run: its junction is at 25 + 2.393 x 90 x 0.398 = 111 degrees. The heat of its
+		// last second, 2.39 W, takes it past 125 degrees 3.510919 - 1 = 2.510919 s later if it lasts: over its rating at the end.
 		const short = atMoments(15, [0, 1]);
-		assert.deepStrictEqual([short.found, short.currents.report(1).parts?.['U1'].junction], [[], 111]);
+		const ended = short.currents.ended(1);
+		assert.deepStrictEqual([short.found, ended.map(finding => finding.message), short.currents.report(1).parts?.['U1'].junction], [[], [
+			'U1\'s junction is at 111 \u00b0C at the end of the run, 1 s, and passes the 125 \u00b0C it takes 2.510919 s later if the 2.39 W it turned into heat on average over its last second lasts, which in time puts it at 240 \u00b0C with 25 \u00b0C around it, through the 90 \u00b0C/W its "watts" give to the air. A lower input, less current, or a regulator that switches keeps it cool.'
+		], 111]);
 		// Over 47 ohms, 0.805 W, it settles toward 97.4 degrees, and is at 66.4 after 10 s.
 		const cool = atMoments(47, [0, 10]);
-		assert.deepStrictEqual([cool.found, cool.currents.report(10).parts?.['U1'].junction], [[], 66.4]);
+		assert.deepStrictEqual([cool.found, cool.currents.ended(10), cool.currents.report(10).parts?.['U1'].junction], [[], [], 66.4]);
 	});
 });

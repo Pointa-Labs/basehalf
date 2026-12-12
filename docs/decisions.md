@@ -14996,6 +14996,11 @@ lumped model of a junction over time was there to take.
 - Its junction above its `junction` is `over rating` at the regulator, with the time it passed it, found by halving
   the span, and the smallest package of the table that takes its heat for good as a fix; said beside it where its
   current already is. The report gives its hottest junction, and its `figures` the curve it follows, said as assumed.
+- A run is a stretch of what the board does. At its end, a junction that did not pass its most is followed on with the
+  mean heat of the run's last second (of the whole run where it is shorter, as a diode's mean is held over each second,
+  D211), and is `over rating` at the end where that heat, lasting, takes it past its most, with how long after. A heat
+  that lasts beyond what the package takes for good is found whatever the run's length; one of a start that ends
+  within the run is not.
 - Not run, in the Limits: the thermal shutdown (the AMS1117 at 165 °C, p. 4; the LM7805 above 150 °C, SNOSBT0L p. 4;
   the LM317 at a temperature not given; the XC6206 has none; no hysteresis given in any of the four), and the
   current limit (0.9 to 1.5 A in the AMS1117 at 5 V across it, p. 3; 2.1 A typical into a short in the LM7805, p. 6;
@@ -15006,6 +15011,8 @@ lumped model of a junction over time was there to take.
 2 ln 3 = 2.197 s and cools by e^(−t/2); the sot223's terms are within 0.02 of 42 of the FZT851's seven readings; an
 LM317's 2.29 W for 30 ms in a sot223 of 100 °C/W leaves it at 52.5 °C, and 0.23 W after at 43.6 °C 100 s on, worked
 by hand from the terms; a regulator of 5 V from 12 V into 15 ohms in a sot223 of 90 °C/W, 2.39 W, is `over rating` at
-3.510919 s, where the network reaches 100 / 215.4, not at 0, at 111 °C after 1 s and nothing found, and into 47 ohms
-at 66.4 °C after 10 s. The tests of D173 now find the sot23_5 of 1.71 W at 0.150336 s rather than at 0, and its
-0.38 W for 0.1 s at 60 °C around it, 77.6 °C inside, no finding.
+3.510919 s, where the network reaches 100 / 215.4, not at 0; run for 1 s it is at 111 °C, nothing found in the run,
+and at its end `over rating` 2.510919 s later; into 47 ohms at 66.4 °C after 10 s and nothing found. The tests of D173
+now find the sot23_5 of 1.71 W at 0.150336 s rather than at 0, and its 0.38 W for 0.1 s at 60 °C around it, 77.6 °C
+inside, `over rating` at the end of the run, 60.5 s later if it lasts, where before it was found at 0, with the same
+fix of a sot89.
