@@ -3,6 +3,8 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
+import { baseHalfBoardBrownOut } from './basehalfBoardBrownOut.js';
+import { BASEHALF_BOARD_BATTERY_SHARE, BASEHALF_BOARD_MILLIAMPERE_HOURS, baseHalfBoardBatteryShare, baseHalfBoardBatteryVolts } from './basehalfBoardBattery.js';
 import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO_TURNING, BASEHALF_BOARD_STEPPER_WATTS, baseHalfBoardMotorFigures, baseHalfBoardPotentiometerHalves, baseHalfBoardServoFigures, baseHalfBoardStepperFigures } from './basehalfBoardActuators.js';
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc, baseHalfBoardDcOver } from './basehalfBoardDc.js';
@@ -36,6 +38,11 @@ export interface IBaseHalfBoardRunSupplyCurrent {
 	readonly at?: number;
 	readonly average?: number;
 	readonly hours?: number;
+	/** A battery with a curve: what it holds at the end, in milliampere-hours, and its open-circuit voltage then (D243). */
+	readonly charge?: number;
+	readonly volts?: number;
+	/** A supply with a `limitAmps`: the first moment it gave it, its voltage falling to what its load takes at that current (D244). */
+	readonly limited?: number;
 	/** Its most where it is a pulse its lead turned, with its width (D211). */
 	readonly note?: string;
 }
@@ -530,6 +537,13 @@ export class BaseHalfBoardCurrents {
 	private since = 0;
 	/** What each supply gave over the time of the states that are worked out, and that time, and the time of those that are not. */
 	private readonly charge: number[];
+	/**
+	 * The batteries with a curve (D243): the place of each among the supplies,
+	 * its curve, what it had given from full at the start in milliampere-hours,
+	 * the voltage of its highest pin over its 0 V, and its share of its full
+	 * voltage at the start.
+	 */
+	private readonly cells: { readonly index: number; readonly part: string; readonly curve: readonly (readonly [number, number])[]; readonly given: number; readonly highest: number; readonly start: number }[] = [];
 	private workedTime = 0;
 	private unworkedTime = 0;
 	/** The pieces of the last solve, for the elements every state has: the guess the next begins with. */
@@ -754,7 +768,9 @@ export class BaseHalfBoardCurrents {
 						if (pin === zero) {
 							continue;
 						}
-						this.fixed.push({ element: { is: 'source', plus: nodeOf(part, pin), minus: nodeOf(part, zero), volts: volts - zeroVolts, ohms: volts > 0 ? ohms : 0, reference: true }, tag: { part: part.name, pin, role: 'supply' } });
+						// The current it holds once its load would draw more, at each pin above 0 V (D244).
+						const limit = volts > 0 ? model.limitAmps : undefined;
+						this.fixed.push({ element: { is: 'source', plus: nodeOf(part, pin), minus: nodeOf(part, zero), volts: volts - zeroVolts, ohms: volts > 0 ? ohms : 0, reference: true, ...limit !== undefined ? { limit } : {} }, tag: { part: part.name, pin, role: 'supply' } });
 						// Its lead, a winding in the row of each pin above 0 V, carried where a capacitor shares its way (D211).
 						if (volts > 0 && henries > 0) {
 							this.windingParts.push({ part, role: 'supply', pin, ohms, henries, freewheels: false });
@@ -838,6 +854,16 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		this.charge = this.supplies.map(() => 0);
+		// A battery whose open-circuit voltage follows the charge it has given, from what it held at the start (D243).
+		this.supplies.forEach((part, index) => {
+			const model = part.model;
+			if (model.is === 'supply' && model.curve) {
+				const zero = Math.min(...model.volts.values());
+				const highest = Math.max(...model.volts.values()) - zero;
+				const given = model.capacity !== undefined && model.charge !== undefined ? model.capacity - model.charge : 0;
+				this.cells.push({ index, part: part.name, curve: model.curve, given, highest, start: baseHalfBoardBatteryShare(model.curve, given, highest) });
+			}
+		});
 		this.units = baseHalfBoardCapacitorUnits(this.capacitors);
 		// Whether diodes carry a winding's current on where its way opens: a diode across it, or a bridge whose outputs it is
 		// across (D195, D206). Then a capacitor on its way takes no part of its current (D206).
@@ -979,6 +1005,15 @@ export class BaseHalfBoardCurrents {
 		if (usb.length > 0) {
 			return [...usb.map(finding => ({ ...finding, lasted: true })), ...this.enter(at, pins, others, pressed, levels, variables, natural)];
 		}
+		// A battery's share of its full voltage by the charge it has given up to this moment, which follows time as a motor's turning
+		// does, in steps of a millivolt (D243).
+		if (this.cells.length > 0) {
+			const all = new Map(variables ?? []);
+			for (const [name, share] of this.batteryShares(at)) {
+				all.set(name, share);
+			}
+			variables = all;
+		}
 		// A chip without power draws nothing and its pins drive nothing: its state is another (D187).
 		let key = pins ? '' : '-';
 		for (const state of pins?.values() ?? []) {
@@ -1072,6 +1107,7 @@ export class BaseHalfBoardCurrents {
 			state = this.piecesFor(state, this.stateFrom) ?? state;
 		}
 		this.current = state;
+		this.limitedIn(state, at);
 		this.since = at;
 		this.windingAt = at;
 		// The capacitors and windings from this moment (D204, D206): each keeps what it holds, but a capacitor that sources hold takes
@@ -1094,8 +1130,9 @@ export class BaseHalfBoardCurrents {
 				if (!dynamics.ways.carried[m] && !way) {
 					// Where nothing carries a winding's current on, it ends at once, which no winding's can: the gap that opened its way
 					// arcs, or a part on its way breaks down (D211).
-					// A supply's lead that no capacitor shares a way with is at rest at once, as the parts' own capacitance holds it (D211).
-					if (Math.abs(from) > BASEHALF_BOARD_WINDING_NONE && natural && !state.fought && !winding.lead) {
+					// A supply's lead that no capacitor shares a way with is at rest at once, as the parts' own capacitance holds it (D211);
+					// and a winding whose current a supply at its limit holds is at what its rest gives (D244).
+					if (Math.abs(from) > BASEHALF_BOARD_WINDING_NONE && natural && !state.fought && !winding.lead && !dynamics.ways.held[m]) {
 						this.find(findings, 'over rating', winding.part, [], `${winding.part}'s way opens at ${seconds(at)} s while it carries ${ampsText(Math.abs(from))}, and nothing on its way carries the current on: its ${joulesText(winding.henries * from * from / 2)} goes into the gap that opened its way, which arcs, or a part on its way that breaks down. A diode across ${winding.part}, its cathode on the side of its supply, carries it on.`);
 					}
 					this.stateFrom[nu + m] = dynamics.rest[nu + m];
@@ -1507,7 +1544,7 @@ export class BaseHalfBoardCurrents {
 	private piecesOf(structure: IStructure): readonly number[] {
 		let pieces = this.piecesByStructure.get(structure);
 		if (!pieces) {
-			pieces = structure.placed.flatMap(({ element }, index) => element.is === 'light' || element.is === 'regulator' ? [index] : []);
+			pieces = structure.placed.flatMap(({ element }, index) => element.is === 'light' || element.is === 'regulator' || (element.is === 'source' && element.limit !== undefined) ? [index] : []);
 			this.piecesByStructure.set(structure, pieces);
 		}
 		return pieces;
@@ -1624,6 +1661,18 @@ export class BaseHalfBoardCurrents {
 		return candidate;
 	}
 
+	/** The first moment each supply with a `limitAmps` gave it (D244). */
+	private readonly limited = new Map<string, number>();
+
+	/** Keeps the moment a supply first gives its limit, in a state or phase the run enters (D244). */
+	private limitedIn(state: IState, at: number): void {
+		state.placed?.forEach(({ element, tag }, index) => {
+			if (tag.role === 'supply' && element.is === 'source' && state.modes?.[index] === 'limiting' && !this.limited.has(tag.part)) {
+				this.limited.set(tag.part, at);
+			}
+		});
+	}
+
 	/** The pieces of a state or phase that what its members hold contradicts, each with how far and the piece it is to be on (D211). */
 	private contradictedAt(state: IState, now: Float64Array, pieces: readonly number[]): { readonly index: number; readonly by: number; readonly to: BaseHalfBoardDcMode }[] {
 		const dynamics = state.dynamics;
@@ -1664,6 +1713,22 @@ export class BaseHalfBoardCurrents {
 				wrong.push({ index, ...verdict });
 			}
 		}
+		// A supply at its limit holds a winding's current only once the winding carries what the limit leaves it: one that carries
+		// less, as a motor switched on at rest, has the supply hold its voltage while its current rises to that (D244).
+		if (dynamics && dynamics.ways.held.some(each => each === 1)) {
+			const nu = this.units.length;
+			const below = dynamics.windings.reduce((most, _, m) => {
+				const rest = dynamics.rest[nu + m];
+				return dynamics.ways.held[m] ? Math.max(most, (rest - now[nu + m]) * Math.sign(rest)) : most;
+			}, 0);
+			if (below > BASEHALF_BOARD_WINDING_NONE) {
+				for (const index of pieces) {
+					if (state.modes![index] === 'limiting' && !wrong.some(each => each.index === index)) {
+						wrong.push({ index, by: below, to: 'on' });
+					}
+				}
+			}
+		}
 		return wrong;
 	}
 
@@ -1676,6 +1741,7 @@ export class BaseHalfBoardCurrents {
 	private switchPhase(at: number, phase: IState, natural: boolean, findings: IBaseHalfBoardCurrentsFinding[]): void {
 		this.leave(at, natural, findings);
 		this.current = phase;
+		this.limitedIn(phase, at);
 		this.since = at;
 		this.windingAt = at;
 		this.statesAt = at;
@@ -1807,6 +1873,15 @@ export class BaseHalfBoardCurrents {
 				}
 				if (mode !== 'off' && enabled.length > 0) {
 					limit(index, 1e-9, ...enabled);
+				}
+			} else if (element.is === 'source' && element.limit !== undefined) {
+				const most = element.limit;
+				if (mode === 'limiting') {
+					// At its limit while the voltage across it is below what it holds at that current (D244).
+					limit(index, 1e-9, into => node(element.plus, -1, into), into => node(element.minus, 1, into), into => into.rest += element.volts - element.ohms * most);
+				} else {
+					// Holding its voltage while its current is not above its limit.
+					limit(index, 1e-9 + most * 1e-9, into => current(index, -1, into), into => into.rest += most);
 				}
 			}
 		}
@@ -2649,6 +2724,32 @@ export class BaseHalfBoardCurrents {
 		return state?.dynamics && place >= 0 ? this.stateAt(state, this.windingAt).x[this.units.length + place] : this.motorAmps(part);
 	}
 
+	/** Whether a battery's voltage follows the charge it gives, which the run follows in its steps (D243). */
+	get batteries(): boolean {
+		return this.worked && this.cells.length > 0;
+	}
+
+	/**
+	 * Each battery's share of its full voltage at a moment, by what it had
+	 * given at the start and what it gave since, its current through the
+	 * states and what the capacitors and windings took (D243): by its name
+	 * among the values of a state. Nothing of the run moves to ask it.
+	 */
+	private batteryShares(at: number): Map<string, number> {
+		const shares = new Map<string, number>();
+		const state = this.current;
+		const pending = state?.supplies ? Math.max(0, at - this.since) : 0;
+		const supplies = this.charge.map((charge, index) => charge + (state?.supplies?.[index] ?? 0) * pending);
+		if (state?.dynamics && at > this.statesAt) {
+			this.chargeTaken(state, this.movedTo(state, at), supplies);
+		}
+		for (const cell of this.cells) {
+			const given = cell.given + supplies[cell.index] * BASEHALF_BOARD_MILLIAMPERE_HOURS;
+			shares.set(`${cell.part}${BASEHALF_BOARD_BATTERY_SHARE}`, baseHalfBoardBatteryShare(cell.curve, given, cell.highest));
+		}
+		return shares;
+	}
+
 	/**
 	 * What each supply and an actuator carried from the start of the run to
 	 * a moment of the run's own, in ampere-seconds: the charge of a stretch
@@ -2966,8 +3067,9 @@ export class BaseHalfBoardCurrents {
 					}
 					break;
 				case 'source': {
-					// Its own voltage gives its current out of its plus, and its resistance in a row with it turns some into heat.
-					const own = element.volts * amps, heat = amps * amps * element.ohms;
+					// Its own voltage gives its current out of its plus, and its resistance in a row with it turns some into heat; one at
+					// its limit gives what its load takes at it, and what its resistance turns into heat (D244).
+					const own = state.modes![index] === 'limiting' ? (volt(element.plus) - volt(element.minus)) * amps + amps * amps * element.ohms : element.volts * amps, heat = amps * amps * element.ohms;
 					if (tag.role === 'supply') {
 						each.given += own;
 					} else if (tag.role === 'motor') {
@@ -3098,6 +3200,15 @@ export class BaseHalfBoardCurrents {
 	/** The elements of a state: those of every state, the pressed buttons, and what the drivers with power do. */
 	private elementsOf(pins: ReadonlyMap<string, BaseHalfBoardPinState> | undefined, others: ReadonlyMap<string, ReadonlyMap<string, BaseHalfBoardPinState>>, pressed: ReadonlySet<string>, levels: IBaseHalfBoardCircuitState, variables: ReadonlyMap<string, number> | undefined, conducting: ReadonlySet<string>): { readonly element: BaseHalfBoardDcElement; readonly tag: ITag }[] {
 		const all = [...this.fixed];
+		// A battery's pins above 0 V at its share of their full voltage, by the charge it has given (D243).
+		for (const cell of this.cells) {
+			const share = variables?.get(`${cell.part}${BASEHALF_BOARD_BATTERY_SHARE}`) ?? cell.start;
+			all.forEach(({ element, tag }, index) => {
+				if (tag.role === 'supply' && tag.part === cell.part && element.is === 'source') {
+					all[index] = { element: { ...element, volts: element.volts * share }, tag };
+				}
+			});
+		}
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 		for (const button of this.buttons) {
 			if (pressed.has(button.name)) {
@@ -4075,8 +4186,10 @@ export class BaseHalfBoardCurrents {
 			const vcc = volt(own.vcc), gnd = volt(own.gnd);
 			const supply = vcc !== undefined && gnd !== undefined ? vcc - gnd : undefined;
 			// Its supply against what its clock needs, by its data sheet's safe operating area: what is within it says nothing.
-			// A chip below the least supply that runs it does not run, and is no `low supply` (D187).
-			if (part.model.is === 'chip' && supply !== undefined && supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9 && (own.least === undefined || Math.max(0, supply) < own.least - 1e-9) && !this.said.has(own.low)) {
+			// A chip below the least supply that runs it does not run, and is no `low supply` (D187); nor one at or below the level
+			// at which its brown-out detector holds it in reset (D245).
+			const brownOut = part.model.is === 'chip' ? baseHalfBoardBrownOut(part.model.chip, part.model.fuses) : undefined;
+			if (part.model.is === 'chip' && supply !== undefined && supply >= BASEHALF_BOARD_CHIP_RUN_VOLTS - 1e-9 && !(brownOut && supply <= brownOut.falls + 1e-9) && (own.least === undefined || Math.max(0, supply) < own.least - 1e-9) && !this.said.has(own.low)) {
 				const message = lowSupply(part.name, part.model.clock, Math.max(0, supply), figures);
 				if (message) {
 					this.find(findings, 'low supply', `${part.name}.${driver.vcc}`, [`${part.name}.${driver.vcc}`], message);
@@ -4443,10 +4556,18 @@ export class BaseHalfBoardCurrents {
 			const note = pulse && most.at !== undefined && pulse.at === most.at
 				? `Its most is a pulse as the board's capacitors charge through its lead: ${ampsText(pulse.amps)} at ${seconds(pulse.at)} s${pulse.width !== undefined ? `, above half of it for ${microseconds(pulse.width)}` : ''}.`
 				: undefined;
+			// A battery lasts what it holds at the start over its average; one with a curve says what it holds at the end and its
+			// open-circuit voltage then (D243).
+			const holds = part.model.is === 'supply' && part.model.charge !== undefined ? part.model.charge : capacity;
+			const cell = this.cells.find(each => each.index === index);
+			const given = cell && cell.given + this.charge[index] * BASEHALF_BOARD_MILLIAMPERE_HOURS;
 			supplies[part.name] = {
 				amps: figure(most.amps), ...most.at !== undefined ? { at: seconds(most.at) } : {},
 				...average !== undefined ? { average: figure(average) } : {},
-				...average !== undefined && average > 0 && capacity !== undefined ? { hours: figure(capacity / (average * 1000)) } : {},
+				...average !== undefined && average > 0 && holds !== undefined ? { hours: figure(holds / (average * 1000)) } : {},
+				...cell && given !== undefined && capacity !== undefined ? { charge: figure(Math.max(0, capacity - given)) } : {},
+				...cell && given !== undefined ? { volts: figure(cell.highest * baseHalfBoardBatteryVolts(cell.curve, given) / cell.curve[0][1]) } : {},
+				...this.limited.has(part.name) ? { limited: seconds(this.limited.get(part.name)!) } : {},
 				...note ? { note } : {}
 			};
 		});

@@ -626,9 +626,10 @@ export function baseHalfBoardElectricalOf(board: IBaseHalfBoard): { readonly ele
 			case 'supply':
 				// Its lead's inductance, its own, or a typical lead's where it gives the resistance that damps it: a typical lead with none
 				// would ring with the board's capacitors without end, which no lead does, so a supply of no "ohms" has none of a lead
-				// unless it gives it; and its own figure of a pulse (D211).
+				// unless it gives it, nor one that holds its current at a limit, whose current its lead would carry on (D244); and its own
+				// figure of a pulse (D211).
 				parts.set(part.name, {
-					is: 'supply', ohms: model.ohms ?? 0, amps: model.amps, capacity: model.capacity, henries: model.henries ?? ((model.ohms ?? 0) > 0 ? BASEHALF_BOARD_SUPPLY_HENRIES : 0),
+					is: 'supply', ohms: model.ohms ?? 0, amps: model.amps, capacity: model.capacity, henries: model.henries ?? ((model.ohms ?? 0) > 0 && model.limitAmps === undefined ? BASEHALF_BOARD_SUPPLY_HENRIES : 0),
 					...model.pulse !== undefined ? { pulse: model.pulse } : {}, ...model.pulseSeconds !== undefined ? { pulseSeconds: model.pulseSeconds } : {}
 				});
 				break;

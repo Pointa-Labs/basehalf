@@ -132,6 +132,9 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12),
 [D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
 [D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
+[D243](../decisions.md#d243--a-batterys-voltage-follows-the-charge-it-has-given-behind-its-inside-resistance-new-2026-12-13),
+[D244](../decisions.md#d244--a-supply-at-its-current-limit-gives-that-current-and-its-voltage-falls-to-what-its-load-takes-new-2026-12-13),
+[D245](../decisions.md#d245--a-chips-brown-out-detector-holds-it-in-reset-at-the-level-its-fuses-set-and-a-chip-starts-after-its-start-up-time-new-2026-12-13),
 [D246](../decisions.md#d246--an-adc-reads-what-its-sample-and-hold-took-new-2026-12-13),
 [D247](../decisions.md#d247--the-report-gives-the-voltage-of-each-net-a-parts-pin-is-on-new-2026-12-13),
 [D248](../decisions.md#d248--a-parts-mean-current-is-what-it-carried-by-the-states-own-exponential-new-2026-12-13)
@@ -252,7 +255,7 @@ takes, or an object with `file`, the part file of the part
 
 | `is` | Pins it needs | What it takes | What it does |
 | --- | --- | --- | --- |
-| `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin, one of them 0, the end the others are over (D234); and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a USB-C receptacle `cc`, its two CC pins, with `ccDetects` ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
+| `supply` | those named in `volts`, and those `cc` names | `volts`: a voltage for each pin, one of them 0, the end the others are over (D234); and for [the currents](#the-currents-of-a-run) `ohms`, `amps`, `capacity`; for a battery `curve` and `charge` ([a battery over time](#a-battery-over-time), D243); for a supply that limits its current `limitAmps` ([a supply at its limit](#a-supply-at-its-limit), D244); for a USB-C receptacle `cc`, its two CC pins, with `ccDetects` ([a USB-C sink](#a-usb-c-sink)) | drives each of those pins: high for more than 0, low for 0 |
 | `regulator` | `VIN`, `GND`, `VOUT`, and the pin `enable` names | `volts`: its output; `enable`, the name of its enable pin, with `enableVolts` ([a regulator's enable](#a-regulators-enable)); and for the currents `amps`, `dropout`, `dropoutLeast`, `quiescent`, `watts`, `junction`, `inputVolts` | drives `VOUT` high while `VIN` is high, `GND` low, and its enable, where it names one, not held low |
 | `resistor` | pads 1 and 2 | for the currents, its ohms in the part's `value` or as `ohms`, and `watts` | joins its two nets weakly |
 | `led` | `A`, `K` | for the currents, its colour in the part's `value`, and `volts`, `amps` | is on while `A` reaches a high and `K` a low; where the currents are worked out, while it carries 1 mA or more ([a light that is lit](#a-light-that-is-lit)) |
@@ -260,7 +263,7 @@ takes, or an object with `file`, the part file of the part
 | `capacitor` | pads 1 and 2 | its farads in the part's `value` or as `farads`; `ohms`, `volts`, `leakage`, `ripple` ([a capacitor](#a-capacitor)) | carries no level |
 | `inductor` | pads 1 and 2 | its henries in the part's `value` or as `henries`; `ohms`, `amps` ([a winding](#a-winding), D206) | joins its two nets weakly |
 | `button` | pads 1 and 2, or the two that `between` names | `between`, where they are not 1 and 2: the two pins the switch joins, `[1, 3]`; `normally`, `"open"` unless given, or `"closed"` for a switch that is closed at rest | joins its two nets while it is pressed; one that is `"normally": "closed"` joins them while it is not pressed, and parts them while it is |
-| `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder; `eeprom`, the path of the Intel HEX file its EEPROM is written from, the Arduino command line's `.eep` file (D212) | runs the firmware ([the ATmega2560](#the-atmega2560) for the third), with its EEPROM and its watchdog ([what a chip does of itself](#what-a-chip-does-of-itself)) |
+| `atmega328p`, `attiny85`, `atmega2560` | the chip's own names: `VCC`, `GND`, `PB0`… | `clock` in hertz; `firmware`, the path of an Intel HEX file from the board file's folder; `eeprom`, the path of the Intel HEX file its EEPROM is written from, the Arduino command line's `.eep` file (D212); `fuses`, its fuse bytes ([its brown-out detector](#its-brown-out-detector), D245) | runs the firmware ([the ATmega2560](#the-atmega2560) for the third), with its EEPROM and its watchdog ([what a chip does of itself](#what-a-chip-does-of-itself)) |
 | `rp2040` | the chip's own names: `IOVDD`, `DVDD`, `VREG_VIN`, `GND`, and those it uses of `VREG_VOUT`, `USB_VDD`, `ADC_AVDD`, `GPIO0`… | `clock`, the frequency of its crystal in hertz; `firmware`, the path of a UF2 file or of a binary image from the board file's folder | runs its boot ROM, which runs the firmware from the flash on its QSPI pins ([the RP2040](#the-rp2040), D208) |
 | `flash` | `CS`, `CLK`, `IO0`, `IO1`, `IO2`, `IO3`, `VCC`, `GND` | `bytes`, what it holds; and for the currents `amps` | holds what an RP2040 runs, which the chip reads through its QSPI pins ([its flash](#its-flash)) |
 | `i2c` | `SDA`, `SCL`, `VCC`, `GND`, the pins its address is set by where it names them, and those of its `battery` and its `outputs` | `address`; `registers`, what each holds at the start, with its name, its width, its fields, and whether it is only read; `pointer`, what its pointer does after a register; `senses`, the quantities its outputs carry; `counts`, `crystal`, `battery`, `outputs`, `alarms`, and `time` for a part that keeps time; `notRun`; and for the currents `amps`, the current it draws from its supply | answers the chip's I2C bus at its address, as registers that are read and written, a sensor chip's outputs as its configuration sets them, and a clock's count: [a part of registers](#a-part-of-registers), [a sensor chip](#a-sensor-chip), [a part that keeps time](#a-part-that-keeps-time) |
@@ -679,8 +682,10 @@ the desk does.
   memory holds what it held by chance. An AVR chip's EEPROM keeps what was
   written, as the chip's does, and its MCUSR says a power-on reset, PORF
   (D212). A chip starts at the moment its supply
-  holds it: the start-up time that a chip's fuses choose, some milliseconds,
-  is not run, as it is not at the start of a run.
+  holds it, or, where its file gives its low fuse, after the start-up time
+  that fuse chooses, at the start of a run too ([its brown-out
+  detector](#its-brown-out-detector), D245). Before D245 the start-up time
+  was never run.
 - **Its `RESET`** (D204). A chip runs while its `RESET` lets it, and is held
   in reset while it does not: it runs nothing, its pins let go as at a
   power-down, and when it is let go it starts from its reset as at a
@@ -707,6 +712,12 @@ the desk does.
   what its inputs read as low at most and let go once it rises to what they
   read as high at least, by its `IOVDD` (0.8 V and 2.0 V at 3.3 V, Table
   646), and its pull-up of 50 to 80 kΩ is no element of the solve either.
+- **Its brown-out detector** (D245). Where its fuses set it, an AVR chip is
+  also held in reset while its supply is below its brown-out level, with its
+  hysteresis, and starts again from its reset after its start-up time once
+  its supply is back ([its brown-out detector](#its-brown-out-detector)):
+  a brown-out is a reset with its power on, and below 1.8 V it is a
+  power-down, as before.
 - **A power-down.** The chip stops at the moment its power goes. Its pins
   let go: no output drives a net and no pull-up holds one, so what its pins
   drove falls to what the rest of the circuit holds, and a motor driver
@@ -781,7 +792,8 @@ the desk does.
   the supply's line and one that holds an enable low while the key is off,
   could give power though no button alone could, and the run sees it.
 - **The report** says the spans its `RESET` held the chip while it had
-  power, `chip.reset`, where it did (D204). It says each power-up and
+  power, `chip.reset`, where it did (D204), and those its brown-out
+  detector held it, `chip.brownOut` (D245). It says each power-up and
   power-down of the microcontroller:
   `chip` has `powered`, the spans in which it had power, each from a
   power-up (0 for one that had power at the start) to a power-down or the
@@ -2508,11 +2520,13 @@ is the chip's:
 | Power-on | PORF alone | 0 | kept | stopped |
 | `RESET`, `RUN` | EXTRF set, the rest as they were | kept | kept | stopped, but on while WDRF is set |
 | The watchdog | WDRF set, the rest as they were | kept | kept | on at 2K cycles while WDRF is set |
+| The brown-out detector (D245) | BORF set, the rest as they were | kept | kept | stopped, but on while WDRF is set |
 
 - The data sheets have MCUSR's PORF cleared only by firmware, and WDRF,
   BORF, and EXTRF by a power-on as well (A §11.9.1, p. 63; T §8.5.1, p. 44;
-  M §28.6.2, p. 301). BORF is never set: the brown-out detector, which a
-  fuse sets, is not run ([power over time](#power-over-time)).
+  M §28.6.2, p. 301). BORF is set by the brown-out detector, where the
+  chip's fuses set it ([its brown-out detector](#its-brown-out-detector),
+  D245); before D245 it was never set.
 - An RP2040 reset by its watchdog keeps its watchdog's eight scratch
   registers, which a power-on and its `RUN` clear (R §4.7.4, p. 521), and
   says in its REASON whether its count ran out (TIMER) or its trigger was
@@ -2526,8 +2540,124 @@ is the chip's:
   the chip: the start of a program built with avr-libc or the SDK sets its
   variables again, and what it keeps in `.noinit` it finds as it left it.
 - The report's `chip.resets` lists each reset by the chip's watchdog, with
-  `at` and `cause`, `watchdog`; a reset by `RESET` is in `chip.reset`, the
+  `at` and `cause`, `watchdog`, and each by its brown-out detector while it
+  ran, `brown-out` (D245); a reset by `RESET` is in `chip.reset`, the
   spans it held the chip (D204), and a power-up in `powered`.
+
+### Its brown-out detector
+
+An AVR chip resets itself when its supply falls below the level of its
+brown-out detector, which its fuses set, and starts again from its reset
+when its supply is back (D245). A chip's `fuses` are the bytes written to
+it, each a number or its text in hexadecimal, as the Arduino core's
+`boards.txt` gives them for a board; an Uno's:
+
+```json
+"model": { "is": "atmega328p", "clock": 16000000, "firmware": "build/sketch.ino.hex",
+  "fuses": { "low": "0xFF", "high": "0xDE", "extended": "0xFD" } }
+```
+
+- **Its level** is BODLEVEL, bits 2 to 0 of the extended fuse of an
+  ATmega328P and an ATmega2560 and of the high fuse of an ATtiny85: 111
+  off, 110 1.8 V, 101 2.7 V, and 100 4.3 V, typical (P Table 32-8,
+  pp. 370–371; T Table 21-7, p. 166; M Table 31-6, p. 361; the fuses' bits:
+  P Table 31-5, pp. 348–349; T Table 20-4, p. 148; M Table 30-3, p. 326).
+  The other codes are reserved, and a file that gives one is refused. A
+  fuse the file does not give is as the chip comes, unprogrammed, so a chip
+  without `fuses` has its detector off, as before. The extended fuse of an
+  Uno and of a Mega 2560, 0xFD, sets it at 2.7 V.
+- **Its hysteresis** is 50 mV, typical (P Table 32-7, p. 370; T Table 21-4,
+  p. 165; M Table 31-3, p. 360): it holds the chip in reset once its supply,
+  its `VCC` over its `GND`, falls to the level less half of it, VBOT−, and
+  lets it go once its supply rises to the level and half of it, VBOT+
+  (P §15.5, p. 74); between the two it does what it did. At 2.7 V these are
+  2.675 V and 2.725 V. At a power-up it holds the chip until its supply is
+  above VBOT+.
+- **While it holds the chip**, the chip is as its `RESET` holds it: it runs
+  nothing, its pins let go, and it draws nothing in the run. It follows the
+  supply where the currents are worked out, by its voltage, and the run
+  moves to the moment the supply passes each level as the capacitors and
+  windings carry it, as it does for `RESET`.
+- **Its reset** keeps what a reset that is no power-on keeps
+  ([its resets](#its-resets)): the working memory, the EEPROM, and MCUSR,
+  with BORF set beside the flags it had (P §15.9.1, p. 79). A supply that
+  falls below 1.8 V is a power-down, as before
+  ([power over time](#power-over-time)), and a power-on says PORF. A reset
+  it makes while the chip runs is in the report's `chip.resets`,
+  `{ "at": 0.400213, "cause": "brown-out" }`, and the spans it held the
+  chip while the chip had power are in `chip.brownOut`, as `chip.reset`
+  has those of `RESET`: `[[0, 1]]` for a chip set at 4.3 V on 3 V, which
+  never starts.
+- **Its start-up time.** Once every reset lets it go, a chip waits for the
+  time-out its low fuse chooses and for its oscillator to start, and runs
+  its first instruction then (P §13.2.2, p. 50): after its power-on, its
+  `RESET`, its watchdog, and its brown-out detector alike. Its low fuse's
+  CKSEL, bits 3 to 0, chooses its clock source (P Table 13-1, p. 49; M
+  Table 10-1, p. 40; T Table 6-1, p. 25), and the source's table gives,
+  by SUT, bits 5 and 4, and for a crystal by CKSEL0, bit 0, its start-up
+  in cycles of its oscillator and a delay of 14 cycles more and a time-out
+  of 0, 512, or 8K cycles of the watchdog's oscillator: 0, 4.1, or 65 ms
+  on an ATmega328P and an ATmega2560 at 5 V (P Table 13-2, p. 50; M Table
+  10-2, p. 41), and 0, 4, or 64 ms on an ATtiny85 (T Table 6-2, p. 25).
+  Where an ATmega's table prints 4 ms and 64 ms for the same counts, as
+  its 128 kHz oscillator's does, the time-out table's 4.1 and 65 ms are
+  taken.
+
+  | Clock source | CKSEL | Start-up, by SUT 00, 01, 10 | Time-out, by SUT 00, 01, 10 | Tables |
+  | --- | --- | --- | --- | --- |
+  | Crystal, low power or full swing, ATmega | 1000–1111, 0110–0111 | by CKSEL0 and SUT, below | below | P 13-4, p. 52, 13-6, p. 53; M 10-4, p. 42, 10-6, p. 43 |
+  | Crystal, ATtiny85 | 1000–1111 | by CKSEL0 and SUT, below | below | T 6-13, p. 30 |
+  | Low frequency crystal, ATmega | 0100–0101 | 1K + 14 cycles, or 32K + 14 where CKSEL0 is 1 | 0, 512, 8K | P 13-9, 13-10, p. 54; M 10-8, p. 44 |
+  | Low-frequency crystal, ATtiny85 | 0110 | 1K, 1K, 32K cycles | 512, 8K, 8K | T 6-10, p. 29 |
+  | Calibrated internal RC | 0010 | 6 + 14 cycles | 0, 512, 8K | P 13-12, p. 55; M 10-10, p. 45; T 6-7, p. 28 |
+  | 128 kHz internal | 0011 (ATtiny85 0100) | 6 + 14 cycles | 0, 512, 8K | P 13-14, p. 56; M 10-12, p. 46; T 6-9, p. 28 |
+  | External clock | 0000 | 6 + 14 cycles | 0, 512, 8K | P 13-16, pp. 56–57; M 10-14, p. 46; T 6-3, p. 26 |
+
+  A crystal's start-up and time-out, by CKSEL0 and SUT, with its 14 cycles
+  more:
+
+  | CKSEL0 | SUT | Start-up | Time-out |
+  | --- | --- | --- | --- |
+  | 0 | 00 | 258 cycles | 512 |
+  | 0 | 01 | 258 cycles | 8K |
+  | 0 | 10 | 1K cycles | 0 |
+  | 0 | 11 | 1K cycles | 512 |
+  | 1 | 00 | 1K cycles | 8K |
+  | 1 | 01 | 16K cycles | 0 |
+  | 1 | 10 | 16K cycles | 512 |
+  | 1 | 11 | 16K cycles | 8K |
+
+  The cycles are its oscillator's, which runs at the chip's `clock`, or at
+  eight times it where CKDIV8, bit 7, is programmed, as it comes (P
+  §13.12.2, p. 60; §13.2.2 counts the oscillator's output). So an Uno's low
+  fuse, 0xFF, starts it (16384 + 14) / 16 MHz + 65 ms = 66.025 ms after
+  each reset; a chip as it comes, 0x62, its internal 8 MHz divided to
+  1 MHz, (6 + 14) / 8 MHz + 65 ms = 65.0025 ms; and the same undivided,
+  0xE2, at 8 MHz, the same. A CKSEL or an SUT its data sheet reserves (0001
+  on an ATmega, 0101 and 0111 on an ATtiny85, and SUT 11 beside a source
+  whose table reserves it) is refused. A chip whose file gives no low fuse
+  starts at once, as before, and so does an ATtiny85 on its PLL, 0001, or
+  in its ATtiny15 mode, 0011 ([limits](#limits)).
+- **Worked by hand** (criterion 172). A motor of 3 V that draws 2 A held,
+  1.5 Ω, switched onto a battery of 3 V with 0.5 Ω inside draws 1.5 A and
+  leaves 2.25 V. An ATmega328P on the same battery, at 1 MHz with an Uno's
+  fuses, is reset 0.213 ms after the switch closes, when the motor's winding
+  of 0.75 mH carries (3 − 2.675) / 0.5 = 0.65 A. Held, it draws nothing.
+  The motor's turning makes 2.8 V × (1 − e^(−t / 0.1333 s)), its time
+  constant of 0.1 s through the battery's resistance beside its own, and
+  the battery is above 2.725 V once the motor draws less than 0.55 A, where
+  its turning makes 3 − 0.55 × 2 = 1.9 V: 151.3 ms after. The chip starts
+  from its reset (16384 + 14) / 1 MHz + 65 ms = 81.4 ms after that, at
+  0.6327 s, with BORF in its MCUSR.
+- **Not run**: the RP2040's brown-out detector, which its registers set,
+  and the least width of a fall its detector sees, tBOD, 2 µs
+  ([limits](#limits)).
+
+Before D245 a chip whose brown-out detector was set at 2.7 V or 4.3 V ran
+on below that level, `low supply` there, with no hysteresis and no
+start-up time: a motor that pulled a battery below the level left the
+chip running, where the chip on the desk resets and starts its firmware
+again.
 
 ### What is not run, said
 
@@ -2772,6 +2902,11 @@ own data sheets'. The documents, by the letters the places below use:
 | U | USB Type-C Cable and Connector Specification, Release 2.5 (March 2026) |
 | N | Diodes Incorporated DS28002 Rev. 11-3 (July 2024), the data sheet of the 1N4001 to 1N4007, read on 2026-11-30 (D187) |
 | R | Raspberry Pi Ltd, RP2040 Datasheet, release 13, build date 19/11/2026, build version 4c5ccacb2c2f, read on 2026-12-01 (D208); its pages are those it prints |
+| P | Atmel-42735B-ATmega328/P_Datasheet_Complete-11/2016, the data sheet of the ATmega328/P, read on 2026-12-13 for its brown-out detector and start-up times (D245), where A was too large to be read then |
+| C | Energizer Engineering Datasheet, Energizer No. CR2032, Form No. EBC-4120F, read on 2026-12-13 (D243) |
+| L | Energizer Product Datasheet, Energizer E91, Form No. EBC-1102Q, an alkaline AA cell, read on 2026-12-13 (D243) |
+| S | Texas Instruments, TPS2041B/TPS2051B/… Current-Limited Power-Distribution Switches, SLVS514Q, revised October 2026, read on 2026-12-13 (D244) |
+| G | Agilent Technologies, E3631A Triple Output DC Power Supply User's Guide, part number E3631-90002, eighth edition, April 2014, read on 2026-12-13 (D244) |
 
 - `supply`: each pin is held at its `volts` over its pin at 0 V, which
   each supply has (D234): a file whose supply has none is refused. `ohms` is its
@@ -2782,7 +2917,9 @@ own data sheets'. The documents, by the letters the places below use:
   above 0 V give nothing while neither CC pin has its Rd ([a USB-C
   sink](#a-usb-c-sink)). A number of `volts` may be an expression over the
   file's parameters, so that `set` runs the board at another voltage of its
-  battery.
+  battery. A battery with a `curve` falls by it as it gives charge, from
+  what it holds, `charge` ([a battery over time](#a-battery-over-time),
+  D243).
   - **Its lead** (D211). `henries` is the inductance of what joins its
     source to the board, a cable or a battery's wires, a winding in each
     pin's row with its `ohms` ([a winding](#a-winding)). Where the supply
@@ -3891,6 +4028,117 @@ the current it finds through it (D191).
   world's run holds its nets without pours, and says beside the board that
   the pins of nets with pours were not measured.
 
+### A battery over time
+
+A battery gives its charge, and its voltage falls as it does (D243). A
+`supply` with a `curve` is a battery whose open-circuit voltage follows the
+charge it has given, behind its inside resistance, `ohms`, as a cell's
+data sheet draws its discharge. A CR2032, by C:
+
+```json
+"model": { "is": "supply", "volts": { "VBAT": 3, "GND": 0 }, "ohms": 15, "capacity": 225,
+  "curve": [[0, 3.0], [58, 2.95], [116, 2.92], [174, 2.85], [203, 2.7], [225, 2.0]] }
+```
+
+- **Its curve** is its open-circuit voltage after each charge it has given
+  from full, as pairs of milliampere-hours and volts: the first at 0, each
+  after the one before, and none above the one before it, as a battery's
+  voltage does not rise as it gives charge. Between two points its voltage
+  is on the straight line between them, and beyond its last point on the
+  line of its last piece, to 0 V at most, as a cell past its cut-off falls.
+  Each pin above 0 V is at its `volts` times the curve's voltage over the
+  curve's first, so the curve of one cell serves a battery of several in a
+  row at the `volts` they make: two LiFePO4 cells of 6.4 V on the curve of
+  one of 3.2 V. The reader refuses a curve that is not so, and one on a
+  supply with no pin above 0 V.
+- **What it holds.** `charge` is what it holds at the start, in
+  milliampere-hours, from 0 to its `capacity`, which it needs: full unless
+  given. It may be an expression over the file's parameters, so that `set`
+  runs a board at the end of its battery. It has given its `capacity` less
+  its `charge` at the start, and from then on what its current carries:
+  through each state, with what the capacitors and windings take, as the
+  report's `average` counts it. A current into it, as a motor's turning
+  may drive, gives its charge back by the same curve.
+- **Under a load** it sags by its `ohms` at once, as every supply with
+  `ohms` does, and falls by its curve as it empties. Its open-circuit
+  voltage is followed at the run's steps of a millisecond, by the charge it
+  has given to each, and taken in steps of a millivolt of its highest pin:
+  where it has moved by one, the circuit is worked out again, as where a
+  motor's turning moves.
+- **Its figures** are its data sheet's. A data sheet draws a cell's
+  discharge at a light load, across which its inside resistance drops
+  little, so that curve is near its open-circuit voltage. The Energizer
+  CR2032 (C) is 3.0 V, 225 mAh to 2.0 V on 10 kΩ, 0.29 mA, for 776 hours;
+  read off its figure of that discharge, about 2.95 V after 58 mAh, 2.92 V
+  after 116, 2.85 V after 174, 2.7 V after 203, and 2.0 V at 225; its pulse
+  test draws its inside resistance from some 10 to 15 Ω new to 30 to 40 Ω
+  after 170 mAh. The Energizer E91 alkaline AA (L) is 1.5 V with 150 to
+  300 mΩ inside new, and read off its figure of 100 mA (p. 2), about
+  1.33 V after 700 mAh, 1.27 V after 1400, 1.2 V after 2100, and 0.8 V near
+  2600. A curve read off a figure is the agent's reading, said as such in
+  the board file's comment.
+- **Worked by hand** (criterion 168). A cell of 0.01 mAh whose curve falls
+  from 3 V to 2 V over it, across 100 Ω and with no `ohms`: its voltage v
+  gives v / 100 A, which is v / 360 mAh a second and takes 100 V a
+  milliampere-hour off it, so v = 3 e^(−t / 3.6 s): 2.27 V after 1 s,
+  having given 0.00728 mAh, 0.0262 A on average, and holding 0.00272 mAh.
+  With a `charge` of 0.005, 2.5 V at the start, it is 1.89 V after 1 s.
+- **The report** says of a battery with a curve what it holds at the end,
+  `charge`, and its open-circuit voltage then, `volts`, beside its
+  `average`; its `hours` are what it held at the start over its average
+  ([what the report says](#what-the-report-says-of-the-currents)).
+- A supply without a `curve` is the ideal source it was, its `volts` for
+  good behind its `ohms`.
+
+Before D243 a battery's voltage was a number of the supply: a board ran on
+the 3 V of a new cell for as long as it ran, and a run at a battery's end
+was a run with `set`.
+
+### A supply at its limit
+
+A supply that limits its current gives no more than its limit, and its
+voltage falls to what its load takes at that current (D244). `limitAmps` is
+that current, at each of its pins above 0 V:
+
+```json
+"model": { "is": "supply", "volts": { "VBUS": 5, "GND": 0 }, "limitAmps": 1 }
+```
+
+- **Its law.** While what its `volts` behind its `ohms` would give is not
+  above its `limitAmps`, it holds its voltage, as every supply does. Where it
+  would give more, it gives `limitAmps`, whatever the voltage across it, and
+  holds that current until the voltage across it rises back to its `volts`
+  less what its `ohms` drop at `limitAmps`; from then it holds its voltage
+  again. A bench supply crosses so from holding its voltage to holding its
+  current at the limit it is set to, and its voltage falls (G p. 39; its
+  load line, G pp. 145–146: a load below its `volts` over its limit draws
+  it at its limit). A USB port's power switch holds its output current at
+  its short-circuit current once a load would draw more, its voltage
+  lowered (S §8.3.7, p. 22): the TPS2051B's is 0.75 to 1.25 A, 1 A
+  typical, at 25 °C (S p. 8).
+- **What it limits.** A supply's `amps` is the most it is rated for, which
+  a run holds it to as `over rating`; its `limitAmps` is the current it
+  holds itself at, which a run follows. A port's switch at its limit is in
+  its rating; a supply without `limitAmps` gives what its load takes, as
+  before.
+- **Over time.** The run moves to the moment its current reaches its limit
+  as its capacitors and windings carry it there, and to the moment its
+  voltage rises back, as it does for a light's pieces. A winding whose way
+  only the supply at its limit closes carries the share of the limit its
+  way takes: so a motor switched onto it draws from 0 while the supply holds
+  its voltage, and is held at the limit from the moment its current reaches
+  it. A supply with `limitAmps` takes no lead's winding, and gives no
+  `henries` with it ([limits](#limits)).
+- **The report** says of it `limited`, the first moment it gave its limit.
+- **Worked by hand** (criterion 171). 5 V that holds 0.1 A at most, with
+  1 Ω inside, across 100 Ω and 20 Ω beside them, 16.74 Ω with the button's
+  0.1 Ω, would give 0.282 A: it gives 0.1 A at 1.674 V. A motor of 5 V and
+  2.5 Ω switched onto a USB port of 5 V that holds 1 A draws from 0 with its
+  winding's time constant and reaches 1 A 0.353 ms after the switch closes;
+  the port then gives 1 A at 2.6 V and what the motor's turning makes,
+  below the 2.675 V that resets an ATmega328P with an Uno's fuses beside
+  it, until its turning makes 0.125 V, 5.6 ms on.
+
 ### What is too much
 
 A part asked for more than its rating is the finding **`over rating`**, at
@@ -4103,7 +4351,9 @@ drivers hold a net to different levels.
   1.8 V does not run at all ([power over time](#power-over-time)), and is
   not `low supply`. The message
   gives the clock, the supply, and the least supply, and the fix: a clock
-  the supply allows, where one does, or a supply of the least or more:
+  the supply allows, where one does, or a supply of the least or more. A
+  chip at or below the level at which its brown-out detector holds it in
+  reset does not run there either, and is not `low supply` (D245):
   "U1 runs at 16 MHz on 3.3 V, below the 3.78 V its data sheet asks at
   that clock. A clock of 13.3 MHz or less, or a supply of 3.78 V or more,
   keeps it within its data sheet." and "U2 runs at 8 MHz on 2.4 V, below
@@ -4269,7 +4519,10 @@ run as there:
   time `at` of the state in which it first gave that much; its `average`
   over the run, the current of each state weighted by the time the run
   spent in it; and with a `capacity`, `hours`: how long the battery lasts
-  at that average, its capacity over it.
+  at that average, what it holds at the start over it. A battery with a
+  `curve` has `charge`, what it holds at the end in milliampere-hours, and
+  `volts`, its open-circuit voltage then (D243); a supply with `limitAmps`
+  that gave it, `limited`, the first moment it did (D244).
 - `parts` has each other part with a model, in the order of the file: the
   most current it carried (`amps`), with its `at`, and for a resistor, a
   light, and a regulator its power in that state (`watts`), which a
@@ -4354,12 +4607,13 @@ run as there:
   energy of an avalanche and when, and the `figures` of its `drainVolts`
   where it gives none.
 
-**How long a battery lasts.** `hours` is the capacity over the average of
-this run, as if the board did what it did in the run for as long as the
-battery lasts: run it for long enough to pass through what it does. It is
-how long a full battery lasts, not what is left of one after the run,
-which takes nothing from the battery's `capacity`. The
-microcontroller is taken as running all the time, so firmware that
+**How long a battery lasts.** `hours` is what the battery holds at the
+start, its `charge` or else its `capacity`, over the average of this run,
+as if the board did what it did in the run for as long as the battery
+lasts: run it for long enough to pass through what it does. It is how long
+the battery lasts from the start of the run, not what is left of it after
+the run, which its `charge` at the end says where it has a `curve` (D243).
+The microcontroller is taken as running all the time, so firmware that
 sleeps lasts longer than the hours say; a battery gives less than its
 capacity at a high current, in the cold, and near its end, so it lasts
 less. The hours compare two designs; they are no promise.
@@ -5454,7 +5708,8 @@ A row not yet kept is the next round's work, before any new part model
   100,000 writes, is not held. Its watchdog counts its oscillator's typical
   frequency at 25 °C and 5 V, which a real chip's differs from by its making,
   its supply, and its warmth; the fuse WDTON is not run. The brown-out
-  detector is not run, so MCUSR's BORF is never set.
+  detector is run where the chip's fuses set it (D245), within the limits
+  of power over time below.
 - Of the AVR chips, what their descriptions list as not run
   ([what is not run, said](#what-is-not-run-said)), and of the ATmega2560
   what avr8js does not do of the blocks it runs
@@ -5501,9 +5756,31 @@ A row not yet kept is the next round's work, before any new part model
   part below 2.7 V, `low supply` is a finding that its own data sheet does
   not make. So is the ATmega2560 held to its grade from 4.5 V, and the
   ATmega2560V, which runs from 2.7 V up to 8 MHz, is not told apart.
-- A battery's voltage is a number of the supply: how it falls over the
-  battery's life is not followed, and a run at its end is a run with
-  `set`.
+- A battery (D243): a supply with no `curve` holds its `volts` for good.
+  One with a `curve` follows it by the charge it gave, its open-circuit
+  voltage taken in steps of a millivolt at the run's steps of a
+  millisecond; its `ohms` stay what the file gives as it empties, where a
+  cell's inside resistance rises near its end (C's CR2032 from some 10 Ω
+  to beyond 120 Ω); its curve is the one it is given, at one temperature
+  and taken as its open-circuit voltage, so a curve read at a heavy load
+  counts its drop across its inside resistance twice; and a cell's
+  recovery at rest, the capacity it loses at a high current, and its
+  self-discharge are not followed.
+- A supply at its limit (D244) gives its `limitAmps` at once and exactly:
+  the time its own loop takes to cross from its voltage to its current, the
+  rise above its limit it allows meanwhile, and how its limit moves with its
+  voltage and its warmth (S's 0.7 to 1.3 A over its temperatures) are not
+  followed; nor a port switch's thermal shutdown, by which it turns off and
+  on again into a short. A winding whose way only it closes is held at its
+  share of the limit, so one that a load beside it takes current from moves
+  to its share at once, where on the desk it moves over its time constant.
+  It takes no lead's winding, and a file that gives `henries` with
+  `limitAmps` is refused. A capacitor charged through it is followed at
+  its limit where a part beside it conducts, so that its charge has a rest
+  to go toward; one with nothing beside it that conducts, and one of no
+  series resistance across a supply of no `ohms`, takes the supply's
+  voltage at once, as before, its current beyond the limit for that
+  moment.
 - Not found: a supply too low for a part other than the microcontroller,
   the sum of the currents of a group of pins of the ATmega328P and the
   ATtiny85, which their data sheets limit below the chip's own 200 mA (A:
@@ -5513,11 +5790,22 @@ A row not yet kept is the next round's work, before any new part model
   a regulator's data sheet promises, the current a USB-C source offers, and
   a part's `pins` that differ from its data sheet: BaseHalf never holds
   them against it ([what a part is](#what-a-part-is)).
-- Power over time (D187): a microcontroller runs from 1.8 V whatever its
-  fuses choose, so a chip whose brown-out detector is set at 2.7 V or 4.3 V
-  runs on in a run below that level, and is `low supply` there; no
-  hysteresis holds it, and the start-up time its fuses choose is not run. A
-  part's supply is followed by the levels of the circuit and, for the
+- Power over time (D187): a microcontroller runs from 1.8 V, and its
+  brown-out detector holds it in reset below the level its fuses set, with
+  its hysteresis, where the currents give its supply (D245). Its levels are
+  their typical figures, where a chip's own lies between the least and the
+  most of its table (2.5 to 2.9 V at 2.7 V); a fall shorter than tBOD,
+  2 µs, which the detector does not see, resets it all the same; its
+  start-up's time-out is its typical figure at 5 V at any supply, where the
+  table gives 4.3 and 69 ms at 3 V for 4.1 and 65 ms, and the watchdog
+  oscillator's spread over the chip's warmth and supply is not followed;
+  the ATtiny85's start-up on its PLL and in its ATtiny15 mode is not run,
+  and such a chip starts at once, nor the longer time-out its internal
+  oscillator's table gives where RSTDISBL is programmed; and the RP2040's
+  brown-out detector is not run. A chip without `fuses` has its detector off, as an
+  unprogrammed chip has, and starts at once, where an unprogrammed one waits
+  for the start-up of the oscillator its low fuse comes with, which the run
+  does not hold against its `clock`. A part's supply is followed by the levels of the circuit and, for the
   microcontroller, by its voltage where the currents are worked out; a logic
   part, a clock, a reset, and a part on the bus have power by the levels
   alone, and a regulator, a motor driver, and a step driver give or drive
@@ -6511,6 +6799,50 @@ A row not yet kept is the next round's work, before any new part model
      named and unpowered it is `no power` at its `VCC`. The reader refuses a
      `source` without its `sink`, either beside `ohms`, and a second drop
      that grows less than a junction's.
+168. (D243) A battery whose curve falls from 3 V to 2 V over 0.01 mAh,
+     across 100 ohms, is at 3 e^(-t / 3.6 s) open-circuit: after 1 s its
+     report says 2.27 V, 0.0262 A on average, about 0.00272 mAh held, and
+     0.000382 hours; holding 0.005 mAh at the start, 1.89 V and 0.000229
+     hours. Its curve on its pieces, and beyond its last point to 0 V; a
+     supply without a curve holds its 3 V.
+169. (D243, D245) The reader refuses a curve that does not begin at 0 or
+     that rises, a `charge` without a `capacity` or above it, a fuse that
+     is no byte, a field of `fuses` other than `low`, `high`, and
+     `extended`, a BODLEVEL the data sheet reserves, and a CKSEL or an SUT
+     it reserves. An Uno's fuses set its brown-out detector at 2.7 V, from
+     2.675 V to 2.725 V, and its start-up at 66.025 ms at 16 MHz; 0xDE
+     starts it in 65.017 ms; a chip as it comes, 0x62 at 1 MHz, and its
+     internal 8 MHz undivided, 0xE2, in 65.0025 ms; a crystal of
+     32.768 kHz, 0xE5, in 1.0654 s; an ATtiny85's 0xFF in 65.025 ms and its
+     0x62 in 64.0025 ms; an ATtiny85's level is in its high fuse.
+170. (D245) An ATmega328P at 1 MHz with an Uno's fuses on 3 V with 1 ohm
+     inside starts 81.398 ms after its power comes; 2 ohms across the
+     battery from 0.4 s to 0.6 s leave 2.0 V, and it is reset by its
+     brown-out detector at 0.4 s, `chip.resets` says so, and it starts
+     again from a brown-out reset 81.398 ms after 0.6 s. Without fuses it
+     runs on at 2.0 V, where its light is `dim`. At 2.7 V, between its
+     levels, a running chip runs on; reset by a fall to 1.862 V, it stays
+     held at 2.7 V, and starts 81.398 ms after 3 V comes back. With the
+     engine's microcontroller at 16 MHz, its firmware finds BORF in MCUSR
+     after the reset, and its working memory kept. Set at 4.3 V on 3 V it
+     never starts, and `chip.brownOut` is the whole run.
+171. (D244) A supply of 5 V and 1 ohm that holds 0.1 A gives 0.1 A into
+     16.74 ohms, and its report says `limited` from then; without its limit
+     it gives 0.282 A. A motor of 2.5 ohms switched onto a USB port of 5 V
+     that holds 1 A draws from 0 and reaches 1 A 0.353 ms after the switch
+     closes, when the ATmega328P beside it is reset by its brown-out
+     detector; it starts again 81.398 ms after the motor's turning lets the
+     port above 2.725 V, within the motor's step of 1 ms. 100 uF with
+     1 kilohm across it charges through 5 V that holds 0.1 A as
+     100 V x (1 - e^(-t / 0.1 s)) until the supply is at 5 V, 5.118 ms on.
+     A supply that gives `henries` with `limitAmps` is refused.
+172. (D245) A motor of 3 V and 1.5 ohms switched onto 3 V with 0.5 ohm
+     inside resets the chip on the same battery 0.213 ms after it closes,
+     and the chip starts again 151.3 ms and 81.4 ms later, as its turning
+     lets the battery rise above 2.725 V, within the motor's step of 1 ms.
+     On its internal 8 MHz, 0xE2, it starts again 65.0025 ms after the
+     battery rises, and is no `low supply` at the 2.28 V the held motor
+     would leave, below its brown-out level.
 173. (D246) An ATmega328P on 5 V measures a divider of 820 kΩ over 270 kΩ,
      1.2385 V, 12 µs after its multiplexer chose it: it reads 238 after a
      channel at 0 V and 299 after one at 5 V, as its sample-and-hold of 14

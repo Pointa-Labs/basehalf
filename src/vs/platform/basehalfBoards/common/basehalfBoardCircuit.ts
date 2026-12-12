@@ -16,6 +16,13 @@ import type { IBaseHalfBoardRegisterMap } from './basehalfBoardRegisterMap.js';
  * low.
  */
 
+/** An AVR chip's fuse bytes, each where the file gives it: its low, high, and extended fuse (D245). */
+export interface IBaseHalfBoardFuses {
+	readonly low?: number;
+	readonly high?: number;
+	readonly extended?: number;
+}
+
 /**
  * What a part does in the circuit. The fields after the first ones of each
  * model are what the currents of a run take (docs/specs/board-running.md,
@@ -30,9 +37,17 @@ export type BaseHalfBoardModel =
 	 * names the model knows them by: its pins above 0 V give nothing while
 	 * neither has its Rd to the ground (docs/specs/board-running.md, "A USB-C
 	 * sink"); `ccDetects`: whether the sink detects the current a source
-	 * advertises, which holds its Rd closer.
+	 * advertises, which holds its Rd closer. A battery's `curve`: its
+	 * open-circuit voltage after each charge it has given from full, as
+	 * pairs of milliampere-hours and volts, by which its `volts` fall as it
+	 * gives charge; `charge`: the milliampere-hours it holds at the start, its
+	 * `capacity` unless given (docs/specs/board-running.md, "A battery over
+	 * time", D243). `limitAmps`: the current it holds at each pin above 0 V
+	 * once its load would draw more, its voltage falling to what the load
+	 * takes at that current, as a bench supply's current limit and a USB
+	 * port's power switch hold it ("A supply at its limit", D244).
 	 */
-	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string]; readonly ccDetects?: boolean; readonly henries?: number; readonly pulse?: number; readonly pulseSeconds?: number }
+	| { readonly is: 'supply'; readonly volts: ReadonlyMap<string, number>; readonly ohms?: number; readonly amps?: number; readonly capacity?: number; readonly cc?: readonly [string, string]; readonly ccDetects?: boolean; readonly henries?: number; readonly pulse?: number; readonly pulseSeconds?: number; readonly curve?: readonly (readonly [number, number])[]; readonly charge?: number; readonly limitAmps?: number }
 	/**
 	 * Drives `VOUT` high while `VIN` is high, `GND` low, and its `enable`, the
 	 * pin it names where it names one, not held low or by nothing. `amps`:
@@ -85,7 +100,13 @@ export type BaseHalfBoardModel =
 	 * pulse, `surge`, with the width it is given for, `surgeSeconds` (D206).
 	 */
 	| { readonly is: 'diode'; readonly volts?: number; readonly amps?: number; readonly reverseVolts?: number; readonly surge?: number; readonly surgeSeconds?: number }
-	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined; readonly eeprom?: string }
+	/**
+	 * A microcontroller. `fuses`: an AVR chip's fuse bytes as written to it,
+	 * where the file gives them: its brown-out detector's level and its
+	 * start-up time from a reset (docs/specs/board-running.md, "Its
+	 * brown-out detector", D245).
+	 */
+	| { readonly is: 'chip'; readonly chip: BaseHalfBoardChipKind; readonly clock: number; readonly firmware: string | undefined; readonly eeprom?: string; readonly fuses?: IBaseHalfBoardFuses }
 	/**
 	 * While it has power, drives `OUT` low and high in turn, so many times a
 	 * second. `amps`, of it and of the three models after it: the current it
