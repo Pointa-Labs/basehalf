@@ -722,6 +722,22 @@ export function baseHalfBoardStateMean(ways: IBaseHalfBoardStateWays, rest: Floa
 }
 
 /**
+ * The shortest time over which a state's members change (D240): the least
+ * time constant of each group, and the period of each of its modes that
+ * rings. Infinity for a state of none.
+ */
+export function baseHalfBoardStateShortest(ways: IBaseHalfBoardStateWays): number {
+	let shortest = Infinity;
+	for (const group of ways.groups) {
+		shortest = Math.min(shortest, group.least);
+		for (const ringing of group.ringing) {
+			shortest = Math.min(shortest, ringing.period);
+		}
+	}
+	return shortest;
+}
+
+/**
  * The integral of the square of a member's drive between two times from a
  * state's start (D206): a capacitor's current squared, in A^2 s, by which its
  * ripple is held. For a group it is (c x c) . K . (d x d), d how far the

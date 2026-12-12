@@ -9,13 +9,15 @@ import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO_TURN
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc, baseHalfBoardDcOver } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve, baseHalfBoardSaturationCurve } from './basehalfBoardDiode.js';
-import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateBound, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateMean, baseHalfBoardStateMemberWeights, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
+import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateBound, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateMean, baseHalfBoardStateShortest, baseHalfBoardStateMemberWeights, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
 import { IBaseHalfBoardFreewheel, IBaseHalfBoardFreewheelCarrier, IBaseHalfBoardFreewheelWay, baseHalfBoardFreewheelAfter, baseHalfBoardFreewheelVolts, baseHalfBoardFreewheelWay } from './basehalfBoardWinding.js';
 import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
 import { BaseHalfBoardMosfetHeat, IBaseHalfBoardMosfetFigures, IBaseHalfBoardMosfetMoment } from './basehalfBoardMosfetHeat.js';
+import { BaseHalfBoardJunctions, IBaseHalfBoardJunctionFigures } from './basehalfBoardJunction.js';
+import { BaseHalfBoardSurges, IBaseHalfBoardSurgePulse, IBaseHalfBoardSurgeRating, baseHalfBoardHalfSineSquare, baseHalfBoardIntegral } from './basehalfBoardSurge.js';
 import { BaseHalfBoardCopperHold, IBaseHalfBoardCopperAt, baseHalfBoardCopperCarriesMore } from './basehalfBoardCopperCurrent.js';
-import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
+import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_NETWORK_THERMAL, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_AIR, BASEHALF_BOARD_RESISTOR_FILM, BASEHALF_BOARD_RESISTOR_NETWORKS, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
 import { baseHalfBoardSensorVolts } from './basehalfBoardSensors.js';
 
 /**
@@ -58,7 +60,7 @@ export interface IBaseHalfBoardRunPinCurrent {
 export interface IBaseHalfBoardRunPartCurrent {
 	readonly amps: number;
 	readonly watts?: number;
-	/** The temperature of a MOSFET's junction in the state of its most heat, in degrees Celsius (D191). */
+	/** The temperature of a MOSFET's junction in the state of its most heat (D191), or the hottest a regulator's junction was as it followed its heat over time (D241), in degrees Celsius. */
 	readonly junction?: number;
 	readonly at?: number;
 	/** A diode's most mean current over a second of the run and the second it was in, where a winding's current went on through it (D211). */
@@ -444,6 +446,17 @@ function joulesText(value: number): string {
 /** A winding's current at or below which its way opening carries nothing worth saying, in amperes (D211). */
 const BASEHALF_BOARD_WINDING_NONE = 1e-6;
 
+/** An I2t, the integral of a current's square, in A^2 s. */
+function squareText(value: number): string {
+	return `${figure(value)} A\u00b2s`;
+}
+
+/** What is said of a diode's largest pulse held by its I2t that kept within it (D240). */
+function surgeNote(pulse: IBaseHalfBoardSurgePulse, rating: IBaseHalfBoardSurgeRating): string {
+	const over = pulse.to - pulse.from;
+	return `Its largest pulse, from ${seconds(pulse.from)} s, took ${squareText(pulse.square)} over ${over < rating.width * (1 - 1e-9) ? `the ${microseconds(over)} the run held it` : `its ${microseconds(rating.width)}`} (${ampsText(pulse.peak)} at its peak), and made its junction at most ${figure(pulse.hottest * 100)}% as hot as its surge's half sine of ${squareText(rating.square)} does.`;
+}
+
 /** A voltage that may be small, as a drop: in millivolts below a tenth of a volt. */
 function dropText(value: number): string {
 	return Math.abs(value) >= 0.1 || value === 0 ? voltsText(value) : `${figure(value * 1000)} mV`;
@@ -653,6 +666,14 @@ export class BaseHalfBoardCurrents {
 	 * is held to its `amps`, and the most of that mean with its second.
 	 */
 	private readonly diodeMeans = new Map<string, { sum: number; most: { readonly amps: number; readonly from: number } | undefined }>();
+	/** The diodes whose surge current is given with its width, held by the I2t of each pulse (D240). */
+	private readonly surges: BaseHalfBoardSurges;
+	/** The regulators whose junction follows their heat over time by their package's network (D241). */
+	private readonly junctions: BaseHalfBoardJunctions;
+	/** The chip resistors whose film follows their heat over time by their size's curve of a single pulse (D242). */
+	private readonly films: BaseHalfBoardJunctions;
+	/** Where each resistor and regulator is among a state's elements. */
+	private readonly indices = new WeakMap<IState, Map<string, number>>();
 
 	constructor(
 		private readonly circuit: IBaseHalfBoardCircuit,
@@ -669,6 +690,7 @@ export class BaseHalfBoardCurrents {
 		const nodeOf = (part: IBaseHalfBoardCircuitPart, pin: string) => part.nodes.get(pin) ?? baseHalfBoardLoneNode(part.name, pin);
 		const actuated: { [K in keyof IActuated]: IActuated[K][number][] } = { motors: [], bridges: [], draws: [], steppers: [], servos: [], mosfets: [], potentiometers: [], sensors: [], encoders: [], heaters: [], thermistors: [] };
 		this.actuated = actuated;
+		const surgeRatings = new Map<string, IBaseHalfBoardSurgeRating>();
 		for (const part of circuit.parts) {
 			for (const [pin, node] of part.nodes) {
 				this.onNode.set(node, [...this.onNode.get(node) ?? [], `${part.name}.${pin}`]);
@@ -705,6 +727,10 @@ export class BaseHalfBoardCurrents {
 					// A diode is a curve, as a light is, from its forward voltage at its rated current (D187).
 					// Its curve is its own forward voltage at its current, or a typical rectifier's; its ratings are its own, or none (D196).
 					this.diodes.set(part.name, { amps: model.amps, reverseVolts: model.reverseVolts, surge: model.surge, surgeSeconds: model.surgeSeconds });
+					// Its surge current with its width is the I2t of a single half sine of that width, by which a pulse is held (D240).
+					if (model.surge !== undefined && model.surgeSeconds !== undefined) {
+						surgeRatings.set(part.name, { square: baseHalfBoardHalfSineSquare(model.surge, model.surgeSeconds), width: model.surgeSeconds });
+					}
 					this.fixed.push({ element: { is: 'light', a: nodeOf(part, 'A'), k: nodeOf(part, 'K'), curve: baseHalfBoardDiodeCurve(model.volts ?? BASEHALF_BOARD_DIODE.volts, model.amps ?? BASEHALF_BOARD_DIODE.amps) }, tag: { part: part.name, role: 'diode' } });
 					break;
 				}
@@ -898,6 +924,27 @@ export class BaseHalfBoardCurrents {
 			}
 		}
 		this.mosfetHeat = mosfetFigures.size > 0 ? new BaseHalfBoardMosfetHeat(mosfetFigures, this.ambient) : undefined;
+		this.surges = new BaseHalfBoardSurges(surgeRatings);
+		// A regulator's junction follows its heat over time where its package's network is known (D241).
+		const junctionFigures = new Map<string, IBaseHalfBoardJunctionFigures>();
+		for (const [name, figures] of electrical.parts) {
+			if (figures.is === 'regulator' && figures.thermal !== undefined && figures.network !== undefined) {
+				const curve = figures.networkOf !== undefined ? BASEHALF_BOARD_PACKAGE_NETWORK_THERMAL[figures.networkOf] : undefined;
+				junctionFigures.set(name, { thermal: figures.thermal, network: figures.network, ...curve !== undefined ? { curve } : {}, junction: figures.junction });
+			}
+		}
+		this.junctions = new BaseHalfBoardJunctions(junctionFigures, this.ambient);
+		// A chip resistor's film follows its heat over time where its size's curve is known, in the air its rating is given in (D242).
+		const filmFigures = new Map<string, IBaseHalfBoardJunctionFigures>();
+		for (const [name, figures] of electrical.parts) {
+			const network = figures.is === 'resistor' && figures.watts !== undefined ? BASEHALF_BOARD_RESISTOR_NETWORKS.find(([size]) => size === figures.size)?.[1] : undefined;
+			const sized = figures.is === 'resistor' ? BASEHALF_BOARD_RESISTOR_WATTS.find(([size]) => size === figures.size)?.[1] : undefined;
+			if (figures.is === 'resistor' && figures.watts !== undefined && network && sized !== undefined) {
+				const rise = BASEHALF_BOARD_RESISTOR_FILM - BASEHALF_BOARD_RESISTOR_AIR;
+				filmFigures.set(name, { thermal: rise / figures.watts, network, curve: rise / sized, junction: BASEHALF_BOARD_RESISTOR_FILM });
+			}
+		}
+		this.films = new BaseHalfBoardJunctions(filmFigures, BASEHALF_BOARD_RESISTOR_AIR);
 		// Each part's pin on each net, the first the part names there, by which a current into the net is said at its pin.
 		this.copperHold = setup.copper ? new BaseHalfBoardCopperHold(setup.copper) : undefined;
 		for (const part of circuit.parts) {
@@ -2125,6 +2172,239 @@ export class BaseHalfBoardCurrents {
 		return Math.max(0, charge);
 	}
 
+	/**
+	 * Adds to each pulse of a diode held by its I2t the square of its forward
+	 * current up to a time, in the state the run is in, and finds one whose
+	 * square passes its rating, with when it passed (D240).
+	 */
+	private surgeTo(state: IState | undefined, at: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		if (!this.surges.holding) {
+			return;
+		}
+		// A span is followed in pieces, each held at its mean square: where its current is steady, 16 where the span is long beside the
+		// width, so that a heat that turns within it is seen; where its capacitors and windings move it, 256 where it is long, and
+		// pieces of a sixty-fourth of the state's shortest time, to 4096.
+		const shortest = state?.dynamics ? baseHalfBoardStateShortest(state.dynamics.ways) : Infinity;
+		const passed = this.surges.to(at, (part, begin, end, tolerance) => this.forwardSquare(state, part, begin, end, tolerance), (part, begin, end) => {
+			const long = end - begin > this.surges.rating(part)!.width / 64;
+			return !Number.isFinite(shortest) ? (long ? 16 : 1) : Math.min(4096, Math.max(long ? 256 : 1, Math.ceil((end - begin) * 64 / shortest)));
+		});
+		for (const { part, pulse } of passed) {
+			const rating = this.surges.rating(part)!;
+			const surge = this.diodes.get(part)!.surge!;
+			if (!state?.fought) {
+				this.find(findings, 'over rating', part, [], `${part} carries a pulse from ${seconds(pulse.from)} s, ${ampsText(pulse.peak)} at its peak, whose heat at its junction passes at ${seconds(pulse.passed!)} s the hottest that a single half sine of ${microseconds(rating.width)} at its surge current of ${ampsText(surge)}, ${squareText(rating.square)}, makes it: its I\u00b2t over its first ${microseconds(pulse.passed! - pulse.from)} is ${squareText(pulse.passedSquare!)}, and a pulse that short heats the junction before its heat spreads into the die, so it takes less than the half sine's. A diode of a larger surge current, or more resistance in the pulse's way, keeps it within it.`);
+			}
+		}
+	}
+
+	/**
+	 * The pieces a span of the state the run is in is followed in, each held
+	 * at its own mean heat, so that where a part's junction goes does not
+	 * hang on where the run's moments cut its spans (D241): the span whole
+	 * where nothing in the state moves its heat; where capacitors or windings
+	 * do, pieces no longer than the larger of a sixteenth of the state's
+	 * shortest time and the part's shortest term, or than a sixteenth of the
+	 * time since the state began, as what moves the heat dies away by then.
+	 */
+	private heatPieces(state: IState | undefined, from: number, at: number, term: number): (readonly [number, number])[] {
+		if (!state?.dynamics) {
+			return [[from, at]];
+		}
+		const least = Math.max(baseHalfBoardStateShortest(state.dynamics.ways) / 16, term);
+		const pieces: [number, number][] = [];
+		for (let begin = from; begin < at;) {
+			const length = Math.max(least, (begin - this.statesAt) / 16);
+			const end = at - begin <= length * 1.0001 ? at : begin + length;
+			pieces.push([begin, end]);
+			begin = end;
+		}
+		return pieces;
+	}
+
+	/**
+	 * Follows each regulator's junction to a time, from where it was followed
+	 * to, by its heat over the span in the state the run is in, in pieces each
+	 * held at its mean (D241): its junction above its most is `over rating`,
+	 * from the time it passed it, or said beside it where it already is.
+	 */
+	private junctionsTo(state: IState | undefined, at: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		for (const part of this.junctions.parts) {
+			const from = this.junctions.at(part);
+			if (!(at > from)) {
+				continue;
+			}
+			let passed: number | undefined, watts = 0;
+			for (const [begin, end] of this.heatPieces(state, from, at, this.junctions.shortest(part))) {
+				const piece = this.regulatorHeat(state, part, begin, end) / (end - begin);
+				const now = this.junctions.follow(part, piece, end);
+				if (now !== undefined && passed === undefined) {
+					passed = now;
+					watts = piece;
+				}
+			}
+			if (passed === undefined) {
+				continue;
+			}
+			const figures = this.electrical.parts.get(part);
+			if (figures?.is !== 'regulator' || figures.thermal === undefined) {
+				continue;
+			}
+			const steady = this.ambient + watts * figures.thermal;
+			const through = figures.package !== undefined ? `the ${figure(figures.thermal)} \u00b0C/W of a ${figures.package}` : `the ${figure(figures.thermal)} \u00b0C/W its "watts" give`;
+			const heat = `junction passes the ${celsius(figures.junction)} it takes at ${seconds(passed)} s: it turns ${wattsText(watts)} into heat, which in time puts it at ${celsius(steady)} with ${celsius(this.ambient)} around it, through ${through} to the air`;
+			// The smallest package of the table that takes its heat for good in this air, as for a regulator held in a state (D173).
+			const takes = (thermal: number) => Math.max(0, figures.junction - this.ambient) / thermal;
+			const larger = BASEHALF_BOARD_PACKAGE_THERMAL.map(([name, thermal]) => [name, takes(thermal)] as const).filter(([, most]) => most >= watts).sort((a, b) => a[1] - b[1])[0];
+			if (!this.said.has(`over|${part}`) && !state?.fought) {
+				this.find(findings, 'over rating', part, [], `${part}'s ${heat}. A lower input, less current, ${larger ? `a package that takes the heat (a ${larger[0]} takes ${wattsText(larger[1])}), ` : ''}or a regulator that switches keeps it cool.`);
+			} else {
+				this.say(part, 'junction', `Its ${heat}.`, true);
+			}
+		}
+	}
+
+	/**
+	 * At the end of a run, each regulator whose junction did not pass its most
+	 * in the run but whose mean heat over the run, held for good, would put it
+	 * past it: said beside it, as what it assumes, not found (D241).
+	 */
+	private junctionsLast(ran: number): void {
+		for (const part of this.junctions.parts) {
+			const mean = this.junctions.mean(part);
+			const most = this.junctions.most(part);
+			const figures = this.electrical.parts.get(part);
+			if (!mean || !most || figures?.is !== 'regulator' || figures.thermal === undefined || most.celsius >= figures.junction || !(mean.celsius > figures.junction)) {
+				continue;
+			}
+			const through = figures.package !== undefined ? `the ${figure(figures.thermal)} \u00b0C/W of a ${figures.package}` : `the ${figure(figures.thermal)} \u00b0C/W its "watts" give`;
+			this.say(part, 'lasting', `It turned ${wattsText(mean.watts)} into heat on average over the run, which held for good would put its junction at ${celsius(mean.celsius)} with ${celsius(this.ambient)} around it, through ${through} to the air, past the ${celsius(figures.junction)} it takes: in the run, ${seconds(ran)} s, it was at ${celsius(most.celsius)} at most.`, true);
+		}
+	}
+
+	/**
+	 * Follows each chip resistor's film to a time by its heat over the span in
+	 * the state the run is in (D242): its film past what its rating keeps it
+	 * at is `over rating`, from the time it passed it.
+	 */
+	private filmsTo(state: IState | undefined, at: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
+		for (const part of this.films.parts) {
+			const from = this.films.at(part);
+			if (!(at > from)) {
+				continue;
+			}
+			let passed: number | undefined, watts = 0;
+			for (const [begin, end] of this.heatPieces(state, from, at, this.films.shortest(part))) {
+				const piece = this.resistorHeat(state, part, begin, end) / (end - begin);
+				const now = this.films.follow(part, piece, end);
+				if (now !== undefined && passed === undefined) {
+					passed = now;
+					watts = piece;
+				}
+			}
+			const figures = this.electrical.parts.get(part);
+			if (passed === undefined || figures?.is !== 'resistor' || figures.watts === undefined || this.said.has(`over|${part}`) || state?.fought) {
+				continue;
+			}
+			this.find(findings, 'over rating', part, [], `${part} turns ${wattsText(watts)} into heat, above the ${wattsText(figures.watts)} ${figures.size === undefined ? 'of its "watts"' : `of a resistor in a ${figures.size}`}, and passes what that lets it at ${seconds(passed)} s: by its size's curve of a single pulse, a resistor takes more than its rating only for a time. ${resistorFix(watts)}`);
+		}
+	}
+
+	/** At the end of a run, each chip resistor whose film did not pass in the run but whose mean heat over the run is above its rating: said beside it, not found (D242). */
+	private filmsLast(ran: number): void {
+		for (const part of this.films.parts) {
+			const mean = this.films.mean(part);
+			const figures = this.electrical.parts.get(part);
+			if (!mean || figures?.is !== 'resistor' || figures.watts === undefined || this.films.celsius(part) >= BASEHALF_BOARD_RESISTOR_FILM || this.said.has(`over|${part}`) || !(mean.watts > figures.watts * (1 + 1e-9))) {
+				continue;
+			}
+			this.say(part, 'lasting', `It turned ${wattsText(mean.watts)} into heat on average over the run, above the ${wattsText(figures.watts)} ${figures.size === undefined ? 'of its "watts"' : `of a resistor in a ${figures.size}`}, which it takes for good: in the run, ${seconds(ran)} s, it was within what its size's curve of a single pulse lets it.`, true);
+		}
+	}
+
+	/** Where a part of a role is among a state's elements, kept for each state: its heat is asked at each moment (D241, D242). */
+	private placedIndex(state: IState, role: string, part: string): number {
+		let indices = this.indices.get(state);
+		if (!indices) {
+			indices = new Map();
+			state.placed!.forEach(({ tag }, index) => {
+				if ((tag.role === 'resistor' || tag.role === 'regulator') && !indices!.has(`${tag.role}|${tag.part}`)) {
+					indices!.set(`${tag.role}|${tag.part}`, index);
+				}
+			});
+			this.indices.set(state, indices);
+		}
+		return indices.get(`${role}|${part}`) ?? -1;
+	}
+
+	/** The heat a resistor turns its current into between two times of the state the run is in, in joules, by the state's closed form (D242). */
+	private resistorHeat(state: IState | undefined, part: string, begin: number, end: number): number {
+		if (!state?.supplies || !state.placed || !state.amps) {
+			return 0;
+		}
+		const index = this.placedIndex(state, 'resistor', part);
+		const element = index >= 0 ? state.placed[index].element : undefined;
+		if (!element || element.is !== 'resistor' || !(element.ohms > 0)) {
+			return 0;
+		}
+		const watts = (t: number) => {
+			const volt = this.voltOf(state, t);
+			const across = (volt(element.a) ?? 0) - (volt(element.b) ?? 0);
+			return across * across / element.ohms;
+		};
+		if (!state.dynamics) {
+			return watts(begin) * (end - begin);
+		}
+		return baseHalfBoardIntegral(watts, begin, end, Math.abs(watts(begin)) * (end - begin) * 1e-6 + 1e-15, baseHalfBoardStateShortest(state.dynamics.ways), 1);
+	}
+
+	/**
+	 * The heat a regulator turns its drop and its own current into between two
+	 * times of the state the run is in, in joules: what comes in at its input
+	 * less what goes out at its output, by the state's closed form where its
+	 * capacitors and windings move it (D241); none where it gives nothing.
+	 */
+	private regulatorHeat(state: IState | undefined, part: string, begin: number, end: number): number {
+		if (!state?.supplies || !state.placed || !state.amps || !state.modes) {
+			return 0;
+		}
+		const index = this.placedIndex(state, 'regulator', part);
+		const element = index >= 0 ? state.placed[index].element : undefined;
+		if (!element || element.is !== 'regulator' || state.modes[index] === 'off') {
+			return 0;
+		}
+		const watts = (t: number) => {
+			const volt = this.voltOf(state, t);
+			const amps = state.dynamics ? this.currentsAt(state, t)[index] : state.amps![index];
+			const vin = volt(element.vin) ?? 0, vout = volt(element.vout) ?? 0, ground = volt(element.gnd) ?? 0;
+			return (vin - vout) * amps + (vin - ground) * element.quiescent;
+		};
+		if (!state.dynamics) {
+			return watts(begin) * (end - begin);
+		}
+		const shortest = baseHalfBoardStateShortest(state.dynamics.ways);
+		return baseHalfBoardIntegral(watts, begin, end, Math.abs(watts(begin)) * (end - begin) * 1e-6 + 1e-12, shortest, 1);
+	}
+
+	/** The integral of the square of a diode's forward current between two times of a state, in A^2 s: by the state's closed form, to a tolerance (D240). */
+	private forwardSquare(state: IState | undefined, part: string, begin: number, end: number, tolerance: number): number {
+		if (!state?.supplies || !state.placed || !state.amps) {
+			return 0;
+		}
+		const index = state.placed.findIndex(({ tag }) => tag.role === 'diode' && tag.part === part);
+		if (index < 0) {
+			return 0;
+		}
+		if (!state.dynamics) {
+			const amps = Math.max(0, state.amps[index]);
+			return amps * amps * (end - begin);
+		}
+		return baseHalfBoardIntegral(t => {
+			const amps = Math.max(0, this.currentsAt(state, t)[index]);
+			return amps * amps;
+		}, begin, end, tolerance, baseHalfBoardStateShortest(state.dynamics.ways), 1);
+	}
+
 	/** Holds the second from a time to each diode's average forward current, its `amps`, by its mean over it, and begins the next (D211). */
 	private meansHeld(from: number, findings: IBaseHalfBoardCurrentsFinding[]): void {
 		for (const [part, mean] of this.diodeMeans) {
@@ -2168,6 +2448,14 @@ export class BaseHalfBoardCurrents {
 				this.avalancheEnds(winding, findings);
 			}
 		}
+		// A pulse held by its I2t, to the end of the run (D240).
+		this.surgeTo(this.current, ran, findings);
+		// A regulator's junction, to the end of the run, and beside it where its mean heat over the run would take it (D241).
+		this.junctionsTo(this.current, ran, findings);
+		this.junctionsLast(ran);
+		// A resistor's film, to the end of the run, and beside it a mean heat over the run above its rating (D242).
+		this.filmsTo(this.current, ran, findings);
+		this.filmsLast(ran);
 		if (this.rippled.length === 0 && this.diodeMeans.size === 0) {
 			return findings;
 		}
@@ -2204,7 +2492,15 @@ export class BaseHalfBoardCurrents {
 			const { tag } = placed[index];
 			const diode = this.diodes.get(tag.part);
 			const amps = Math.max(0, currents[index]);
-			if (diode?.surge !== undefined && amps > diode.surge * OVER && !this.said.has(plan.overs[index])) {
+			const surge = this.surges.rating(tag.part);
+			if (surge && diode?.surge !== undefined) {
+				// A surge given with its width is the heat of a half sine of that width: a pulse is held by its I2t over the width from
+				// where it begins, and a peak above the surge is no finding, said beside the diode (D240).
+				this.surges.moment(tag.part, amps, at);
+				if (amps > diode.surge * OVER) {
+					this.say(tag.part, 'surge|peak', `At ${seconds(at)} s it carries ${ampsText(amps)} forward, above its surge current of ${ampsText(diode.surge)}: its data sheet gives that peak for a single half sine of ${microseconds(surge.width)}, whose heat, ${squareText(surge.square)}, a pulse of up to that width is held to, not its peak.`, true);
+				}
+			} else if (diode?.surge !== undefined && amps > diode.surge * OVER && !this.said.has(plan.overs[index])) {
 				const width = diode.surgeSeconds !== undefined ? ` for ${figure(diode.surgeSeconds * 1000)} ms` : '';
 				this.find(findings, 'over rating', tag.part, [], this.pulseMessage(state, index, `${tag.part}`, amps, at, `its surge current of ${ampsText(diode.surge)}${width}`, diode.surge, undefined, ' forward'));
 			}
@@ -2519,6 +2815,12 @@ export class BaseHalfBoardCurrents {
 		const state = this.current;
 		const time = at - this.windingAt;
 		this.carryTo(at);
+		// A diode's pulse held by its I2t (D240), and a regulator's junction (D241), to this moment of the run's own.
+		if (natural) {
+			this.surgeTo(state, at, findings);
+			this.junctionsTo(state, at, findings);
+			this.filmsTo(state, at, findings);
+		}
 		const dynamics = state?.dynamics;
 		if (dynamics && state.placed) {
 			if (time > 0 && dynamics.windings.length > 0) {
@@ -3142,6 +3444,9 @@ export class BaseHalfBoardCurrents {
 		this.advance(at, natural, findings);
 		// The capacitors and windings to its end: what the supplies gave for what they took, each capacitor's ripple, and what each
 		// holds, from which the next state carries them (D204, D206).
+		this.surgeTo(state, at, findings);
+		this.junctionsTo(state, at, findings);
+		this.filmsTo(state, at, findings);
 		if (state.dynamics) {
 			this.rippleTo(state, at, findings);
 			if (at > this.statesAt) {
@@ -4123,7 +4428,7 @@ export class BaseHalfBoardCurrents {
 			const over = plan.overs[index];
 			if (tag.role === 'light' && element.is === 'light' && figures?.is === 'led' && figures.amps !== undefined && now.amps > figures.amps * OVER && !this.said.has(over)) {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} carries ${ampsText(now.amps)}, above its most current of ${ampsText(figures.amps)}. ${this.lightFix(placed, index, element, figures.amps)}`);
-			} else if (tag.role === 'resistor' && figures?.is === 'resistor' && figures.watts !== undefined && (now.watts ?? 0) > figures.watts * OVER && !this.said.has(over)) {
+			} else if (tag.role === 'resistor' && figures?.is === 'resistor' && figures.watts !== undefined && !this.films.figuresOf(tag.part) && (now.watts ?? 0) > figures.watts * OVER && !this.said.has(over)) {
 				this.find(findings, 'over rating', tag.part, [], `${tag.part} turns ${wattsText(now.watts!)} into heat, above the ${wattsText(figures.watts)} ${figures.size === undefined ? 'of its "watts"' : `of a resistor in ${figures.size === 'axial' ? 'a through-hole footprint' : `a ${figures.size}`}`}. ${resistorFix(now.watts!)}`);
 			} else if (tag.role === 'regulator' && element.is === 'regulator' && figures?.is === 'regulator' && !this.said.has(over)) {
 				const overs: string[] = [];
@@ -4133,8 +4438,9 @@ export class BaseHalfBoardCurrents {
 					overs.push(`gives ${ampsText(now.amps)}, above its most current of ${ampsText(figures.rated)}`);
 					fixes.push(`A regulator made for ${ampsText(now.amps)} or more, or less on its output, keeps it in its rating.`);
 				}
-				// The heat it takes in the air of this run: what lets its inside rise from the air to its most.
-				const rated = baseHalfBoardRegulatorWatts(figures, this.ambient);
+				// The heat it takes in the air of this run: what lets its inside rise from the air to its most. A junction that follows its
+				// heat over time is held as it goes (D241).
+				const rated = figures.network === undefined ? baseHalfBoardRegulatorWatts(figures, this.ambient) : undefined;
 				if (rated !== undefined && (now.watts ?? 0) > rated * OVER) {
 					const drop = (volt(element.vin) ?? 0) - (volt(element.vout) ?? 0);
 					const air = `with ${celsius(this.ambient)} around it and ${celsius(figures.junction)} at most inside`;
@@ -4620,12 +4926,21 @@ export class BaseHalfBoardCurrents {
 			if (regulator?.is === 'regulator' && regulator.rated !== undefined && most.at !== undefined && most.amps > regulator.rated * OVER && !this.regulatorsOver.has(part.name)) {
 				notes.push(`It gave ${ampsText(most.amps)} at ${seconds(most.at)} s, above the ${ampsText(regulator.rated)} it gives for good: what it gives at a moment, as the capacitors on its output charge through it, is held to no rating, and the run does not follow its own limit of its current, which holds it lower in the part.`);
 			}
+			const hottest = part.model.is === 'regulator' ? this.junctions.most(part.name) : undefined;
+			// A diode's largest pulse held by its I2t, within it (D240).
+			const pulse = this.surges.mostOf(part.name);
+			const surge = this.surges.rating(part.name);
+			if (pulse && surge && pulse.passed === undefined) {
+				notes.push(surgeNote(pulse, surge));
+			}
 			// A diode a winding's current went on through: the most of its mean over a second (D211).
 			const mean = this.diodeMeans.get(part.name)?.most;
 			parts[part.name] = {
 				amps: figure(most.amps),
 				...heats && most.watts !== undefined && most.amps > 0 ? { watts: figure(most.watts) } : {},
 				...mosfet ? { watts: mosfet.watts, ...mosfet.junction !== undefined ? { junction: mosfet.junction } : {} } : {},
+				// A regulator's junction followed over time: the hottest it was (D241).
+				...hottest ? { junction: figure(hottest.celsius) } : {},
 				...most.at !== undefined ? { at: seconds(most.at) } : {},
 				...mean ? { mean: { amps: figure(mean.amps), from: mean.from } } : {},
 				...Object.keys(pins).length > 0 ? { pins } : {},

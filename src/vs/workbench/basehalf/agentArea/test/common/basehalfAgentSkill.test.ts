@@ -756,7 +756,7 @@ suite('BaseHalfAgentSkill', () => {
 				'A key or a power switch that turns the whole board on and off', 'in the supply\'s line', 'holds a regulator\'s `enable` to the ground while the key is off', '"press": [{ "part": "J8", "at": 0.1, "for": 5 }]', 'a control that latches', 'a TPS709\'s EN takes 7 V at most',
 				// A button closed at rest, a diode, the input of a regulator, what is watched, and a divider's level.
 				'`"normally": "closed"`', '| `diode` | `A`, `K` | `volts`, `amps`, `reverseVolts`, `surge`, `surgeSeconds` |', '0.93 V at 1 A unless given', 'carries nothing back', 'a flyback diode', 'keeps a battery put in backwards from the board',
-				'`inputVolts` (the absolute maximum of its input)', 'as a TPS70950\'s 32', 'its `inputVolts`, a diode above its `amps` or its `reverseVolts`',
+				'`inputVolts` (the absolute maximum of its input)', 'as a TPS70950\'s 32', 'its `inputVolts`, or its `junction` from the time its junction passes it, a diode above its `amps` or its `reverseVolts`', 'its junction follows its heat over time through its package',
 				'`changes`, how many there were', 'the first 199 changes', 'with `kept` where it holds fewer', 'high at 0.6 of the way or more', 'held low by 100 kilohms is high', 'or a motor driver told to drive has none',
 				// What running a board says of D195: `set` with an expression, the reference pin, DIDR0, the enable, and where the way stops.
 				'an expression of numbers in quotes', 'its `AREF` pin', 'DIDR0', 'never `unknown`', 'not one on its own input\'s net', 'where the way from the supply stops', 'a diode in backwards'
@@ -987,7 +987,7 @@ suite('BaseHalfAgentSkill', () => {
 			models: read.board?.parts.map(part => part.model),
 			untold: [
 				'| `inductor` |', '`surge`, `surgeSeconds`', '`ripple` (its ripple current in amperes rms)', '`henries` (or its `value`', 'its DCR', 'carried together, as one linear system', 'ring at 1378 Hz',
-				'V D (1 - D) / (8 L C f^2)', 'holds its rail while a motor\'s current rises', 'along their curve, to 0', 'absolute maximum of 40 mA', 'a diode to its `surge`', 'a MOSFET to its `pulse`',
+				'V D (1 - D) / (8 L C f^2)', 'holds its rail while a motor\'s current rises', 'along their curve, to 0', 'absolute maximum of 40 mA', 'a diode by its pulse\'s heat to its `surge`', 'a flat 25 A for 5.9 ms or 50 A for 1 ms is', 'a MOSFET to its `pulse`',
 				'rms over each second to its `ripple`', 'drives 100 uF with no resistor is `over rating`', 'held to none, which its `figures` say', 'in 1.07 ms through a 1N4001'
 			].filter(word => !board.includes(word)),
 			// What the section no longer says: that a winding's current ends at once, and that no rating holds a peak.

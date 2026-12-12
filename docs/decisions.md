@@ -15360,3 +15360,169 @@ rises, and is no `low supply` at the 2.28 V the held motor would leave. In
 `basehalfBoardBrownOutRunning.test.ts` the engine's microcontroller at 16 MHz, with an Uno's fuses and a firmware that
 counts its starts in its working memory, prints `start 2 mode 0 mcusr 04` after a load pulls its 5 V to 2.2 V: BORF, its
 count kept; without fuses it prints one start.
+
+## D240 — A diode's surge is held by the heat of its pulse over the width its data sheet gives it for, not by its peak (NEW, 2026-12-13)
+
+**Asked.** The round of engine work: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A diode that gave `surge` with `surgeSeconds` was held by the peak of its current at each of the run's
+moments against `surge`, whatever the length of the pulse. A real failure restated blind (an Uno whose regulator was
+overloaded) was run again with its fix, and the run found the diode before its regulator `over rating`: 30.9 A as the
+board's capacitors charged through it, against the 30 A of a 1N4001's surge, in a pulse of some 22 µs. A data sheet
+gives that surge for a single half sine of 8.3 ms superimposed on its rated load (Diodes Incorporated DS28002, p. 2),
+whose heat, the integral of its current's square, is 30² × 0.0083 / 2 = 3.735 A²s; Vishay's data sheet of the same
+diode (document 88503, revision 29-Apr-2020, p. 1) gives 3.7 A²s as its rating for fusing below 8.3 ms. The pulse of
+22 µs took some 0.02 A²s, a two-hundredth of it: the finding was false, and the board's fix looked like a fault.
+A review of the first build, which held a pulse by its I²t over the width, found two faults in it: a pulse that began
+while another was held was never held by its own width (the charge of 0.1 F switched in 6 ms after another took
+6.40 A²s and was no finding), and a pulse much shorter than the width was held to the same I²t, where the data sheet's
+square pulse takes less (88503, p. 1, Fig. 3: 45 A for 1 ms, 2.0 A²s), so 50 A for 1 ms, 2.5 A²s, was no finding.
+
+**Decision.**
+- A diode's `surge` with its `surgeSeconds` is a single half sine of that width at that peak, and a pulse of up to that
+  width is held by the heat it puts into the junction, against the hottest that half sine makes it, not by its peak.
+- Within a few milliseconds the junction's heat has not reached the far side of the die: the die is to it a body without
+  end, whose face a flux q(s) raises by the integral of q(s) / √(π k ρ c (t − s)) (Carslaw and Jaeger, Conduction of
+  Heat in Solids, 2nd ed., chapter II, with Duhamel's theorem). With the current's square as the flux, a pulse makes
+  the junction the integral of i(s)² / √(t − s) from where it begins; the half sine makes it hottest after 0.668 of its
+  width, at 1.1681 × `surge`² × √`surgeSeconds`. A flat pulse of a time t then takes an I²t that grows as √t: a short
+  pulse heats a thin layer at the junction and takes less I²t than the half sine, not the same. For the 1N4001 that is
+  38.9 A for 1 ms and 32.7 A for 2 ms, below the 45 A and 35 A of its Vishay data sheet's square pulse (88503, p. 1,
+  Fig. 3): the run holds every diode by this law, the stricter, and reads no part's own points of a square pulse.
+- A pulse begins at each moment of the run's own at which the diode carries forward more than `surge` / √2, though
+  another is held, and is held over the width from there. The first pulse held holds all the heat of the later ones and
+  more, so it is the one held while it lasts, and a later one holds the diode once the first's width ends. The current's
+  square is worked out from the closed form of each state, span by span between the run's moments, in pieces each held
+  at its mean square.
+- A pulse whose heat passes the half sine's hottest is `over rating` at the diode, with the time it passed, found by
+  halving, and its I²t by then. A peak above `surge` within it is said beside the diode, and the report says its
+  largest pulse's I²t and how hot it made the junction against the half sine.
+- A diode that gives `surge` without its width is held by its peak, as before. What lasts beyond the width is held by
+  the diode's mean over each second (D211) and said beside it as before (D206).
+
+**Checked.** `basehalfBoardSurge.test.ts`, criterion 163, each figure worked by hand: the half sine's hottest is 1.16810
+of its peak squared times the root of its width, 95.777 for 30 A over 8.3 ms; a 1N4001 from 12 V behind 0.235 ohms into
+12 ohms and an empty 68 µF carries 31 A falling by 23.8 µs, at most 3.82 % of that by hand and 3.86 % in the run's
+pieces, no finding; into 0.1 F the same peak passes it at 3.1156 ms by hand, 3.116 ms in the run, with 2.75 A²s, below
+the half sine's 3.735; the 0.1 F charge switched in at 6 ms while the 68 µF one's pulse is held passes at 9.1156 ms by a
+pulse of its own, and a flat 25 A from 6 to 14 ms after it at 11.8709 ms, where before this a pulse begun while another
+was held was never held; a flat 25 A passes 5.8709 ms after it begins; a flat 50 A for 1 ms, 2.5 A²s, at 0.367 ms, and
+45 A at 0.559 ms; a half sine of 29.9 A is within, of 30.1 A over. The test of D206 whose 63.6 A charge of 0.17 ms
+was over its rating makes the junction 42.9 % as hot as the half sine, within it.
+
+## D241 — A regulator's junction follows its heat over time through its package, and is over its rating when it passes its most (NEW, 2026-12-13)
+
+**Asked.** The round of engine work: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A regulator was held at each state by its heat against what its package takes for good, (`junction` less
+the air) over its resistance to the air, from the first moment of a state in which it turned more into heat. A real
+failure restated blind (an LM317 that fed a motor) was found `over rating` at 1 ms for 2.29 W against its sot223's 1 W:
+the heat of a motor's start of some 30 ms, after which it turned 0.23 W into heat. A package holds heat: a data sheet's
+transient thermal impedance of a part in a SOT-223 on a small board is some 1.7 °C/W at 1 ms, 8 at 100 ms, and reaches
+its resistance to the air of 42 only after minutes (Diodes Incorporated's FZT851, DS33174 Rev. 7-2, p. 3). None of four
+regulators' data sheets read gives such a curve or a heat capacity: the AMS1117 (Advanced Monolithic Systems' 1A data
+sheet, no revision given, p. 2: 90 °C/W in a SOT-223, 80 in a TO-252), TI's LM7805 (SNOSBT0L, p. 4: 62.1 °C/W in a
+SOT-223, 23.9 in a TO-220), TI's LM317 (SLVS044Z, p. 7: 66.8 in a SOT-223), and Torex's XC6206 (ETR0305_007, pp. 15 to
+17: 200 °C/W in a SOT-23, 100 in a SOT-89). Curves of a part in the same package on a small board were read for five
+packages: the FMMT491 in a SOT-23 (DS33091 Rev. 8-2, p. 3), the FCX491A in a SOT-89 (DS33055 Rev. 6-2, p. 3, Fig. 2),
+the ZXMN6A25K in a DPAK (Zetex, Issue 3, p. 3), and ST's BTA16 in a TO-220 (DS2114 Rev 11, p. 4, Fig. 5), with the
+FZT851. The MOSFET's junction since D191 is the heat of its state times its resistance, at once, with no heat held: no
+lumped model of a junction over time was there to take.
+
+A review of the first form (ebd88da89, 93f9cd825) found three faults in it:
+- Its curve was scaled whole to the regulator's resistance to the air, so the board's copper changed the die's rise at a
+  millisecond, and each term's heat capacity, its time over its resistance, was made by the scaling. A sot223 of the
+  table's 100 °C/W given 10 W for 50 ms came to 170 °C and `over rating` at 15.6 ms, where the FZT851's own curve, at
+  its 42 °C/W, puts it at 86 °C, and heat has gone some 2 mm into the copper by then. A TO-220 of `watts` 15, 6.67 °C/W,
+  had 0.48 °C/W at 1 s, below any TO-220's junction to its case.
+- At the end of a run, the heat of its last second was followed on and found `over rating`: a forecast raised as a
+  finding, whose answer turned on where in a board's cycle the run ended. A sot223 of 100 °C/W that turns 1.6 W into
+  heat for 1 s in every 4 s comes to 109.6 °C at most and never passes 125 °C; a run of 9 s or 601 s found it at its
+  end, one of 10 s or 600 s did not.
+- The heat of a span between two of the run's moments was held at its mean, so a short peak was lost where moments
+  were sparse: 16 W for 4 ms and 0.2 W after reached 144.5 °C and was found at 2.29 ms in spans of 1 ms, as a board
+  with a motor has, and 35.5 °C in one span of 1 s. The same regulator was found or not by whether a motor was on the
+  board.
+
+**Decision.**
+- A regulator's junction is the air of the run and the rise its heat gives it through its package's transient
+  thermal impedance, written as terms of a time and a share, fitted to a data sheet's curve of a part in that
+  package, read at each decade from 1 ms, each reading within 0.02 of that part's resistance to the air, R_c (the
+  TO-220's within 0.05). `sot23` with any pads, `sot89`, `sot223`, `dpak`, and `to220` have one; `to92` and `d2pak`
+  have none and are held in each state as before, and so is a regulator of `watts` whose footprint is no package. A
+  regulator in a package that has one follows it with nothing in its file asking for it; its `figures` say so, as
+  assumed.
+- Each term keeps the °C/W it has in the curve's part, its share of R_c: the die and the package heat the same on any
+  board. The regulator's own R, the table's or its `watts`, differs from R_c by its board, which heat reaches last: the
+  difference is the slowest term's, Z(t) = Σ R_c shareᵢ (1 − e^(−t/τᵢ)) + (R − R_c)(1 − e^(−t/τₛ)). Where R is below
+  R_c, the terms are taken from the slowest on, each to no less than none, until they sum to R; where R is below even
+  the faster terms, the die's are taken too, and the part's figure for good is kept, below what its package's die
+  and case give.
+- Each term follows the heat as a body follows its power, toward the heat times its resistance by its time, from each
+  of the run's moments to the next in pieces, each held at its own mean heat, the integral of (Vin − Vout) × I + Vin ×
+  its `quiescent` in the closed form of the state the run was in: the span whole where nothing in the state moves the
+  heat, and where capacitors or windings do, pieces no longer than the larger of a sixteenth of the state's shortest
+  time and the network's shortest term, or than a sixteenth of the time since the state began, as what moves the
+  heat dies away by then. Where it goes does not hang on where the run's moments fall.
+- Its junction above its `junction` is `over rating` at the regulator, with the time it passed it, found by halving
+  the span, and the smallest package of the table that takes its heat for good as a fix; said beside it where its
+  current already is. The report gives its hottest junction, and its `figures` the curve it follows, said as assumed.
+- Only what the run reached is found. At its end, where a junction did not pass its most but its mean heat over the
+  whole run, held for good, would put it past it, the report says so beside the regulator, with the heat, where it
+  would put it, and the hottest it was in the run: what that assumes, not a finding. The mean over the run, not over
+  its last second, does not turn on where in a board's cycle the run ends.
+- Not run, in the Limits: the thermal shutdown (the AMS1117 at 165 °C, p. 4; the LM7805 above 150 °C, SNOSBT0L p. 4;
+  the LM317 at a temperature not given; the XC6206 has none; no hysteresis given in any of the four), and the
+  current limit (0.9 to 1.5 A in the AMS1117 at 5 V across it, p. 3; 2.1 A typical into a short in the LM7805, p. 6;
+  1.5 to 2.2 A in the LM317 at up to 15 V across it, p. 8; a foldback to 100 mA in the XC6206, p. 5). A regulator
+  keeps giving past its junction's most and above its `amps`, and both are `over rating`.
+
+**Checked.** `basehalfBoardJunction.test.ts`, criterion 164, each figure worked by hand from the terms: one term of
+2 s, 50 °C/W, 3 W passes 125 °C at 2 ln 3 = 2.197 s and cools by e^(−t/2); the sot223's terms are within 0.02 of 42 of
+the FZT851's seven readings; a sot223 of 100 °C/W given 10 W for 50 ms is at 86.1 °C, and a TO-220 of 6.67 °C/W has
+3.23 °C/W at 1 s, its terms 0.72, 0.3, 1.2, 1.5, and 2.947; an LM317's 2.29 W for 30 ms in a sot223 of 100 °C/W leaves
+it at 36.6 °C, and 0.23 W after at 36.6 °C 100 s on; a regulator of 5 V from 12 V into 15 ohms in a sot223 of
+90 °C/W, 2.39 W, is `over rating` at 63.205824 s, where its terms reach 100 / 2.393 = 41.78 °C/W, not at 0; run for
+1 s it is at 65.4 °C, nothing found, its mean heat said beside it; into 47 ohms at 45.6 °C after 10 s and nothing
+found. A regulator that charges 4.7 mF through 0.5 Ω, 70 W at first, is `over rating` and at 135 °C at its hottest in
+a run of 0.1 s whose only moment is its start and in one with a moment each millisecond. The tests of D173 now find
+the sot23_5 of 1.71 W at 0.090012 s rather than at 0 (0.0897 s after it gives its 1 A, by hand), and its 0.38 W for
+0.1 s at 48.8 °C with 25 °C around it and 83.8 °C with 60, no finding, the mean heat said beside it in the warmer air.
+
+## D242 — A chip resistor's film follows its heat over time by its size's curve of a single pulse (NEW, 2026-12-13)
+
+**Asked.** The round of engine work: "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A resistor was held at each state by its heat against its rating for good, from the first moment of a state
+in which it turned more into heat: a 0603 of 0.1 W that turns 2 W into heat for a millisecond was `over rating` at once.
+A resistor takes more than its rating for a time, and its maker says how much: Vishay's D/CRCW e3, standard thick-film
+chip resistors (document 20035, revision 14-Apr-2026, p. 5, "Single Pulse") gives for each size the most power of a
+single rectangular pulse of each time that keeps it within what its rating at 70 °C keeps it at (its film at 155 °C,
+p. 1), a limit of the drift of its resistance: for a 0603, 45 W for 1 µs, 2.6 W for 1 ms, 0.34 W for 100 ms, and its
+0.1 W from some 100 s. Its points at each decade were taken from the drawing's own coordinates. Between 10 µs and
+10 ms it falls as about the power −0.44 of the time, near the −0.5 of heat into a thick body. No maker read gives a
+resistor's heat capacity or time constant.
+
+**Decision.**
+- A chip resistor of a size the curve gives (`0402`, `0603`, `0805`, `1206`, `2512`) follows its heat over time by
+  it: its film's rise after a time over its rise for good is its rating over the curve's power for that time, written
+  as terms of a time and a share fitted to the rating over the curve's power at each decade within 1.5 %, with the
+  air of its rating, 70 °C, and its film's 155 °C, so that it is held to what the curve allows whatever the air of the
+  run, as its rating is.
+- Its film follows the heat of each span between the run's moments, held at its mean, the integral of its voltage's
+  square over its resistance in the state's closed form; past what its rating keeps it at, it is `over rating` from the
+  time it passed it, with the fix of a larger size as before, followed in pieces as a regulator's junction is (D241).
+  Each term is a share of the size's 85 °C over its rating; a resistor whose own `watts` differ has the difference
+  at the slowest term. At the end of a run, a mean heat over the run above its rating, in a film that did not pass,
+  is said beside it, not found.
+- A resistor of another size, through the board, or of a footprint that names none is held in each state as before. A
+  train of pulses is held by the same film, not by the maker's curve of continuous pulses, and its pulse voltage is not
+  held: both in the Limits.
+
+**Checked.** `basehalfBoardResistorHeat.test.ts`, criterion 165: each size's terms are within 1.5 % of the curve at each
+decade; a 0603 at 2 W for 1 ms, within the curve's 2.6 W, is at 135 °C and no finding, 108.7 °C 10 s on at 0.05 W;
+3 W passes at 0.79 ms; a 0603 at 0.532 W passes at 0.039888 s (0.0399 by hand) and a 2512 at 3.3 W at 0.127863 s, both
+worked by hand from the terms, where both were found at 0 before.

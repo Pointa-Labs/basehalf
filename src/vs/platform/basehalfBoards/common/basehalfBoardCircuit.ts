@@ -503,9 +503,11 @@ export type BaseHalfBoardPartFigures =
 	 * its `junction` nor its `watts` is (D196); `package`: the package its
 	 * `thermal` is by, where the model gives no `watts`; `enable`: its
 	 * enable pin, by the name the model knows it by, with the voltage from
-	 * which it gives.
+	 * which it gives; `network`: how its junction follows its heat over time,
+	 * its package's terms of a time and a share of `thermal`, and the package
+	 * they are of, `networkOf` (D241).
 	 */
-	| { readonly is: 'regulator'; readonly dropout: number; readonly dropoutLeast: number; readonly amps: number; readonly rated: number | undefined; readonly quiescent: number; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly note?: string }
+	| { readonly is: 'regulator'; readonly dropout: number; readonly dropoutLeast: number; readonly amps: number; readonly rated: number | undefined; readonly quiescent: number; readonly thermal: number | undefined; readonly junction: number; readonly package: string | undefined; readonly enable?: { readonly pin: string; readonly volts: number }; readonly network?: readonly (readonly [number, number])[]; readonly networkOf?: string; readonly note?: string }
 	| { readonly is: 'supply'; readonly ohms: number; readonly amps: number | undefined; readonly capacity: number | undefined; readonly henries?: number; readonly pulse?: number; readonly pulseSeconds?: number }
 	/**
 	 * A MOSFET's heat (D191): `thermal`, the resistance of its package from

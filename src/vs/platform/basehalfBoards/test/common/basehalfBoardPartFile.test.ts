@@ -70,8 +70,14 @@ suite('BaseHalf boards: part files, typical figures, and ratings of a part\'s ow
 		// From 5 V it holds its 3.3 V, 1.7 V above, which is more than its 1.1 V.
 		assert.deepStrictEqual(run(board(ams, 5)).out, 3.3);
 		// Its figures are its own, but for the heat its package takes on this board, which its data sheet gives for no board: a
-		// typical SOT-223's, said as assumed. Its input is held to its own 15 V.
-		assert.deepStrictEqual(light.report.figures?.U1, { assumed: { watts: '100 \u00b0C/W from its inside to the air: a typical sot223\'s, on little copper in still air' } });
+		// typical SOT-223's, said as assumed, and how its inside follows its heat over time, by a part's curve in that package (D241). Its
+		// input is held to its own 15 V.
+		assert.deepStrictEqual(light.report.figures?.U1, {
+			assumed: {
+				watts: '100 \u00b0C/W from its inside to the air: a typical sot223\'s, on little copper in still air',
+				network: 'its inside follows its heat over time by the transient thermal impedance of a sot223, a single pulse on a small board, that of Diodes Incorporated\'s FZT851 (DS33174 Rev. 7-2, p. 3)'
+			}
+		});
 		const fed = run(board(ams, 16, '3300'));
 		assert.deepStrictEqual(fed.report.findings.map(finding => [finding.kind, finding.where, finding.message]), [['over rating', 'U1', 'U1 has 16 V on its input over its GND, above the 15 V of its "inputVolts". A regulator made for that input, with its "inputVolts" from its data sheet, or a lower input keeps it in its rating.']]);
 	});
