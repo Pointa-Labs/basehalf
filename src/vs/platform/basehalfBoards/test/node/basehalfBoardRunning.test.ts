@@ -135,7 +135,9 @@ suite('BaseHalf boards: a board runs its firmware (D163)', function () {
 					R2: { amps: 0.00877, watts: 0.0254, at: 0.5 },
 					D2: { amps: 0.00877, watts: 0.0165, at: 0.5, note: UNNAMED },
 					SW1: { amps: 0.000143, at: 0.5 }
-				}
+				},
+				// The voltage of each net a part's pin is on (D247).
+				nets: { '5V': { volts: 5 }, BUTTON: { least: 0.0000143, leastAt: 0.5, most: 5, mostAt: 0.000001 }, GND: { volts: 0 }, LED: { least: 0, leastAt: 0.000001, most: 4.78, mostAt: 0.264569 }, LED_A: { least: 0, leastAt: 0.000001, most: 1.88, mostAt: 0.264569 }, PRESSED: { least: 0, leastAt: 0.000001, most: 4.78, mostAt: 0.5 }, PRESSED_A: { least: 0, leastAt: 0.000001, most: 1.88, mostAt: 0.5 }, TX: { volts: 5 }, WAVE: { volts: 0 } }
 			},
 			// The lights' forward voltages, a typical red light's, and no most current of their own (D196).
 			figures: {

@@ -14959,3 +14959,27 @@ ground and after 5 V, reads 238 and 299 where its net is 253, as one RC of 203 +
 and 1.4610 V), and 253 after 1 ms; 10 kΩ over 3.3 kΩ reads 254 either way; 100 nF at the pin makes it read 253 after
 5 V. The Node tests of real firmware that measures (the chip figures, given voltages, currents, the ATmega2560, the
 night light, heat, the buses) read as before.
+
+## D247 — The report gives the voltage of each net a part's pin is on (NEW, 2026-12-13)
+
+**Asked.** "同时开启一堆agent，每个agent负责不同的方向，我们的核心目的是造数字孪生引擎。我们的目的是让这个项目变好100倍。"
+and, for electricity, "我们现在要做的是电学的物理规律".
+
+**Found.** The run works out the voltage of every net in each state, and the report gave the currents of the parts and not
+one voltage. In the real-failure trial (e13), a builder who fed a radio from a 3.3 V pin could not see the voltage of
+the net it fed from, and said it could not tell; net voltages in the report are part of the fifth missing ability of
+that trial's summary. The schematic shows each net's voltage in the board view, which an agent does not see.
+
+**Decision.**
+- `currents.nets` has each net a part's pin is on, by its name in the file and in the file's order, where a source
+  reached it: over the 0 V its island's voltages are over (D234), on a board of one supply that supply's 0 V.
+- A net that stood at one voltage, to three figures, is `{ "volts": 5 }`; any other has its `least` and its `most`,
+  with `leastAt` and `mostAt`, the time it first came to each, taken as a part's most current is: in each state as it
+  is first worked out, and at the run's moments where capacitors and windings move it.
+- A net that no source reached is not listed, nor a pin in no net: the report stays as small as the board's named
+  nets.
+
+**Checked.** `basehalfBoardNetVolts.test.ts`, criterion 176: a supply of 5 V and 1 ohm under a load of 50 ohms that a
+pin switches on at 0.2 s gives its rail 5 V at 0 s and 4.9 V at least from 0.2 s, 5 × 49.72 / 50.72 by hand with the
+chip's own 7692 ohms beside the load; the drain 4.7 mV; the gate 0 to 4.9 V; the ground 0 V alone. The whole reports of
+the currents test and of the firmware runs of the measured board, the ATmega2560, and the buses hold their nets.

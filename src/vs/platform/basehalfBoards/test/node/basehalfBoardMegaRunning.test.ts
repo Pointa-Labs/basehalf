@@ -159,7 +159,9 @@ suite('BaseHalf boards: a board runs an ATmega2560 (D183)', function () {
 					D2: { amps: 0.00823, watts: 0.0171, at: 0.500009 },
 					SW1: { amps: 0.000139, at: 0.5 },
 					SW2: { amps: 0.000139, at: 1 }
-				}
+				},
+				// The voltage of each net a part's pin is on (D247).
+				nets: { '5V': { volts: 5 }, BLINK: { least: 0, leastAt: 0.000311, most: 4.78, mostAt: 0.250284 }, BLINK_A: { least: 0, leastAt: 0.000311, most: 1.88, mostAt: 0.250284 }, BUTTON: { least: 0.0000139, leastAt: 0.5, most: 5, mostAt: 0.000312 }, FALL: { least: 0.0000139, leastAt: 1, most: 5, mostAt: 0.000312 }, GND: { volts: 0 }, HALF: { volts: 0 }, HELD: { least: 0, leastAt: 0.000311, most: 4.79, mostAt: 0.500009 }, HELD_A: { least: 0, leastAt: 0.000311, most: 2.08, mostAt: 0.500009 }, QUARTER: { volts: 0 }, THREE_QUARTERS: { least: 0, leastAt: 0.000312, most: 5, mostAt: 0.5 }, TX0: { volts: 5 }, TX1: { volts: 5 }, TX2: { volts: 5 }, TX3: { volts: 5 }, WAVE: { least: 0, leastAt: 0.000311, most: 5, mostAt: 0.250284 } }
 			},
 			// The lights' forward voltages, typical of their colours, and no most current of their own (D196).
 			figures: {

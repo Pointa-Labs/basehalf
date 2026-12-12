@@ -132,7 +132,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D232](../decisions.md#d232--lights-in-a-row-carry-one-current-the-solve-tries-a-dark-light-whose-ends-nothing-reaches-and-the-levels-light-a-light-through-the-others-new-2026-12-12),
 [D234](../decisions.md#d234--a-supply-holds-its-pins-over-its-own-0-v-and-a-part-reads-a-level-over-its-own-ground-new-2026-12-12),
 [D235](../decisions.md#d235--a-bridge-as-its-data-sheet-has-it-its-table-its-switches-drop-and-its-logics-supply-new-2026-12-13),
-[D246](../decisions.md#d246--an-adc-reads-what-its-sample-and-hold-took-new-2026-12-13)
+[D246](../decisions.md#d246--an-adc-reads-what-its-sample-and-hold-took-new-2026-12-13),
+[D247](../decisions.md#d247--the-report-gives-the-voltage-of-each-net-a-parts-pin-is-on-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -4263,6 +4264,32 @@ run as there:
   long.
 - A run of no time, as of a board whose microcontroller has no power,
   has the currents of the board as it stands, and no `average`.
+- `nets` has the voltage of each net a part's pin is on
+  ([D247](../decisions.md#d247--the-report-gives-the-voltage-of-each-net-a-parts-pin-is-on-new-2026-12-13)),
+  by its name in the file's `nets` and in their order, where a source
+  reached it: over the pin at 0 V that its island's voltages are over
+  ([the solve](#the-solve)), on a board of one supply that supply's 0 V. A
+  net that stood at one voltage, to three figures, has `volts`; any other
+  its `least` and its `most`, each with `leastAt` and `mostAt`, the time it
+  first came to it, taken as a part's most is: in each state as it is
+  first worked out, and at each of the run's moments where capacitors and
+  windings move it. A net that no source reached is not listed, nor a pin
+  in no net. A supply of 5 V and 1 ohm whose load of 50 ohms a pin
+  switches on at 0.2 s through a MOSFET:
+
+  ```json
+  "nets": {
+    "V5": { "least": 4.9, "leastAt": 0.2, "most": 5, "mostAt": 0 },
+    "GND": { "volts": 0 },
+    "LOAD": { "least": 0.0047, "leastAt": 0.2, "most": 5, "mostAt": 0 },
+    "GATE": { "least": 0, "leastAt": 0, "most": 4.9, "mostAt": 0.2 }
+  }
+  ```
+
+  A builder reads here the rail a part is fed from, and how far it sank
+  under a load. Before D247 the report gave the currents of the parts and
+  not one voltage, and a builder of a radio on a regulator's 3.3 V could not
+  see the rail it fed from.
 - A measured pin in `analog` that read the circuit's voltage has that
   voltage as `volts`, of the last time it was measured: on a chip with a
   sample-and-hold, the voltage it held then (D246).
@@ -5252,6 +5279,8 @@ A row not yet kept is the next round's work, before any new part model
 
 ## Limits
 
+- A net's least and most (D247) are of the run's moments, as a part's most
+  current is: a dip between two moments faster than them is not seen.
 - A chip's sample-and-hold (D246) takes from the board's capacitors the
   charge it shares with them, and they do not lose it: a capacitor at a
   pin read again and again from other channels keeps its voltage, where
@@ -6448,6 +6477,12 @@ A row not yet kept is the next round's work, before any new part model
      after a channel at 0 V and after one at 5 V, and has no note.
 175. (D246) With 100 nF at the pin of the divider of 820 kΩ over 270 kΩ, it
      reads 253, its net's, 12 µs after a channel at 5 V.
+176. (D247) A supply of 5 V and 1 ohm feeds a chip at 1 MHz and a load of
+     50 ohms that a pin switches on at 0.2 s through a MOSFET of 0.048 ohm:
+     the report's `nets` gives the rail at 5 V from 0 s and 4.9 V at least
+     from 0.2 s (5 × 49.72 / 50.72 by hand, the load beside the chip's own
+     7692 ohms), the drain at 4.7 mV at least, the gate from 0 to 4.9 V, and
+     the ground at 0 V alone.
 
 ## Verification
 
@@ -6461,6 +6496,8 @@ A row not yet kept is the next round's work, before any new part model
   `basehalfBoardBipolarBridge.test.ts`.
 - An ADC's sample-and-hold (D246): criteria 173 to 175 in
   `basehalfBoardSampleHold.test.ts`.
+- The voltage of each net (D247): criterion 176 in
+  `basehalfBoardNetVolts.test.ts`.
 - A test of the command with the adapter and the measured firmware, which
   is written in the test's folder as the lines of its HEX file with what it
   does beside it: criteria 1 to 5, and the same for an ATtiny85 behind a

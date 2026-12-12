@@ -118,6 +118,13 @@ suite('BaseHalf boards: the currents of a run (D168)', () => {
 				R2: { amps: 0.00025, watts: 0.000625, at: 0 },
 				R3: { amps: 0.00025, watts: 0.000625, at: 0 },
 				SW1: { amps: 0.000143, at: 0.6 }
+			},
+			// Each net's voltage (D247): the pin's net 5 - 25 x 8.767 mA = 4.78 V while it lights, the light's anode at 1.88 V on its curve
+			// at 8.77 mA, the divider's middle 2.5 V, and the button's net the pull-up's 5 V less its 35 kilohms' drop, down to the
+			// button's own 0.1 ohm x 0.143 mA = 14.3 uV while it is pressed.
+			nets: {
+				'5V': { volts: 5 }, GND: { volts: 0 }, LED: { least: 0, leastAt: 0, most: 4.78, mostAt: 0.25 }, LED_A: { least: 0, leastAt: 0, most: 1.88, mostAt: 0.25 },
+				SENSE: { volts: 2.5 }, BUTTON: { least: 0.0000143, leastAt: 0.6, most: 5, mostAt: 0 }
 			}
 		}, BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST]);
 		// The same run says the same, to the last figure, and a runner advanced in many pieces says what one piece says.

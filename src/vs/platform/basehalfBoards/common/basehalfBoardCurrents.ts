@@ -76,9 +76,24 @@ export interface IBaseHalfBoardPartPower {
 }
 
 /** The currents of a run in its report: of its supplies and of its other parts, or a note of why they are not worked out. */
+/**
+ * The voltage of a net over a run (D247): `volts` where it stood at one
+ * voltage, to three figures; otherwise its least and its most, each with the
+ * time it first came to it.
+ */
+export interface IBaseHalfBoardRunNetVolts {
+	readonly volts?: number;
+	readonly least?: number;
+	readonly leastAt?: number;
+	readonly most?: number;
+	readonly mostAt?: number;
+}
+
 export interface IBaseHalfBoardRunCurrents {
 	readonly supplies?: Readonly<Record<string, IBaseHalfBoardRunSupplyCurrent>>;
 	readonly parts?: Readonly<Record<string, IBaseHalfBoardRunPartCurrent>>;
+	/** Each net a part's pin is on, by its name, that a source reached (D247). */
+	readonly nets?: Readonly<Record<string, IBaseHalfBoardRunNetVolts>>;
 	readonly note?: string;
 }
 
@@ -3570,6 +3585,7 @@ export class BaseHalfBoardCurrents {
 	private record(state: IState, currents: readonly number[], at: number, findings: IBaseHalfBoardCurrentsFinding[], wound: boolean): void {
 		const placed = state.placed!;
 		const plan = this.recordPlanOf(state.structure!);
+		this.recordNets(state, at, wound);
 
 		// The most of each part, with what the capacitors carry at this moment (D204).
 		this.carry(plan, placed, currents, this.voltOf(state, at), state.modes!);
@@ -4270,6 +4286,44 @@ export class BaseHalfBoardCurrents {
 	}
 
 	/** Ends the count at the end of the run, and says what the currents were. */
+	/**
+	 * The least and the most voltage of each net a part's pin is on, with what
+	 * the capacitors and windings carry at this moment (D247), each at the
+	 * first time it came to it: where the voltages change within a state, where
+	 * it is beyond them to the three figures a report gives, as a part's most.
+	 */
+	private recordNets(state: IState, at: number, wound: boolean): void {
+		const volt = this.voltOf(state, at);
+		const below = (volts: number, than: number) => wound ? volts < than && figure(volts) < figure(than) : volts < than;
+		for (const net of this.netsOfPins) {
+			const raw = volt(net);
+			if (raw === undefined) {
+				continue;
+			}
+			// To a thousand-millionth of a volt, as the solve works a voltage out.
+			const volts = Math.round(raw * 1e9) / 1e9;
+			const kept = this.netVolts.get(net);
+			if (!kept) {
+				this.netVolts.set(net, { least: volts, leastAt: at, most: volts, mostAt: at });
+				continue;
+			}
+			if (below(volts, kept.least)) {
+				kept.least = volts;
+				kept.leastAt = at;
+			}
+			if (below(-volts, -kept.most)) {
+				kept.most = volts;
+				kept.mostAt = at;
+			}
+		}
+	}
+	private readonly netVolts = new Map<string, { least: number; leastAt: number; most: number; mostAt: number }>();
+	/** The nets a part's pin is on, in the order of the file. */
+	private get netsOfPins(): readonly string[] {
+		return this.netsOfPinsKept ??= this.circuit.nets.filter(net => this.circuit.parts.some(part => [...part.nodes.values()].includes(net)));
+	}
+	private netsOfPinsKept: readonly string[] | undefined;
+
 	report(ran: number): IBaseHalfBoardRunCurrents {
 		if (!this.worked) {
 			const unknown = this.electrical.unknown;
@@ -4357,8 +4411,18 @@ export class BaseHalfBoardCurrents {
 		if (unmeasured.length > 0) {
 			said.push(`The copper of a net with a pour at ${listed(unmeasured)} was not measured against ${unmeasured.length === 1 ? 'its' : 'their'} current: the board's copper was not drawn for the run.`);
 		}
+		// The voltage of each net a part's pin is on that a source reached, over the 0 V its island's voltages are over (D247).
+		const nets: Record<string, IBaseHalfBoardRunNetVolts> = {};
+		for (const net of this.netsOfPins) {
+			const kept = this.netVolts.get(net);
+			if (kept) {
+				nets[net] = figure(kept.least) === figure(kept.most) ? { volts: figure(kept.most) }
+					: { least: figure(kept.least), leastAt: seconds(kept.leastAt), most: figure(kept.most), mostAt: seconds(kept.mostAt) };
+			}
+		}
 		return {
 			supplies, parts,
+			...Object.keys(nets).length > 0 ? { nets } : {},
 			...said.length > 0 ? { note: said.join(' ') } : {}
 		};
 	}

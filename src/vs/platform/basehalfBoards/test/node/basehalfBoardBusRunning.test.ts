@@ -181,7 +181,9 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 					U3: { amps: 0.001, at: 0 },
 					R4: { amps: 0 },
 					R5: { amps: 0 }
-				}
+				},
+				// The voltage of each net a part's pin is on (D247).
+				nets: { '5V': { volts: 5 }, GND: { volts: 0 }, LED: { least: 0, leastAt: 0, most: 4.78, mostAt: 0.000775 }, LED_A: { least: 0, leastAt: 0, most: 1.88, mostAt: 0.000775 }, SCL: { volts: 5 }, SDA: { volts: 5 }, TX: { volts: 5 } }
 			},
 			// What the run took of no part's own (D196): the light's forward voltage, typical of red, and the sensor's own current.
 			figures: {
@@ -276,7 +278,7 @@ suite('BaseHalf boards: a board runs its firmware against its buses (D165)', fun
 			},
 			analog: { 'U1.PC0': { volts: 1.65, against: 5, times: 1, reads: 337 } },
 			// The chip's own current at 16 MHz and 5 V, 9.6 mA on its data sheet's curve (D173); MISO reads, so its resistor carries nothing (D168).
-			currents: { supplies: { J1: { amps: 0.0096, at: 0, average: 0.0096 } }, parts: { U1: { amps: 0.0096, at: 0 }, R1: { amps: 0 } } },
+			currents: { supplies: { J1: { amps: 0.0096, at: 0, average: 0.0096 } }, parts: { U1: { amps: 0.0096, at: 0 }, R1: { amps: 0 } }, nets: { '5V': { volts: 5 }, GND: { volts: 0 }, MISO: { volts: 5 }, MOSI: { volts: 0 }, SCK: { volts: 0 }, SS: { volts: 0 }, TX: { volts: 5 } } },
 			findings: [],
 			notModelled: BASEHALF_BOARD_RUN_NOT_MODELLED_AT_REST
 		}]);
