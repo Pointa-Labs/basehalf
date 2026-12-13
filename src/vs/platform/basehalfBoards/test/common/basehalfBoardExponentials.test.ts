@@ -44,7 +44,9 @@ suite('BaseHalf boards: a state\'s heat by its closed form (D256)', () => {
 		}
 	});
 
-	test('an integral and an answer through a lag are their sums by small steps', () => {
+	test('an integral and an answer through a lag are their sums by small steps', function () {
+		// 18 sums of a million pieces, which take more than the two seconds a test has.
+		this.timeout(20_000);
 		const v = volts();
 		const watts = baseHalfBoardExponentialsProduct(v, v);
 		const f = (t: number) => baseHalfBoardExponentialsAt(watts, t);
