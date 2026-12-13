@@ -3,9 +3,11 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-// The page of the test of a chip's steps (D192): a chip of the engine, made as a board's run makes it, runs firmware and
-// tells each of its events with the cycle it came at. test.boardSteps.mts bundles this twice, once as the engine is built
-// and once with avr8js's own steps in place of those that make a timer's counts in place, and the two must tell the same.
+// The page of the test of a chip's steps (D192, D255): a chip of the engine, made as a board's run makes it, runs firmware
+// and tells each of its events with the cycle it came at. test.boardSteps.mts bundles this twice, once as the engine is
+// built and once with avr8js's own steps in place of those that make a timer's counts in place and go over the turns of a
+// loop that changes nothing, and the two must tell the same. Reads of the same pins one after another are told once, at
+// the first: a read the run was told just before tells it nothing new (D255).
 
 import type { BaseHalfBoardChipKind } from '../../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import { readBaseHalfBoardFirmware } from '../../../../src/vs/platform/basehalfBoards/common/basehalfBoardFirmware.js';
@@ -14,6 +16,7 @@ import { TRIAL_CONVEYOR_FIRMWARE } from '../../../../src/vs/platform/basehalfWor
 import { makeChip } from '../boardChip.js';
 import { SimulationClock } from '../chips/clock/simulation-clock.js';
 import { TIMERS_FIRMWARE_2560, TIMERS_FIRMWARE_328P } from './boardStepsFirmware.js';
+import { WAITS_FIRMWARE_2560, WAITS_FIRMWARE_328P } from './boardWaitsFirmware.js';
 
 /** A level given to an input pin at a cycle. */
 interface IGiven {
@@ -22,13 +25,22 @@ interface IGiven {
 	readonly high: boolean;
 }
 
-/** A run of the test: a chip, its firmware, how long, and what its inputs read. */
+/** Bytes sent to the chip's first serial port at a cycle. */
+interface ISent {
+	readonly at: number;
+	readonly bytes: readonly number[];
+}
+
+/** A run of the test: a chip, its firmware, how long, what its inputs read, and what is sent to it. */
 interface ICase {
 	readonly name: string;
 	readonly kind: BaseHalfBoardChipKind;
 	readonly firmware: string;
 	readonly cycles: number;
 	readonly given: readonly IGiven[];
+	readonly sent?: readonly ISent[];
+	/** That the firmware waits most of its run in loops that change nothing, which the chip goes over (D255). */
+	readonly waits?: boolean;
 }
 
 const MHZ_16 = 16e6;
@@ -48,8 +60,30 @@ export const STEPS_CASES: readonly ICase[] = [
 			{ at: 0.05 * MHZ_16, pin: 'PD2', high: false },
 			{ at: 0.08 * MHZ_16, pin: 'PD2', high: true }
 		]
-	}
+	},
+	...([['atmega328p', WAITS_FIRMWARE_328P, 'PD2', 'PD4'], ['atmega2560', WAITS_FIRMWARE_2560, 'PE4', 'PG5']] as const).map(([kind, firmware, interrupt, button]) => ({
+		// waits.ino: three bytes for its serial stretch, its button pressed at 65 ms and let go at 70 ms, and its outside
+		// interrupt's pin pulled low at 80 ms.
+		name: `waits, ${kind === 'atmega328p' ? 'ATmega328P' : 'ATmega2560'}`, kind, firmware, cycles: 0.16 * MHZ_16, waits: true,
+		given: [
+			{ at: 0, pin: interrupt, high: true },
+			{ at: 0, pin: button, high: true },
+			{ at: 0.065 * MHZ_16, pin: button, high: false },
+			{ at: 0.07 * MHZ_16, pin: button, high: true },
+			{ at: 0.08 * MHZ_16, pin: interrupt, high: false },
+			{ at: 0.082 * MHZ_16, pin: interrupt, high: true }
+		],
+		sent: [0.05, 0.052, 0.054].map((seconds, index) => ({ at: seconds * MHZ_16, bytes: [0x41 + index] }))
+	}))
 ];
+
+/** The cycles the chip of the last run went over at once (D255). */
+let passed = 0;
+
+/** The cycles the chip of the last run went over at once, which ran no instruction (D255). */
+export function lastPassed(): number {
+	return passed;
+}
 
 /** Runs a case on a chip of the engine, and answers each event it told as a line that begins with its cycle. */
 export function runSteps(name: string): string[] {
@@ -64,10 +98,19 @@ export function runSteps(name: string): string[] {
 	const told: string[] = [];
 	// The chip, once it is made: an event it tells while it is made is at cycle 0.
 	const made: { chip?: IBaseHalfBoardChip } = {};
-	const tell = (what: string) => told.push(`${made.chip?.cycles ?? 0} ${what}`);
+	let lastWhat = '';
+	const tell = (what: string) => {
+		lastWhat = what;
+		told.push(`${made.chip?.cycles ?? 0} ${what}`);
+	};
 	const chip = made.chip = makeChip(run.kind, MHZ_16, firmware.bytes, {
 		pinsChanged: pins => tell(`pins ${(pins ?? made.chip?.pins ?? []).map(pin => `${pin}=${made.chip?.pin(pin)}`).join(' ')}`),
-		read: pins => tell(`read ${pins.join(' ')}`),
+		read: pins => {
+			const what = `read ${pins.join(' ')}`;
+			if (what !== lastWhat) {
+				tell(what);
+			}
+		},
 		serial: (pin, baud, byte) => tell(`serial ${pin} ${baud} ${byte}`),
 		i2cStart: hertz => tell(`i2c start ${hertz}`),
 		i2cAddress: (address, read) => {
@@ -93,13 +136,24 @@ export function runSteps(name: string): string[] {
 		},
 		received: (byte, taken, port) => tell(`received ${byte} ${taken} ${port}`)
 	});
-	for (const { at, pin, high } of [...run.given].sort((one, other) => one.at - other.at)) {
+	const inputs = [...run.given.map(given => ({
+		at: given.at, give: () => {
+			chip.setInput(given.pin, given.high);
+			tell(`given ${given.pin} ${given.high}`);
+		}
+	})), ...(run.sent ?? []).map(sent => ({
+		at: sent.at, give: () => {
+			chip.receive?.(sent.bytes);
+			tell(`sent ${sent.bytes.join(' ')}`);
+		}
+	}))].sort((one, other) => one.at - other.at);
+	for (const { at, give } of inputs) {
 		chip.run(at);
-		chip.setInput(pin, high);
-		tell(`given ${pin} ${high}`);
+		give();
 	}
 	chip.run(run.cycles);
 	tell('end');
+	passed = chip.passed ?? 0;
 	return told;
 }
 

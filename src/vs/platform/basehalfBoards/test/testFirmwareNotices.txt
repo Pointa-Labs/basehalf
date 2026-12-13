@@ -15,6 +15,7 @@ The files, and what their firmware holds of others. Everything in src/vs/platfor
 
   Arduino's AVR core, avr-libc, and libgcc:
     extensions/basehalf/board-engine-src/test/boardStepsFirmware.ts
+    extensions/basehalf/board-engine-src/test/boardWaitsFirmware.ts
     scripts/basehalf-smoke/areas/worlds/worldPrinter.mts
     scripts/basehalf-smoke/areas/worlds/worldRun.mts
     basehalfBoards/test/common/basehalfBoardTestPrinter.ts

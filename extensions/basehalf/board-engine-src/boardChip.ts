@@ -20,6 +20,7 @@ import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardChipKind, type BaseHalfBoar
 import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents, IBaseHalfBoardChipOptions } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
 import { keepBaseHalfBoardTimerCounts } from './boardClock.js';
 import { giveBaseHalfBoardEeprom } from './boardEeprom.js';
+import { goOverBaseHalfBoardLoops } from './boardIdle.js';
 import { makeRp2040Chip } from './boardRp2040.js';
 import { giveBaseHalfBoardWatchdog } from './boardWatchdog.js';
 
@@ -458,7 +459,10 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	const steps = keepBaseHalfBoardTimerCounts(cpu);
 
 	const pins = new Map<string, { readonly port: AVRIOPort; readonly bit: number }>();
+	/** The input registers of the ports, whose read gives the levels the run holds while the chip runs and tells it nothing new (D255). */
+	const inputs: number[] = [];
 	for (const [letter, { config, pins: count }] of Object.entries(table.ports)) {
+		inputs.push(config.PIN);
 		const port = new AVRIOPort(cpu, config);
 		const names: string[] = [];
 		for (let bit = 0; bit < count; bit++) {
@@ -669,7 +673,8 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 			// after, or 25 after the first (A, T, and M, "Prescaling and Conversion Timing"; A Table 23-1, T Table 17-1, M Table 26-1).
 			const prescaler = adc.adc.prescaler;
 			const wait = (prescaler - (cpu.cycles - enabledAt) % prescaler) % prescaler;
-			const holdCycles = wait + (adc.adc.conversionCycles > 13 ? 13.5 : 1.5) * prescaler;
+			// avr8js keeps the cycles of the conversion private: 25 for the first after the ADC is on, 13 after.
+			const holdCycles = wait + ((adc.adc as unknown as { readonly conversionCycles: number }).conversionCycles > 13 ? 13.5 : 1.5) * prescaler;
 			const holdAt = cpu.cycles + holdCycles;
 			// Each channel from its choice, or from the end of the conversion before, to the next choice, or to the hold.
 			const spans = chosen.map((each, k) => ({ of: measured(config.muxChannels[each.channel]), from: Math.max(each.at, endedAt), to: k + 1 < chosen.length ? chosen[k + 1].at : holdAt }));
@@ -691,41 +696,62 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	/** The cycle a run goes on to, and the one it stops at, which a moment of the run's own may bring sooner (D204). */
 	let target = 0;
 	let limit = 0;
+	/** The cycle the piece of a run that goes on goes to. */
+	let end = 0;
 
 	/**
-	 * Runs the firmware up to a cycle, or up to the cycle `end` before it. A
-	 * chip whose program needs 22 bits makes its own returns to an address
-	 * whose lower 16 bits are 0: avr8js takes one from those bits before it
-	 * puts the upper ones beside them, and goes to 0.
+	 * Runs one instruction and its step. A chip whose program needs 22 bits
+	 * makes its own returns to an address whose lower 16 bits are 0: avr8js
+	 * takes one from those bits before it puts the upper ones beside them,
+	 * and goes to 0.
 	 */
-	const runTo = (end: number) => {
+	const step = !cpu.pc22Bits ? () => {
+		avrInstruction(cpu);
+		steps.tick();
+	} : () => {
+		const { progMem, data } = cpu;
+		const opcode = progMem[cpu.pc];
+		if ((opcode & RETURN_MASK) === RETURN) {
+			// The three bytes of the return address are above the stack pointer, the upper first.
+			const sp = cpu.SP;
+			if (data[sp + 2] === 0 && data[sp + 3] === 0) {
+				cpu.SP = sp + 3;
+				cpu.pc = data[sp + 1] << 16;
+				// A return takes five cycles with three bytes of address (the instruction set summary).
+				cpu.cycles += 5;
+				if (opcode === RETI) {
+					data[SREG] |= INTERRUPTS;
+				}
+				steps.tick();
+				return;
+			}
+		}
+		avrInstruction(cpu);
+		steps.tick();
+	};
+	// The turns of a loop that changes nothing are gone over at once (D255), up to the end of the piece that goes on.
+	const idle = goOverBaseHalfBoardLoops(cpu, steps, inputs, step, () => stopped ? -Infinity : Math.min(limit, end), options?.everyInstruction === true);
+
+	/** Runs the firmware up to a cycle, or up to the cycle `limit` before it. */
+	const runTo = (to: number) => {
+		end = to;
 		if (!cpu.pc22Bits) {
 			while (cpu.cycles < limit && cpu.cycles < end && !stopped) {
+				if (cpu.cycles >= idle.next) {
+					idle.look();
+					continue;
+				}
 				avrInstruction(cpu);
 				steps.tick();
 			}
 			return;
 		}
-		const { progMem, data } = cpu;
 		while (cpu.cycles < limit && cpu.cycles < end && !stopped) {
-			const opcode = progMem[cpu.pc];
-			if ((opcode & RETURN_MASK) === RETURN) {
-				// The three bytes of the return address are above the stack pointer, the upper first.
-				const sp = cpu.SP;
-				if (data[sp + 2] === 0 && data[sp + 3] === 0) {
-					cpu.SP = sp + 3;
-					cpu.pc = data[sp + 1] << 16;
-					// A return takes five cycles with three bytes of address (the instruction set summary).
-					cpu.cycles += 5;
-					if (opcode === RETI) {
-						data[SREG] |= INTERRUPTS;
-					}
-					steps.tick();
-					continue;
-				}
+			if (cpu.cycles >= idle.next) {
+				idle.look();
+				continue;
 			}
-			avrInstruction(cpu);
-			steps.tick();
+			step();
 		}
 	};
 	/**
@@ -752,6 +778,9 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	const chip: IBaseHalfBoardChip = {
 		get cycles() {
 			return cpu.cycles;
+		},
+		get passed() {
+			return idle.passed;
 		},
 		pins: [...pins.keys()],
 		pin(name: string): BaseHalfBoardPinState {

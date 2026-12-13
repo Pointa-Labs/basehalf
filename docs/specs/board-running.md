@@ -5638,6 +5638,10 @@ report of a board without them is as above.
   of a timer in which nothing falls itself, as avr8js's own count would,
   and leaves every other count and event to avr8js
   ([how a run keeps up](#how-a-run-keeps-up)).
+- **A loop that changes nothing** (D255): the engine's chip of an AVR goes
+  over the turns of a loop in which nothing changes at once, and ends where
+  running each of their instructions ends, to the bit
+  ([how a run keeps up](#how-a-run-keeps-up)).
 - **The RP2040 is run by BaseHalf's own code** (D208). It was taken from
   rp2040js 1.4.3 (MIT): the source of the tag `v1.4.3`, commit
   `a4068f7b65aafd313a9bf41c1256252f7a0df0c6`, of the repository npm's
@@ -5747,6 +5751,36 @@ request gives the report it gave before, byte for byte:
   would and puts the same event back where avr8js puts the new one; every
   other count and event is avr8js's own. So each event, and the interrupt
   it raises, comes at the instruction it came at.
+- **A loop that changes nothing** (D255). A firmware that waits goes round
+  a loop: a `loop()` that polls `millis()` between two ticks of its timer,
+  or a pin, a flag that an interrupt sets, or the bytes come in to its
+  serial port. Each turn does what the turn before did. The engine's chip
+  of an AVR runs a turn and holds the chip after it to the chip before: its
+  program counter, its registers, its I/O, and the whole of its memory of
+  data, to the byte. It holds as well that the turn did nothing else: it
+  read and wrote no register that does something but the input of a port,
+  whose pins the run holds while the chip runs to its next moment, and its
+  steps took no event of the list but a timer's count in place, took no
+  interrupt, and put no event in the list and took none out. Each turn after
+  it then does the same until the first event of the list that is no count
+  in place, the cycle from which a timer's count meets a compare, its top,
+  its bottom, or its overflow, or the moment the chip runs to. The chip
+  goes to the end of the last whole turn before that at once, and makes
+  each count in place that falls in the turns it went over at the end of
+  the instruction it falls in, one at a step, as its steps make them. So
+  the chip after is the chip that ran every instruction, to the bit, and
+  each event comes at the instruction it came at. A read of the same pins
+  tells the run nothing that the first read did not, as each kind of
+  finding is found once at each place
+  ([what is too much](#what-is-too-much)), so the turns gone over tell no
+  reads. A chip that finds no such turn looks again at once, then after
+  256 cycles, then twice as many each time it finds none, up to 65,536;
+  after a loop gone over, it looks from the cycle where something changes. A loop that runs every instruction: one in `delay()`, whose
+  `micros()` reads Timer0's count; one that writes a pin or any other
+  register at each turn, even with what it held, or resets the watchdog;
+  one that reads a timer's count, the ADC, a flag, or a serial port's
+  register; and one of more than 1,024 instructions. An RP2040 runs every
+  instruction of such a loop ([an RP2040](#an-rp2040)).
 - **Every edge.** No wave is followed by its share of time over a span, and
   no edge is left out: a board whose waves the machine cannot follow runs
   slower than real time, every edge of it, and the view says how far
@@ -5791,6 +5825,23 @@ Where the time went, by function, in profiles of Node:
   with the counts in place 2.14 s, and the circuit 0.45 s. The chip is
   nine tenths of a printer's run now, two thirds of it avr8js's
   instructions.
+
+Measured on 2026-12-13 on one machine (a load of 4 to 8 from other
+programs), in Node through the commands, each run three times with the chip
+going over loops and three times with it running every instruction,
+alternating, the median of three (D255):
+
+| What runs | The run's time | The chip's cycles gone over | The machine's, every instruction run | The machine's, loops gone over |
+| --- | --- | --- | --- | --- |
+| The trial's conveyor in its world, as criterion 180 asks | 7 s | 63.8% | 9.21 s | 8.44 s |
+| The trial's conveyor board alone, its key on and START pressed | 2 s | 31.8% | 4.21 s | 4.10 s |
+| A trial's printer printing in its world, as criterion 180 asks | 20 s | 73.1% | 17.75 s | 14.28 s |
+| The same printer waiting for its job | 20 s | 68.9% | 14.25 s | 11.21 s |
+
+A printer's firmware that waits reads its thermistors through the ADC,
+which a loop gone over cannot, and the conveyor's ramp keeps its chip at its
+wave. In a profile of the printer printing, the chip is a fifth of the run
+now, and the world's physics, its geometry, and the circuit the rest.
 
 ### An RP2040
 
@@ -5892,6 +5943,15 @@ A row not yet kept is the next round's work, before any new part model
   on one board, runs slower than real time in its view, every edge of it.
   The trial's conveyor, with one, ramps its belt at 1.08 times real time
   in Node on a busy machine, and keeps up in the window
+  ([how a run keeps up](#how-a-run-keeps-up)).
+- A loop is gone over only where it changes nothing (D255): on an AVR, a
+  loop in `delay()`, or one that reads or writes a register other than a
+  port's input, runs every instruction, as an RP2040 runs every instruction
+  of a loop that polls. Under Arduino's core, Timer0 overflows every 16,384
+  cycles and each other timer meets its top or its bottom every 16,320, so
+  a loop is gone over some 5,400 cycles at a time at most on an ATmega328P
+  and 2,700 on an ATmega2560, and each count in place in it is made one at
+  a time, one every 21 cycles on the first and 11 on the second
   ([how a run keeps up](#how-a-run-keeps-up)).
 - A capacitor is carried exactly between the run's moments, and costs one
   more pass of a state's elimination for each capacitor, once for each
@@ -7277,6 +7337,25 @@ A row not yet kept is the next round's work, before any new part model
      the pulses, at 490.196 Hz and a quarter and three quarters: the meter
      reads the charge its winding carried, and its supply what it gave less
      what came back, within a nanoampere.
+179. (D255) The engine's chip that goes over loops tells each event at the
+     cycle at which avr8js alone, running every instruction, tells it: the
+     firmware and the conveyor of criterion 77, and, on an ATmega328P and on
+     an ATmega2560, a firmware that the Arduino command line built, which
+     waits on `millis()`, on three bytes of its serial port that it answers,
+     on a button, on a flag that an outside interrupt sets, on five ticks of
+     a timer's interrupt, in `delay()`, and in a loop of two turns; and of
+     that firmware it goes over more than half of the cycles. A chip that
+     goes over a loop past the moment the run changes an input or sends a
+     byte tells another cycle; one whose count in place falls before the
+     end of its instruction, or that would go over an event that is no
+     count in place, stops with an error that says so.
+180. (D255) The same request gives the same report, byte for byte, with the
+     chip going over loops and with it running every instruction: the
+     644 runs of `basehalf --board` and `basehalf --world` that the
+     tests of boards and worlds make, the trial's conveyor in its world for
+     7 s and on its board alone for 2 s, and a trial's printer printing in
+     its world for 20 s; and the chip goes over more than half of the
+     conveyor's cycles in its world.
 
 ## Verification
 
@@ -7616,6 +7695,26 @@ A row not yet kept is the next round's work, before any new part model
   ([running a world](world-running.md#verification), criterion 42).
 - Measured on 2026-11-30 on the same machine (D192): the table of
   [how a run keeps up](#how-a-run-keeps-up), its profiles, and the window.
+- A loop that changes nothing (D255): `npm run basehalf:test-board-steps`
+  runs, besides the firmware of criterion 77 and the conveyor, a firmware
+  that waits in each way of criterion 179, kept as the lines of its two HEX
+  files beside its source in `board-engine-src/test/boardWaitsFirmware.ts`
+  (built by arduino-cli 1.5.1 with the core arduino:avr 1.8.8), with its
+  button, its outside interrupt, and three bytes sent to it, against
+  avr8js's own steps, which run every instruction; reads of the same pins
+  one after another are told once in both. 2,606, 4,092, 17,770, 300, and
+  300 events, the same; of the firmware that waits, 83.6% of the
+  ATmega328P's cycles and 74.8% of the ATmega2560's gone over. A loop gone
+  over past the moments of the run tells another cycle; a count in place
+  planted at the end of the instruction before its own, and a bound of
+  quiet that leaves out the timers' compares, each stop the chip with
+  their errors. `basehalfWorldLoopsGoneOver.test.ts` runs the trials of
+  criterion 180 both ways through the commands and holds their outputs to
+  each other. A copy of the build's two commands that writes each run's
+  request, exit code, and output to a file, with the temporary folder's
+  name taken out, run under the tests of boards and worlds once as built
+  and once with every instruction run: 644 runs, 330 of worlds and 314 of
+  boards, 206 of them with a chip, the same to the byte.
 - The copper and its current, and a MOSFET's heat (D191): unit tests of the
   width a current needs against the equation worked by hand (criterion
   80); of the measure on copper written by hand (criterion 82); of the

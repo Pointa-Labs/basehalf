@@ -158,6 +158,12 @@ export interface IBaseHalfBoardChip {
 	 * its board's `clock`.
 	 */
 	readonly hertz?: number;
+	/**
+	 * For a chip that goes over the turns of a loop that changes nothing at
+	 * once (D255): the cycles it has gone over so, which it ran no
+	 * instruction of.
+	 */
+	readonly passed?: number;
 }
 
 /**
@@ -173,6 +179,12 @@ export interface IBaseHalfBoardChipOptions {
 	readonly eeprom?: Uint8Array;
 	/** What started the chip from its reset, which says what it keeps of the chip before it: power unless given (D212). */
 	readonly reset?: BaseHalfBoardChipResetCause;
+	/**
+	 * Runs every instruction, going over no loop at once (D255): what the
+	 * tests hold the chip that goes over loops to, which does the same to the
+	 * bit.
+	 */
+	readonly everyInstruction?: boolean;
 }
 
 /**

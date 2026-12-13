@@ -3,11 +3,13 @@
  *  Licensed under the Apache License, Version 2.0. See LICENSE in the repository root.
  *--------------------------------------------------------------------------------------------*/
 
-// The test of a chip's steps (D192): the board engine's chip makes a timer's counts in place where nothing falls in
-// them, and every event of the chip must come at the cycle it comes at by avr8js's own steps. This runner bundles
+// The test of a chip's steps (D192, D255): the board engine's chip makes a timer's counts in place where nothing falls in
+// them and goes over the turns of a loop that changes nothing at once, and every event of the chip must come at the cycle
+// it comes at by avr8js's own steps, which run every instruction. This runner bundles
 // board-engine-src/test/boardSteps.entry.ts in memory twice, once as the engine is built and once with avr8js's own steps
 // (board-engine-src/test/boardStepsOwn.ts) in the place of board-engine-src/boardClock.ts, runs each case of the entry in
-// both, and asserts that both told the same events at the same cycles.
+// both, and asserts that both told the same events at the same cycles, and that a firmware that waits had most of its
+// cycles gone over.
 //
 //   node test.boardSteps.mts
 
@@ -22,8 +24,9 @@ const entryPath = path.join(source, 'test', 'boardSteps.entry.ts');
 const ownSteps = path.join(source, 'test', 'boardStepsOwn.ts');
 
 interface IEntry {
-	readonly STEPS_CASES: readonly { readonly name: string }[];
+	readonly STEPS_CASES: readonly { readonly name: string; readonly cycles: number; readonly waits?: boolean }[];
 	runSteps(name: string): string[];
+	lastPassed(): number;
 	standingStill(): { readonly stuck: { readonly nanos: number; readonly alarms: number } | undefined; readonly nanos: number };
 }
 
@@ -56,9 +59,10 @@ async function entry(plugins: Plugin[]): Promise<IEntry> {
 const engine = await entry([]);
 const avr8js = await entry([own]);
 let failed = 0;
-for (const { name } of engine.STEPS_CASES) {
+for (const { name, cycles, waits } of engine.STEPS_CASES) {
 	const from = performance.now();
 	const kept = engine.runSteps(name);
+	const passed = engine.lastPassed();
 	const between = performance.now();
 	const alone = avr8js.runSteps(name);
 	const to = performance.now();
@@ -74,7 +78,19 @@ for (const { name } of engine.STEPS_CASES) {
 		if (pins <= 100) {
 			assert.fail(`${name}: only ${pins} changes of pins`);
 		}
-		console.log(`ok  ${name}: ${kept.length} events, ${pins} of them changes of pins, the same at the same cycles; ${(between - from).toFixed(0)} ms with the counts in place, ${(to - between).toFixed(0)} ms by avr8js alone`);
+		// A firmware that waits went through each of its stretches, as its serial text says, the answers to A, B, and C among
+		// them, and had most of its cycles gone over (D255).
+		if (waits) {
+			const text = String.fromCharCode(...kept.filter(line => line.includes(' serial ')).map(line => Number(line.split(' ').at(-1))));
+			const stretches = ['waits', 'millis', 'serial', 'BCD', 'button', 'interrupt', 'timer', 'delay', 'two turns', 'end'];
+			if (stretches.some(stretch => !text.includes(stretch))) {
+				assert.fail(`${name}: its serial text is ${JSON.stringify(text)}`);
+			}
+			if (!(passed > cycles / 2)) {
+				assert.fail(`${name}: ${passed} of its ${cycles} cycles gone over at once`);
+			}
+		}
+		console.log(`ok  ${name}: ${kept.length} events, ${pins} of them changes of pins, the same at the same cycles; ${(100 * passed / cycles).toFixed(1)}% of its cycles gone over; ${(between - from).toFixed(0)} ms in the engine, ${(to - between).toFixed(0)} ms by avr8js alone`);
 	} catch (error) {
 		failed++;
 		console.log(`not ok  ${(error as Error).message}`);

@@ -15554,3 +15554,59 @@ the thread of D252, a Tr8x8 of μ 0.15 whose driver is disabled: 2 kg, which tur
 7.74 µm and stands, between where the magnets meet the load (4.24 µm) and where they took all it gave (9.51 µm), since
 raising it back takes 0.038 N·m; 5 kg falls to the slide's end within 0.3 s; on a Tr8x2, which locks itself, 5 kg stands.
 The stepper's coils (criterion 92), the runs, the lead screw, and the trials' printer pass as before.
+
+## D255 — A chip goes over the turns of a loop that changes nothing at once, and ends where running each of their instructions ends, to the bit (NEW, 2026-12-13)
+
+**Asked.** "下一步应该做什么提升会比较大，除了这个测试？" To the answer, which put long runs that run fast first and
+began with the chip's time spent waiting, "Yes, start". And the standing "我们只做引擎相关的建设，并不修具体的项目。"
+
+**Found.** A twin ran at some 2.5 times real time even where its machine did nothing. A z axis of the real-failure trial
+of 2026-12-12 (m05), its slide at rest and its firmware waiting, took 22.19 s of the machine's for 60 s of its own and
+8.16 s for 20 s; in a profile of the 20 s, the chip was 35% of it and the physics of the slide 46%. An AVR that runs
+Arduino's core waits in loops: a `loop()` that polls `millis()` between two ticks of Timer0, or a pin, a flag that an
+interrupt sets, the bytes come in to its serial port. The chip ran every instruction of them. D192 made a timer's counts
+cheap; the instructions between them were run all the same, though each turn left the chip as it found it. The RP2040
+already moved over its waits for an interrupt or an event (D208), and runs every instruction of a loop that polls.
+
+**Decision.**
+- The engine's chip of an AVR runs a turn of a loop and holds the chip after it to the chip before: its program counter,
+  and its memory of data to the byte, which holds its registers, its I/O, and its stack. It holds as well that the turn
+  read and wrote no register through its hook but the input of a port, and that its steps took no event but a timer's
+  count in place (D192), took no interrupt, and put no event in the list and took none out. A turn that does so does the
+  same at each turn after it until the first event of the list that is no count in place, the cycle from which a timer's
+  count meets a compare, its top, its bottom, or its overflow, or the moment the chip runs to; the chip goes to the end
+  of the last whole turn before that at once.
+- The counts in place that fall in the turns gone over are made one at a step, each at the end of the instruction it
+  falls in, as the chip's steps make them, so each takes the step it took and the list is in the order it was. The chip
+  after is the chip that ran every instruction, to the bit, and each event and interrupt comes at the instruction it came
+  at. Where the replay would meet an event that is no count in place, or an end before its count's cycle, it stops with
+  an error that says so: that is a fault of the engine, never another answer.
+- The input of a port is read as it was: the run holds a chip's inputs while it runs to its next moment, and a read
+  tells the run only findings, each kind of which is found once at each place, so the turns gone over tell no reads.
+- A chip that finds no turn looks again at once, then after 256 cycles, then twice as many each time it finds none, up
+  to 65,536; after a loop gone over it looks from the cycle where something changes. A turn is sought over 1,024
+  instructions at most.
+- The chip takes `everyInstruction`, which runs each instruction and goes over nothing: the tests hold the chip to it.
+- Not done: a loop in `delay()`, whose `micros()` reads Timer0's count; a loop that writes a pin or another register
+  each turn, or resets the watchdog; the loops of an RP2040 that poll; an AVR's sleep, which avr8js runs as no
+  instruction. The counts in place are made one at a time: under Arduino's core the three timers of an ATmega328P
+  count at a 64th of its clock, a count in place every 21 cycles between them, and the six of an ATmega2560 one every
+  11; and each top, bottom, and overflow ends a loop gone over, some 5,400 cycles at most on the first and 2,700 on the
+  second.
+
+**Checked.** The test of a chip's steps runs, besides the timers and the conveyor of D192, a firmware that the Arduino
+command line built, on an ATmega328P and on an ATmega2560, which waits on `millis()`, on three bytes of its serial port
+that it answers, on a button, on a flag an outside interrupt sets, on five ticks of a timer's interrupt, in `delay()`,
+and in a loop of two turns, against avr8js's own steps: 2,606, 4,092, 17,770, 300, and 300 events, each at the cycle
+avr8js alone tells it; 83.6% and 74.8% of the waiting firmware's cycles gone over. Planted faults: a loop gone over past
+the run's moments tells other cycles in five cases of six; a count in place made at the end of the instruction before its
+own, and a bound of quiet that leaves out the timers' compares, stop the chip with their errors (the first hung the
+replay until the guard was added). The tests of boards and worlds run once as built and once with every instruction
+run, through a copy of the two commands that writes each output: 644 runs, 206 of them with a chip, the same to the
+byte. `basehalfWorldLoopsGoneOver.test.ts` holds the trials' conveyor (63.8% gone over) and printer to themselves both
+ways. Measured both ways, the median of three, in one process: the conveyor's world, 7 s, 9.21 s against 8.44 s; its
+board alone, 2 s, 4.21 against 4.10; the printer printing, 20 s, 17.75 against 14.28; waiting for its job, 14.25 against
+11.21; and the z axis of m05, from a copy whose stepper lost the `amps` D238 took out of the format, 20 s, 9.82 against
+6.65, 85.5% of its cycles gone over. In a profile of that z axis after, the physics of its slide at rest is more than
+half of the run and the chip a sixth; of the printer printing, the chip a fifth, the geometry a third, the physics and
+the circuit a sixth each. The physics of bodies at rest is the next of a long run's costs.
