@@ -17,6 +17,7 @@
 import { BASEHALF_BOARD_CHIP_DESCRIPTIONS, baseHalfBoardBlockUsed } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardChipBlocks.js';
 import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardPinState } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents, IBaseHalfBoardChipOptions } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
+import { CortexM0Code } from './chips/armv6m/cortex-m0-decoded.js';
 import { GPIOPinState } from './chips/blocks/gpio-pin.js';
 import { I2CMode } from './chips/blocks/i2c.js';
 import type { Peripheral } from './chips/blocks/peripheral.js';
@@ -25,7 +26,7 @@ import { HAD_RUN } from './chips/blocks/vreg.js';
 import type { RPWatchdog } from './chips/blocks/watchdog.js';
 import { SimulationClock } from './chips/clock/simulation-clock.js';
 import { BOOTROM_FLOATS_END, BOOTROM_FLOATS_START, bootromB1 } from './chips/rp2040/bootrom.js';
-import { RP2040_BLOCKS, RP2040_FUNCTION_NULL, RP2040_GPIO_FUNCTIONS } from './chips/rp2040/description.js';
+import { RP2040_BLOCKS, RP2040_FUNCTION_NULL, RP2040_GPIO_FUNCTIONS, RP2040_MEMORY } from './chips/rp2040/description.js';
 import { RomFloats } from './chips/rp2040/rom-floats.js';
 import { RP2040 } from './chips/rp2040/rp2040.js';
 
@@ -66,6 +67,56 @@ const ASK_INSTRUCTIONS = 1 << 20;
  */
 const PIN_REGISTERS: ReadonlyMap<string, number | undefined> = new Map([['io', undefined], ['pads', undefined], ['uart', 0x30], ['spi', 0x04], ['i2c', 0x6c]]);
 
+/** What the run of a chip goes by, which its closures change. */
+interface IRunning {
+	readonly mcu: RP2040;
+	readonly clock: SimulationClock;
+	/** Its code decoded once (D257). */
+	readonly code: CortexM0Code;
+	readonly events: IBaseHalfBoardChipEvents;
+	/** The time the run stops at, in nanoseconds of the chip, which a moment of the run's own may bring sooner (D204). */
+	limit: number;
+	/** Whether the chip lost its power or reset itself: a run that goes on stops at its next instruction (D187). */
+	stopped: boolean;
+	/** The instructions since the run was last asked whether it goes on. */
+	since: number;
+}
+
+/**
+ * Runs a chip's instructions up to the time its run stops at, asking the run every so many instructions whether it goes on
+ * (D212); a core that waits for an interrupt is moved to the next moment something of the chip is due, or the end of the
+ * run. One function of the module runs every chip, so that the machine compiles it once for all of them (D257).
+ */
+function runInstructions(running: IRunning): void {
+	const { mcu, clock, code, events } = running;
+	const { core } = mcu;
+	while (clock.nanos < running.limit && !running.stopped) {
+		if (core.waiting) {
+			// Nothing runs until the next moment something of the chip is due, or the end of the run.
+			const next = clock.nextAlarmNanos;
+			clock.tick((next === undefined ? running.limit : Math.min(next, running.limit)) - clock.nanos);
+		} else {
+			const cycles = code.execute();
+			if (mcu.pioRunning) {
+				mcu.stepPIO(cycles);
+			}
+			clock.tick(cycles * 1e9 / mcu.clkSys);
+		}
+		if (clock.stuck) {
+			// The chip's time stands still: it cannot go on, and the run says so (D212).
+			running.stopped = true;
+			events.halted?.(`its time stood still at ${clock.stuck.nanos} ns of its own: its blocks took ${clock.stuck.alarms} alarms at that moment, which no chip takes. This is a fault of the run's model of the RP2040, and not of the board.`);
+			break;
+		}
+		if (++running.since >= ASK_INSTRUCTIONS) {
+			running.since = 0;
+			if (events.goOn?.() === false) {
+				break;
+			}
+		}
+	}
+}
+
 /**
  * Makes an RP2040 that runs from its reset, its crystal at `crystal` hertz, with `firmware` in its flash. `after` is the
  * chip before it on the board, whose flash it keeps; `options` say whether its flash is there and has power, and whether a
@@ -94,6 +145,13 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 	mcu.core.romCallStart = BOOTROM_FLOATS_START;
 	mcu.core.romCallEnd = BOOTROM_FLOATS_END;
 	mcu.core.onRomCall = address => floats.call(mcu.core, address);
+	// Its code in the ROM and in the flash it reads in place, each instruction decoded once (D257); what an erase or a
+	// program of the flash changes is decoded again.
+	const code = new CortexM0Code(mcu.core, [
+		{ from: RP2040_MEMORY.rom.at, to: RP2040_MEMORY.rom.at + RP2040_MEMORY.rom.bytes, bytes: RP2040_MEMORY.rom.bytes },
+		...mcu.flash.length > 0 ? [{ from: RP2040_MEMORY.xip.at, to: RP2040_MEMORY.xip.end, bytes: mcu.flash.length }] : []
+	]);
+	mcu.ssi.flash.onChange = (from, to) => code.changed(1, from, to);
 	// Its QSPI chip select reads high, held by its pad's pull-up: the boot ROM's BOOTSEL button is not pressed.
 	mcu.qspi[1].setInputValue(true);
 	// What a reset that is no power-on keeps (D212): its working memory; and after one by its watchdog, the watchdog's scratch
@@ -114,14 +172,14 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 	let restartBy: 'watchdog' | undefined;
 	watchdog.onWatchdogTrigger = () => {
 		restartBy = 'watchdog';
-		stopped = true;
+		running.stopped = true;
 	};
 
 	const table = BASEHALF_BOARD_CHIP_PINS.rp2040;
 	const ports = table.serial ?? [];
 	/** The pins' states as the run was last told them, by their index. */
 	const told: BaseHalfBoardPinState[] = GPIO_NAMES.map(() => 'input');
-	let stopped = false;
+	const running: IRunning = { mcu, clock, code, events, limit: 0, stopped: false, since: 0 };
 
 	/** What a pin does now, by its function, its pad, and the block that has it (docs/specs/board-running.md, "The RP2040"). */
 	const stateOf = (index: number): BaseHalfBoardPinState => {
@@ -334,41 +392,13 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 		adcAlarm.schedule(ADC_NANOS);
 	};
 
-	/** The time a run goes on to, and the one it stops at, in nanoseconds of the chip, which a moment of the run's own may bring sooner (D204). */
+	/** The time a run goes on to, in nanoseconds of the chip. */
 	let target = 0;
-	let limit = 0;
 	const toNanos = (cycle: number) => cycle * 1e9 / crystal;
-	/** The instructions since the run was last asked whether it goes on. */
-	let since = 0;
 	const run = (untilCycle: number) => {
 		target = toNanos(untilCycle);
-		limit = target;
-		const { core } = mcu;
-		while (clock.nanos < limit && !stopped) {
-			if (core.waiting) {
-				// Nothing runs until the next moment something of the chip is due, or the end of the run.
-				const next = clock.nextAlarmNanos;
-				clock.tick((next === undefined ? limit : Math.min(next, limit)) - clock.nanos);
-			} else {
-				const cycles = core.executeInstruction();
-				if (mcu.pioRunning) {
-					mcu.stepPIO(cycles);
-				}
-				clock.tick(cycles * 1e9 / mcu.clkSys);
-			}
-			if (clock.stuck) {
-				// The chip's time stands still: it cannot go on, and the run says so (D212).
-				stopped = true;
-				events.halted?.(`its time stood still at ${clock.stuck.nanos} ns of its own: its blocks took ${clock.stuck.alarms} alarms at that moment, which no chip takes. This is a fault of the run's model of the RP2040, and not of the board.`);
-				break;
-			}
-			if (++since >= ASK_INSTRUCTIONS) {
-				since = 0;
-				if (events.goOn?.() === false) {
-					break;
-				}
-			}
-		}
+		running.limit = target;
+		runInstructions(running);
 		if (restartBy) {
 			const cause = restartBy;
 			restartBy = undefined;
@@ -396,10 +426,10 @@ export function makeRp2040Chip(crystal: number, firmware: Uint8Array, events: IB
 		},
 		run,
 		stop: () => {
-			stopped = true;
+			running.stopped = true;
 		},
 		stopAt: (cycle: number) => {
-			limit = Math.min(target, toNanos(cycle));
+			running.limit = Math.min(target, toNanos(cycle));
 		},
 		// A UART's receiver reads its pin at every moment while it is on (D175), where the pin is that UART's.
 		reading: () => mcu.uart.flatMap((uart, index) => {

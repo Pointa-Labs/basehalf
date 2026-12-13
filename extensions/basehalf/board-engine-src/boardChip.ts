@@ -14,11 +14,12 @@
 // ATmega2560 wrong, the adapter puts it right (docs/specs/board-running.md, "The
 // ATmega2560").
 
-import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, type ADCMuxInput, ADCReference, ATtinyTimer1, AVRADC, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, avrInstruction, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
+import { type ADCConfig, ADCMuxInputType, type ADCMuxConfiguration, type ADCMuxInput, ADCReference, ATtinyTimer1, AVRADC, type AVRExternalInterrupt, AVRIOPort, type AVRPinChangeInterrupt, type AVRPortConfig, AVRSPI, AVRTWI, AVRTimer, type AVRTimerConfig, AVRUSART, CPU, PinState, type SPIConfig, type TWIConfig, adcConfig, attinyTimer1Config, portAConfig, portBConfig, portCConfig, portDConfig, portEConfig, portFConfig, portGConfig, portHConfig, portJConfig, portKConfig, portLConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from 'avr8js';
 import { BASEHALF_BOARD_CHIP_DESCRIPTIONS, BASEHALF_BOARD_MCUSR, baseHalfBoardBlockUsed } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardChipBlocks.js';
 import { BASEHALF_BOARD_CHIP_PINS, type BaseHalfBoardChipKind, type BaseHalfBoardPinState } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardCircuit.js';
 import type { IBaseHalfBoardChip, IBaseHalfBoardChipEvents, IBaseHalfBoardChipOptions } from '../../../src/vs/platform/basehalfBoards/common/basehalfBoardRun.js';
 import { keepBaseHalfBoardTimerCounts } from './boardClock.js';
+import { type IBaseHalfBoardBounds, decodeBaseHalfBoardProgram } from './boardDecoded.js';
 import { giveBaseHalfBoardEeprom } from './boardEeprom.js';
 import { goOverBaseHalfBoardLoops } from './boardIdle.js';
 import { makeRp2040Chip } from './boardRp2040.js';
@@ -419,10 +420,6 @@ const SPCR_DORD = 0x20;
 /** The bit of the I2C hardware's control register that turns it on, and the bit of the serial port's that doubles its speed. */
 const TWEN = 0x04;
 const U2X = 0x02;
-/** RET and RETI, which differ in their bit 4 alone, and RETI itself. */
-const RETURN_MASK = 0xffef, RETURN = 0x9508, RETI = 0x9518;
-/** The status register in the data space, and its bit that lets interrupts be taken. */
-const SREG = 0x5f, INTERRUPTS = 0x80;
 
 /**
  * What each chip keeps for the chip that follows it on its board, after a
@@ -524,12 +521,19 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	if (description.eeprom) {
 		giveBaseHalfBoardEeprom(cpu, clock, description.eeprom, eeprom);
 	}
+	/**
+	 * The cycle a run stops at, which a moment of the run's own may bring
+	 * sooner (D204); the cycle the piece of a run that goes on goes to; and
+	 * whether the chip lost its power, so that a run that goes on stops at its
+	 * next instruction (D187), or reset itself.
+	 */
+	const bounds: IBaseHalfBoardBounds = { limit: 0, end: 0, stopped: false };
 	/** The cause of a reset the chip made of itself, which ends its run at that instruction and is told after it. */
 	let restartBy: 'watchdog' | undefined;
 	if (watchdog) {
 		giveBaseHalfBoardWatchdog(cpu, clock, watchdog, () => {
 			restartBy = 'watchdog';
-			stopped = true;
+			bounds.stopped = true;
 		});
 	}
 	// A block the run does not run is told at the first write that uses it, each once (D212).
@@ -691,67 +695,29 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 		};
 	}
 	const twiPins = twi && on.i2c ? [on.i2c.sda, on.i2c.scl] : [];
-	/** Whether the chip lost its power: a run that goes on stops at its next instruction (D187). */
-	let stopped = false;
-	/** The cycle a run goes on to, and the one it stops at, which a moment of the run's own may bring sooner (D204). */
+	/** The cycle a run goes on to. */
 	let target = 0;
-	let limit = 0;
-	/** The cycle the piece of a run that goes on goes to. */
-	let end = 0;
 
 	/**
-	 * Runs one instruction and its step. A chip whose program needs 22 bits
-	 * makes its own returns to an address whose lower 16 bits are 0: avr8js
-	 * takes one from those bits before it puts the upper ones beside them,
-	 * and goes to 0.
+	 * Its program decoded once (D257), which runs each instruction and its
+	 * step as avr8js runs them; a chip whose program needs 22 bits makes its
+	 * own returns to an address whose lower 16 bits are 0, where avr8js goes
+	 * to 0.
 	 */
-	const step = !cpu.pc22Bits ? () => {
-		avrInstruction(cpu);
-		steps.tick();
-	} : () => {
-		const { progMem, data } = cpu;
-		const opcode = progMem[cpu.pc];
-		if ((opcode & RETURN_MASK) === RETURN) {
-			// The three bytes of the return address are above the stack pointer, the upper first.
-			const sp = cpu.SP;
-			if (data[sp + 2] === 0 && data[sp + 3] === 0) {
-				cpu.SP = sp + 3;
-				cpu.pc = data[sp + 1] << 16;
-				// A return takes five cycles with three bytes of address (the instruction set summary).
-				cpu.cycles += 5;
-				if (opcode === RETI) {
-					data[SREG] |= INTERRUPTS;
-				}
-				steps.tick();
-				return;
-			}
-		}
-		avrInstruction(cpu);
-		steps.tick();
-	};
+	const decoded = decodeBaseHalfBoardProgram(cpu, steps);
 	// The turns of a loop that changes nothing are gone over at once (D255), up to the end of the piece that goes on.
-	const idle = goOverBaseHalfBoardLoops(cpu, steps, inputs, step, () => stopped ? -Infinity : Math.min(limit, end), options?.everyInstruction === true);
+	const idle = goOverBaseHalfBoardLoops(cpu, steps, inputs, decoded.step, () => bounds.stopped ? -Infinity : Math.min(bounds.limit, bounds.end), options?.everyInstruction === true);
 
-	/** Runs the firmware up to a cycle, or up to the cycle `limit` before it. */
+	/** Runs the firmware up to a cycle, or up to the cycle `bounds.limit` before it. */
 	const runTo = (to: number) => {
-		end = to;
-		if (!cpu.pc22Bits) {
-			while (cpu.cycles < limit && cpu.cycles < end && !stopped) {
-				if (cpu.cycles >= idle.next) {
-					idle.look();
-					continue;
-				}
-				avrInstruction(cpu);
-				steps.tick();
-			}
-			return;
-		}
-		while (cpu.cycles < limit && cpu.cycles < end && !stopped) {
+		bounds.end = to;
+		while (cpu.cycles < bounds.limit && cpu.cycles < bounds.end && !bounds.stopped) {
 			if (cpu.cycles >= idle.next) {
 				idle.look();
 				continue;
 			}
-			step();
+			// Up to the cycle from which the chip looks for a loop again.
+			decoded.run(bounds, idle);
 		}
 	};
 	/**
@@ -761,10 +727,10 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 	 */
 	const run = (untilCycle: number) => {
 		target = untilCycle;
-		limit = untilCycle;
-		while (cpu.cycles < limit && !stopped) {
+		bounds.limit = untilCycle;
+		while (cpu.cycles < bounds.limit && !bounds.stopped) {
 			runTo(cpu.cycles + ASK_CYCLES);
-			if (cpu.cycles < limit && !stopped && events.goOn?.() === false) {
+			if (cpu.cycles < bounds.limit && !bounds.stopped && events.goOn?.() === false) {
 				break;
 			}
 		}
@@ -811,10 +777,10 @@ export function makeChip(kind: BaseHalfBoardChipKind, clock: number, firmware: U
 		},
 		run,
 		stop: () => {
-			stopped = true;
+			bounds.stopped = true;
 		},
 		stopAt: (cycle: number) => {
-			limit = Math.min(target, cycle);
+			bounds.limit = Math.min(target, cycle);
 		},
 		// A serial receiver reads its pin at every moment while it is on (D175).
 		reading: () => ports.filter(port => port.usart.rxEnable).map(port => port.pins.in),

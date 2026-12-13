@@ -7,7 +7,9 @@
 // them and goes over the turns of a loop that changes nothing at once, and every event of the chip must come at the cycle
 // it comes at by avr8js's own steps, which run every instruction. This runner bundles
 // board-engine-src/test/boardSteps.entry.ts in memory twice, once as the engine is built and once with avr8js's own steps
-// (board-engine-src/test/boardStepsOwn.ts) in the place of board-engine-src/boardClock.ts, runs each case of the entry in
+// (board-engine-src/test/boardStepsOwn.ts) in the place of board-engine-src/boardClock.ts and avr8js's own decoding of
+// each instruction as it runs (board-engine-src/test/boardStepsInterpreted.ts) in the place of the program decoded once
+// (board-engine-src/boardDecoded.ts, D257), runs each case of the entry in
 // both, and asserts that both told the same events at the same cycles, and that a firmware that waits had most of its
 // cycles gone over.
 //
@@ -22,6 +24,7 @@ const started = performance.now();
 const source = path.join(import.meta.dirname, 'board-engine-src');
 const entryPath = path.join(source, 'test', 'boardSteps.entry.ts');
 const ownSteps = path.join(source, 'test', 'boardStepsOwn.ts');
+const ownInstructions = path.join(source, 'test', 'boardStepsInterpreted.ts');
 
 interface IEntry {
 	readonly STEPS_CASES: readonly { readonly name: string; readonly cycles: number; readonly waits?: boolean }[];
@@ -30,11 +33,12 @@ interface IEntry {
 	standingStill(): { readonly stuck: { readonly nanos: number; readonly alarms: number } | undefined; readonly nanos: number };
 }
 
-/** avr8js's own steps in the place of the engine's, for the chip of the engine and nothing else. */
+/** avr8js's own steps and instructions in the place of the engine's, for the chip of the engine and nothing else. */
 const own: Plugin = {
 	name: 'avr8js-own-steps',
 	setup(steps) {
 		steps.onResolve({ filter: /^\.\/boardClock\.js$/ }, args => path.basename(args.importer) === 'boardChip.ts' ? { path: ownSteps } : undefined);
+		steps.onResolve({ filter: /^\.\/boardDecoded\.js$/ }, args => path.basename(args.importer) === 'boardChip.ts' ? { path: ownInstructions } : undefined);
 	}
 };
 

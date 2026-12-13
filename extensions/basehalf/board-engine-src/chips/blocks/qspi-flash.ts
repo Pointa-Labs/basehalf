@@ -38,6 +38,8 @@ export class QSPIFlash {
   private writeEnabled = false;
   /** Whether it answers: a flash on the chip's pins with power. */
   present: boolean;
+  /** Told when an erase or a program changed its memory, from offset `from` up to `to` (D257). */
+  onChange?: (from: number, to: number) => void;
 
   /** The memory it holds, a power of two in bytes, or none for a flash that is not there. */
   constructor(readonly memory: Uint8Array) {
@@ -62,10 +64,12 @@ export class QSPIFlash {
       if (size) {
         const at = this.address & ~(size - 1) & (this.memory.length - 1);
         this.memory.fill(0xff, at, at + size);
+        this.onChange?.(at, Math.min(at + size, this.memory.length));
       }
     }
     if (this.present && this.writeEnabled && (command === CHIP_ERASE || command === CHIP_ERASE_OTHER)) {
       this.memory.fill(0xff);
+      this.onChange?.(0, this.memory.length);
     }
     if (command === PAGE_PROGRAM || command === SECTOR_ERASE || command === BLOCK_ERASE_32 || command === BLOCK_ERASE_64 || command === CHIP_ERASE || command === CHIP_ERASE_OTHER) {
       this.writeEnabled = false;
@@ -124,6 +128,7 @@ export class QSPIFlash {
           const at = (this.address & ~(PAGE - 1)) | ((this.address + n - 4) & (PAGE - 1));
           // Programming clears bits; only an erase sets them.
           this.memory[at & mask] &= out;
+          this.onChange?.(at & mask, (at & mask) + 1);
         }
         return 0xff;
       case SECTOR_ERASE:

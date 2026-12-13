@@ -142,7 +142,8 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D247](../decisions.md#d247--the-report-gives-the-voltage-of-each-net-a-parts-pin-is-on-new-2026-12-13),
 [D248](../decisions.md#d248--a-parts-mean-current-is-what-it-carried-by-the-states-own-exponential-new-2026-12-13),
 [D255](../decisions.md#d255--a-chip-goes-over-the-turns-of-a-loop-that-changes-nothing-at-once-and-ends-where-running-each-of-their-instructions-ends-to-the-bit-new-2026-12-13),
-[D256](../decisions.md#d256--a-parts-quantities-between-two-moments-are-its-laws-functions-of-time-a-films-and-a-regulators-heat-followed-by-its-closed-form-their-hottest-where-the-law-puts-it-new-2026-12-13)
+[D256](../decisions.md#d256--a-parts-quantities-between-two-moments-are-its-laws-functions-of-time-a-films-and-a-regulators-heat-followed-by-its-closed-form-their-hottest-where-the-law-puts-it-new-2026-12-13),
+[D257](../decisions.md#d257--a-chip-decodes-each-instruction-of-its-program-once-and-runs-it-as-decoding-it-each-time-runs-it-to-the-bit-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -5672,6 +5673,15 @@ report of a board without them is as above.
   over the turns of a loop in which nothing changes at once, and ends where
   running each of their instructions ends, to the bit
   ([how a run keeps up](#how-a-run-keeps-up)).
+- **A program decoded once** (D257): the engine's chip of an AVR decodes each
+  word of its program memory the first time it runs, by avr8js's own tests
+  in their order, and runs it as avr8js runs that word, line for line
+  (`boardDecoded.ts`); an RP2040's core does the same with each halfword of
+  its ROM and of its flash read in place, by its own tests, and decodes again
+  what an erase or a program of its flash changes
+  (`chips/armv6m/cortex-m0-decoded.ts`). Each instruction does what it does
+  decoded as it runs, to the bit
+  ([how a run keeps up](#how-a-run-keeps-up)).
 - **The RP2040 is run by BaseHalf's own code** (D208). It was taken from
   rp2040js 1.4.3 (MIT): the source of the tag `v1.4.3`, commit
   `a4068f7b65aafd313a9bf41c1256252f7a0df0c6`, of the repository npm's
@@ -5685,7 +5695,8 @@ report of a board without them is as above.
     with their cycles, its exceptions, its NVIC, its SysTick, and its system
     control block, reading and writing through a bus the chip gives it, with
     the chip's number of interrupts and the wait of each place of its memory
-    map; it knows no RP2040;
+    map, and its code in the regions the chip gives it decoded once (D257);
+    it knows no RP2040;
   - **the peripheral blocks** (`chips/blocks/`): each block of the RP2040 as
     the code of its registers and what it does: its UARTs, I2C, SPI, PWM,
     ADC, timer, SIO, pads, two banks of IO, clocks, PLLs, crystal
@@ -5811,6 +5822,35 @@ request gives the report it gave before, byte for byte:
   one that reads a timer's count, the ADC, a flag, or a serial port's
   register; and one of more than 1,024 instructions. An RP2040 runs every
   instruction of such a loop ([an RP2040](#an-rp2040)).
+- **A program decoded once** (D257). avr8js runs an instruction by reading
+  the word at the program counter and testing it against the masks of the
+  instruction set one after another, up to a hundred of them, at every
+  instruction it runs; the RP2040's core tests a halfword so against some
+  eighty. The engine's chip decodes each word the first time it runs, by
+  the same tests in the same order, into the kind of its instruction, its
+  registers, its constant, and where it goes after, kept in tables by its
+  address, and one function of the engine runs every chip's instructions
+  from those tables, so that the machine compiles it once for every chip a
+  process makes. A decoded instruction does what the instruction decoded as
+  it runs does, line for line: the same registers and flags by the same
+  expressions, a register that does something read and written through the
+  processor at the same moment, with the cycles counted by then, the same
+  loads and stores with the same waits, the same cycles, and the program
+  counter as the processor moves it, wrapped where it wraps it. An AVR's
+  step after an instruction (D192) is asked for only where the first event
+  of its list is due or an interrupt is pending and the status register
+  lets it be taken, as the step does nothing else. An AVR's program memory
+  does not change while it runs (avr8js runs SPM as no instruction), so it
+  is decoded once for good. An RP2040's core decodes its ROM and its flash
+  read in place, each a page of 1 KB as it first runs from it, and the same
+  decoded halfword serves each of the four windows the flash is read
+  through; an erase or a program of the flash drops what was decoded from
+  the bytes it changed and the instruction of two halfwords that ends in
+  them, which is decoded again when it next runs. The core decodes as it
+  runs it each instruction in its working memory, a function of its ROM
+  that the engine runs itself ([its boot ROM](#its-boot-rom)), the first
+  instruction after its interrupts changed, and an instruction that breaks,
+  that logs, or that is none of the core's.
 - **Every edge.** No wave is followed by its share of time over a span, and
   no edge is left out: a board whose waves the machine cannot follow runs
   slower than real time, every edge of it, and the view says how far
@@ -5898,10 +5938,10 @@ wave. In a profile of the printer printing, the chip is a fifth of the run
 now, and the world's physics, its geometry, and the circuit the rest.
 
 Measured on 2026-12-13 on the same machine with a load of 20 to 28 from
-other programs, and once more at 4, in Node through the commands, against the same runs with
-films and regulators followed in pieces each held at its mean heat,
-alternating, each twice or three times; each run's report the same, byte
-for byte (D256):
+other programs, and once more at 4, in Node through the commands, against
+the same runs with films and regulators followed in pieces each held at
+its mean heat, alternating, each twice or three times; each run's report
+the same, byte for byte (D256):
 
 | What runs | The run's time | Followed in pieces | By the closed form of the heat | Times as fast as real time now |
 | --- | --- | --- | --- | --- |
@@ -5917,6 +5957,38 @@ circuit a quarter. The same runs took the same time again at a load of
 the conveyor's board of 3 s took 1.78 s on 2026-11-30 and its world of
 7 s 3.14 s, and 5.06 s and 8.7 s before this measure; which of the
 decisions between added what has not been measured.
+
+Measured on 2026-12-13 on one machine (a load of 5 to 10 from other
+programs), in Node, the engine of the round's base and the engine with its
+programs decoded once alternating, each chip the first of its own process,
+the median of three (D257): the instructions a second of a loop that loads,
+stores, adds, compares, branches, and calls, run by the AVRs from cycle
+1,000,000 for 32 million cycles, and of the RP2040's firmware of its tests
+from 0.3 s of its time, 21,637,485 instructions:
+
+| Chip | Base | Decoded once |
+| --- | --- | --- |
+| ATmega328P | 43.7 M | 96.5 M |
+| ATmega328P, every instruction run | 42.7 M | 91.3 M |
+| ATmega2560 | 41.6 M | 82.7 M |
+| ATmega2560, every instruction run | 42.1 M | 79.1 M |
+| RP2040 | 30.3 M | 32.1 M |
+
+A loop of fifteen NOPs and an RJMP, every instruction run, takes 109 M a
+second on an ATmega328P decoded once: of a decoded instruction's time, the
+loop that reads its kind, the switch, the bounds read before it, and the
+check for its step after it are more than four fifths. The trial's conveyor
+board alone, 2 s with its key on and START pressed, takes 4.20 s before and
+4.14 s after, with the same report: its chip is a fifth of its run, and its
+circuit most of the rest. The test of a chip's steps takes 1.0 s both ways.
+
+With the heat of D256, the same day, through the commands, alternating
+twice: the conveyor's world of 7 s takes 6.03 s against 6.11 s before the
+programs were decoded once, its board of 3 s with the ramp 3.24 s against
+3.28 s, and the printer printing for 20 s 12.8 s against 13.5 s, each
+report the same, byte for byte, as are the 644 outputs of the Node suite of
+boards and worlds. The conveyor's chip spends its time in its steps and its
+timer's events at the wave's edges more than in its instructions.
 
 ### An RP2040
 
@@ -5954,6 +6026,14 @@ Run takes to start the board, which the blink shows:
   reading memory 18% (half of it fetching instructions), writing it 7%,
   finding the block of an address 5%, and the waits of its I/O 4%; the
   circuit, which changes only where a pin does, almost nothing.
+- **Its code decoded once** (D257): the firmware of the tests runs 30.3 M
+  instructions a second at the round's base and 32.1 M with the core's ROM
+  and flash decoded once ([how a run keeps up](#how-a-run-keeps-up)). Of
+  its 21.6 M instructions from 0.3 s to 0.5 s of its time, 5.1 M are in its
+  working memory, decoded as they run, and 0.34 M come first after its
+  interrupts changed; the run's own loop of them is some 23% of the time and
+  its bus some 20%. A loop of arithmetic alone in the flash, with no load or
+  store, ran 78 M a second decoded as it runs and 83 to 103 M decoded once.
 
 
 ## The laws it keeps
@@ -6028,6 +6108,13 @@ A row not yet kept is the next round's work, before any new part model
   and 2,700 on an ATmega2560, and each count in place in it is made one at
   a time, one every 21 cycles on the first and 11 on the second
   ([how a run keeps up](#how-a-run-keeps-up)).
+- An RP2040's code is decoded once only in its ROM and its flash read in
+  place (D257): an instruction in its working memory, where the SDK and
+  the Arduino core keep functions that must not wait for the flash, is
+  decoded as it runs, which in the firmware of its tests is a quarter of its
+  instructions. Its run's own loop, its clock's alarms, and its bus are
+  most of an RP2040's time, and decoding once took little of it away
+  ([an RP2040](#an-rp2040)).
 - A capacitor is carried exactly between the run's moments, and costs one
   more pass of a state's elimination for each capacitor, once for each
   structure of the state, and a closed form at each moment (D204): a
@@ -7433,6 +7520,32 @@ A row not yet kept is the next round's work, before any new part model
      7 s and on its board alone for 2 s, and a trial's printer printing in
      its world for 20 s; and the chip goes over more than half of the
      conveyor's cycles in its world.
+181. (D257) A chip that runs its program decoded once is, after every step,
+     the chip that decodes each instruction as it runs: an ATmega328P's and
+     an ATmega2560's program counter, cycles, and whole data space after each
+     instruction of the firmware of criteria 77 and 179 and of the trial's
+     conveyor, millions of instructions of each chip, and after each step of
+     4,096 cycles where they go over loops; an RP2040's registers, xPSR,
+     PRIMASK, stack pointers, modes, and cycles after each of three million
+     instructions of the firmware of its tests from its reset, and its
+     working memory after each microsecond; and a core whose flash is
+     programmed and erased while it runs from it, among the bytes changed
+     the second half of a BL on the next page of what was decoded, after
+     each instruction. Each tells the same events. So is a processor after
+     each of the 65,536 words of an AVR's instruction set, on a program
+     counter of 16 bits and on one of 22, and after each of the 65,536
+     halfwords of the Thumb instruction set, each run twice from random
+     registers, flags, and pointers, with hooks on the AVR's I/O that take
+     cycles and keep writes, a clock event and an interrupt due now and then,
+     and the RP2040 in thread and handler mode. A flag of one instruction
+     planted wrong, on either chip, a byte of SWAP or a flag of FMULSU, which
+     no firmware of the tests runs, REVSH or SXTH, and a change of the flash
+     that drops what was decoded from its bytes but not the BL that ends in
+     them, each fail it.
+182. (D257) The same request gives the same report, byte for byte, before
+     and after the chips' programs were decoded once: the 644 runs of
+     `basehalf --board` and `basehalf --world` that the tests of boards and
+     worlds make.
 
 ## Verification
 
@@ -7792,6 +7905,29 @@ A row not yet kept is the next round's work, before any new part model
   name taken out, run under the tests of boards and worlds once as built
   and once with every instruction run: 644 runs, 330 of worlds and 314 of
   boards, 206 of them with a chip, the same to the byte.
+- A program decoded once (D257): `npm run basehalf:test-board-steps` runs
+  `extensions/basehalf/test.boardLockstep.mts` after the test of a chip's
+  steps, whose reference runs avr8js's instructions as they are decoded
+  (`board-engine-src/test/boardStepsInterpreted.ts`). It bundles the
+  engine's chips twice, as built and with the instructions decoded as they
+  run (`board-engine-src/test/cortexM0Interpreted.ts` in the place of the
+  RP2040's decoded code), and steps the two side by side for criterion 181:
+  the firmware of criteria 77 and 179 and the conveyor on the ATmega328P and
+  the ATmega2560, each instruction or 4,096 cycles at a time, 4,514,353 and
+  2,832,416 instructions; the RP2040's firmware of its tests, 3,000,038
+  instructions from its reset, 12 cycles of its crystal at a time; and a
+  program of 4 KB run from the flash that programs and erases the flash it
+  runs from, with a BL across the boundary of two pages whose second half
+  it changes; then every word of an AVR's instruction set, 262,150 in all,
+  and every halfword of the Thumb instruction set, 131,074, each from a
+  random state (`openWords` and `openHalfwords` in
+  `board-engine-src/test/boardLockstep.entry.ts`), the AVR's on program
+  counters of 16 and 22 bits. A carry of CPI and one of LSLS planted wrong,
+  a byte of SWAP, a flag of FMULSU, REVSH and SXTH each planted wrong, and a
+  change of the flash that drops its own halfwords but not the one before
+  them, each fail it. Criterion 182 by the copy of the build's two commands of D255,
+  run under the tests of boards and worlds on this round's base and on its
+  code: 644 runs, the same to the byte.
 - The copper and its current, and a MOSFET's heat (D191): unit tests of the
   width a current needs against the equation worked by hand (criterion
   80); of the measure on copper written by hand (criterion 82); of the

@@ -28,9 +28,9 @@ assembly, and in D212 its watchdog, its clock, and its USB controller: a
 patch of each would be most of the file. So the code is here, in
 rp2040js's style of two spaces, and each file BaseHalf changed says so at its
 top, with what changed; a file without such a line is rp2040js's as it was.
-BaseHalf's own files here (`rp2040/description.ts`, `rp2040/rom-floats.ts`,
-`blocks/qspi-flash.ts`, `blocks/vreg.ts`, `blocks/usb/host.ts`) carry
-BaseHalf's header. The folder
+BaseHalf's own files here (`armv6m/cortex-m0-decoded.ts`,
+`rp2040/description.ts`, `rp2040/rom-floats.ts`, `blocks/qspi-flash.ts`,
+`blocks/vreg.ts`, `blocks/usb/host.ts`) carry BaseHalf's header. The folder
 is left out of the checks of the repository's style (indentation, headers,
 ESLint, and the formatter, `build/filters.ts` and `.eslint-ignore`) and is
 type-checked with the engine (`npx tsc -p
@@ -41,7 +41,7 @@ false` for rp2040js's fields.
 
 | Folder | What it is |
 | --- | --- |
-| `armv6m/` | The ARMv6-M core, the Cortex-M0+: `cortex-m0-core.ts`, its instructions with their cycles and its exceptions, and `ppb.ts`, its private peripheral bus (the NVIC, SysTick, and the system control block). It reaches memory through the bus a chip gives it (`IArmv6mBus`), with the chip's number of interrupts and the wait of each place of its map, and knows no RP2040: the next chip of this core takes it as it is. |
+| `armv6m/` | The ARMv6-M core, the Cortex-M0+: `cortex-m0-core.ts`, its instructions with their cycles and its exceptions; `cortex-m0-decoded.ts`, BaseHalf's, which runs the instructions of the regions of code a chip gives it (its ROM and its flash read in place) decoded once, as `cortex-m0-core.ts` runs them, and decodes again what the chip says changed (D257); and `ppb.ts`, its private peripheral bus (the NVIC, SysTick, and the system control block). It reaches memory through the bus a chip gives it (`IArmv6mBus`), with the chip's number of interrupts and the wait of each place of its map, and knows no RP2040: the next chip of this core takes it as it is. |
 | `blocks/` | The RP2040's peripheral blocks, each the code of its registers and what it does: UART, I2C, SPI, PWM, ADC, timer, SIO, pads, the banks of IO, clocks, PLL, crystal oscillator, DMA, PIO, USB, watchdog, RTC, SSI, and the rest; BaseHalf's flash on the QSPI pins (`qspi-flash.ts`) and the regulator and chip reset (`vreg.ts`); and BaseHalf's own host of the USB device (`usb/host.ts`, D212), which enumerates it in a host's time, reads its descriptors, opens its CDC port, and polls its HID interfaces. |
 | `rp2040/` | The RP2040: `description.ts`, the chip as data (its memory map with the wait of each place, which block is at which address with its interrupt and DMA requests, its pins and the functions of each, its pads at reset, and its clocks at reset, by R, Raspberry Pi Ltd's RP2040 Datasheet, release 13); `irq.ts`, the numbers of its interrupts; `rp2040.ts`, the chip assembled from them; `bootrom.ts`, its boot ROM; and `rom-floats.ts`, BaseHalf's floating point in the ROM's tables. |
 | `clock/` | The clock that counts the chip's time in nanoseconds, with its alarms, which says when the next is due. |
@@ -73,5 +73,7 @@ function of that entry, by R section 2.8.3.2, Tables 170 and 171.
 
 Compare each file with the file of rp2040js 1.4.3 it came from (a changed
 file's first line names it; an unchanged one has its name), take what the
-later version changed into the file here, and keep BaseHalf's changes; then
-run the tests of the RP2040 and the board steps.
+later version changed into the file here, and keep BaseHalf's changes; a
+change of the core's instructions is made in `armv6m/cortex-m0-decoded.ts`
+too, test by test. Then run the tests of the RP2040 and the board steps,
+which step the decoded code beside the core's own.
