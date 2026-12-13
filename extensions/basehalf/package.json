@@ -17,7 +17,7 @@
 	"scripts": {
 		"test:canvas-markdown-inline": "node test.canvasMarkdownInlineCommands.mts",
 		"test:markdown-rich-formats": "node test.markdownRichFormats.mts",
-		"test:board-steps": "node test.boardSteps.mts"
+		"test:board-steps": "node test.boardSteps.mts && node test.boardLockstep.mts"
 	},
 	"devDependencies": {
 		"@tscircuit/capacity-autorouter": "0.0.1169",

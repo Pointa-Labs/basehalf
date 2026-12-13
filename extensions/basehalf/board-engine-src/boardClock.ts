@@ -59,7 +59,12 @@ const POOL = 10;
 export interface IBaseHalfBoardClock {
 	/** Makes the counts of these timers in place from now on, where nothing falls in them. */
 	keep(timers: readonly AVRTimer[]): void;
-	/** A step of the processor after an instruction, as avr8js's `tick`: the first event of the list, if it is due, and then an interrupt. */
+	/**
+	 * A step of the processor after an instruction, as avr8js's `tick`: the
+	 * first event of the list, if it is due, and then an interrupt, if one is
+	 * pending and the status register lets it be taken. It does nothing else,
+	 * and a program decoded once does not ask for it where neither is (D257).
+	 */
 	tick(): void;
 	/**
 	 * How many times the chip did anything but run its instructions and make

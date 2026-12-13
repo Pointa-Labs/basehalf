@@ -15610,3 +15610,70 @@ board alone, 2 s, 4.21 against 4.10; the printer printing, 20 s, 17.75 against 1
 6.65, 85.5% of its cycles gone over. In a profile of that z axis after, the physics of its slide at rest is more than
 half of the run and the chip a sixth; of the printer printing, the chip a fifth, the geometry a third, the physics and
 the circuit a sixth each. The physics of bodies at rest is the next of a long run's costs.
+
+## D257 — A chip decodes each instruction of its program once, and runs it as decoding it each time runs it, to the bit (NEW, 2026-12-13)
+
+**Asked.** To make a chip run its firmware several times faster with every result the same to the bit: each instruction
+decoded once into a table by its address, the AVR first and then the ARMv6-M core in its ROM and flash, with its cycles,
+flags, hooks in their order, the return of a 22-bit program counter, SPM, the flash written while it runs, and the
+steps, events, and interrupts between instructions as they were; compiled blocks only where the dispatch is shown to be
+a large share; `everyInstruction` still running every instruction.
+
+**Found.** avr8js runs an instruction by testing the word at the program counter against the masks of the instruction
+set one after another, up to a hundred of them, at every instruction, and the RP2040's core tests a halfword so against
+some eighty. A busy loop ran 43.7 M instructions a second on an ATmega328P, 41.6 M on an ATmega2560, and the RP2040's
+firmware of its tests 30.3 M. The engine's step after each AVR instruction (D192) was called for every one, though it
+does something only where the first event of the list is due or an interrupt is pending and let be taken. A function
+made for each chip as a closure ran fast only for the first chip a process made: the machine specializes it to that
+chip's context, and the chips after ran slower than before. Of the RP2040's 21.6 M instructions from 0.3 s to 0.5 s of
+its time, 5.1 M run from its working memory, where the SDK and the Arduino core keep functions that must not wait for the
+flash; the run's own loop of instructions took some 23% of its time and its bus some 20%, and a loop of arithmetic alone
+ran 78 M a second decoded as it runs and 83 to 103 M decoded once: the RP2040's dispatch is no large share.
+
+**Decision.**
+- `boardDecoded.ts` decodes each word of an AVR's program memory the first time it runs, by avr8js's tests in their
+  order, into the kind of its instruction, its registers, its constant, its bits, and where a skip goes, kept in typed
+  arrays by its address. One function of the module runs every chip's instructions from its tables, a case for each
+  kind that is avr8js's own lines: the same registers and memory in the same order, each hook read and written through
+  the processor at the same moment with the cycles counted by then, a hook's cycles added after it, the same flags by
+  the same expressions, the same cycles, the program counter wrapped where avr8js wraps it, and the return of a 22-bit
+  program counter to an address whose lower 16 bits are 0 put right in RET and RETI. A word outside the program memory,
+  or whose following word would be past its end, is run by `avrInstruction` itself. The program memory does not change
+  while the chip runs (avr8js runs SPM as no instruction), so it is decoded once for good.
+- The step after an AVR instruction is asked for only where the first event of the list is due or an interrupt is
+  pending and the status register lets it be taken; `tick` does nothing else.
+- `chips/armv6m/cortex-m0-decoded.ts` decodes the RP2040's ROM and its flash read in place, a page of 1 KB at a time as
+  the core first runs from it, by the core's own tests in their order, and the same halfword serves each of the four
+  windows the flash is read through. Its cases are the core's own lines, with the program counter as it stands at run
+  time. An erase or a program of the flash, which the QSPI flash now tells, drops what was decoded from the bytes it
+  changed and the instruction of two halfwords that ends in them. The core runs as before an instruction in its working
+  memory, one of the ROM's functions that the engine runs itself, the first after its interrupts changed, a BKPT, a UDF,
+  a YIELD, an instruction the core does not know, and one of two halfwords at the last halfword of a region.
+- The chip's run keeps its bounds and state in one object of its own, so the module's function serves each chip alike.
+- `everyInstruction` runs each decoded instruction with its step, and goes over no loop (D255).
+- Not done: compiled blocks, and decoding the RP2040's working memory. A loop of fifteen NOPs and an RJMP, every
+  instruction run, takes 109 M a second on an ATmega328P decoded once: the loop that reads a kind, the switch, the bounds
+  read before each instruction, and the check for its step after are more than four fifths of a decoded AVR
+  instruction's time, which only blocks of several instructions with their bounds and steps checked once would take
+  away. The window's board engine runs in a worker under a policy that lets code be made at run time, so such blocks
+  could run there. On the RP2040, the run loop, the clock's alarms, and the bus are the larger part.
+
+**Checked.** `test.boardLockstep.mts`, which `npm run basehalf:test-board-steps` runs after the test of a chip's steps,
+bundles the engine's chips as built and with each instruction decoded as it runs, and steps both side by side: the
+firmware of criteria 77 and 179 and the trial's conveyor on the ATmega328P and the ATmega2560, 4,514,353 and 2,832,416
+instructions, each instruction or 4,096 cycles at a time where loops are gone over, the program counter, cycles, cycles
+gone over, data space, and events the same after each step; the RP2040's firmware of its tests, 3,000,038 instructions
+from its reset, its core the same after each instruction and its working memory after each microsecond; a program run
+from a flash of 4 KB that programs the second half of a BL on the next page of what was decoded, then erases and writes
+itself again, the same after each of 3,000 instructions; and every word of an AVR's instruction set on program counters
+of 16 and 22 bits and every halfword of the Thumb instruction set, twice each from random states, with hooks on the
+AVR's I/O that take cycles and keep writes and clock events and interrupts due now and then: 262,150 and 131,074, the
+same after each. The test of a chip's steps, whose reference now runs avr8js's instructions as they are decoded, passes.
+Planted faults: a carry of CPI and of LSLS, a byte of SWAP, a flag of FMULSU, REVSH and SXTH, and a change of the flash
+that drops its own halfwords but not the one before them, each fail the test. The tests of boards and worlds, 509, pass,
+and through a copy of the two commands that writes each output, run on this round's base and on its code, their 644
+runs are the same to the byte. Measured on one machine, each chip the first of its own process, base and decoded
+alternating, the median of three: the busy loop on an ATmega328P 43.7 against 96.5 M instructions a second, every
+instruction run 42.7 against 91.3; on an ATmega2560 41.6 against 82.7, and 42.1 against 79.1; the RP2040's firmware
+30.3 against 32.1. The trial's conveyor board alone, 2 s, 4.20 s against 4.14 s with the same report: its chip is a
+fifth of the run and its circuit most of the rest. The test of a chip's steps, 1.0 s both ways.
