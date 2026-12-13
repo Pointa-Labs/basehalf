@@ -140,10 +140,11 @@ suite('BaseHalf boards: a regulator\'s junction follows its heat over time (D241
 			found.push(...currents.ended(0.1));
 			return [found.map(finding => [finding.kind, finding.where]), currents.report(0.1).parts?.['U1'].junction];
 		};
-		// Held at its mean over the run's 0.1 s, the start's 0.16 J would have warmed it a few degrees and found nothing; followed in
-		// pieces it passes 125 degrees within its first 1.2 ms and is at 135 at its hottest, in both.
+		// Held at its mean over the run's 0.1 s, the start's 0.16 J would have warmed it a few degrees and found nothing; followed by
+		// the closed form of its heat (D256) it passes 125 degrees within its first 1.2 ms and is at 133 at its hottest, in both, as a
+		// fine stepping of its law finds it: 132.80 at 1.75 ms. Followed in pieces, each held at its mean heat, it was 135.
 		const sparse = capacitor([0]);
 		const dense = capacitor(Array.from({ length: 100 }, (_, index) => index / 1000));
-		assert.deepStrictEqual([sparse, dense], [[[['over rating', 'U1']], 135], [[['over rating', 'U1']], 135]]);
+		assert.deepStrictEqual([sparse, dense], [[[['over rating', 'U1']], 133], [[['over rating', 'U1']], 133]]);
 	});
 });

@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { BaseHalfBoardDcElement, IBaseHalfBoardDcSolution, baseHalfBoardDcResponse, baseHalfBoardDcSourceResponse } from './basehalfBoardDc.js';
+import { BaseHalfBoardExponentialsBuilder, IBaseHalfBoardExponentials } from './basehalfBoardExponentials.js';
 
 /**
  * The capacitors and the windings of a board's run, carried in one linear
@@ -544,6 +545,60 @@ export function baseHalfBoardStateAfter(ways: IBaseHalfBoardStateWays, rest: Flo
 		groupAfter(group, rest, from, time, x, drive);
 	}
 	return { x, drive };
+}
+
+/**
+ * Each member's drive after a time from a state's start as a sum of
+ * exponentials of that time (D256), the same function as the drive
+ * `baseHalfBoardStateAfter` gives at each time: a member alone by its time
+ * constant, a group of two or more by its modes, H^-1 V e^(L t) V^-1 times
+ * how far its members stood from rest (D211). Nothing where a group of two or
+ * more has no modes, which goes by the exponential of its matrix instead.
+ */
+export function baseHalfBoardStateDriveExponentials(ways: IBaseHalfBoardStateWays, rest: Float64Array, from: Float64Array): (IBaseHalfBoardExponentials | undefined)[] | undefined {
+	const drives: (IBaseHalfBoardExponentials | undefined)[] = new Array(from.length).fill(undefined);
+	for (const group of ways.groups) {
+		const n = group.members.length;
+		if (n === 1) {
+			const k = group.members[0];
+			if (Number.isNaN(rest[k]) || from[k] === rest[k]) {
+				continue;
+			}
+			const one = new BaseHalfBoardExponentialsBuilder();
+			one.add((from[k] - rest[k]) / group.h[0], 0, -1 / group.tau, 0);
+			drives[k] = one.build();
+			continue;
+		}
+		const modes = modesOf(group);
+		if (!modes) {
+			return undefined;
+		}
+		// s = V^-1 times how far the members stood from rest, each mode's share.
+		const sRe = new Float64Array(n), sIm = new Float64Array(n);
+		for (let j = 0; j < n; j++) {
+			for (let c = 0; c < n; c++) {
+				const k = group.members[c];
+				const away = Number.isNaN(rest[k]) ? 0 : from[k] - rest[k];
+				sRe[j] += modes.iRe[j * n + c] * away;
+				sIm[j] += modes.iIm[j * n + c] * away;
+			}
+		}
+		for (let r = 0; r < n; r++) {
+			const one = new BaseHalfBoardExponentialsBuilder();
+			for (let j = 0; j < n; j++) {
+				// (H^-1 V)_rj s_j at the mode's rate.
+				let wRe = 0, wIm = 0;
+				for (let c = 0; c < n; c++) {
+					const h = group.inverse![r * n + c];
+					wRe += h * modes.vRe[c * n + j];
+					wIm += h * modes.vIm[c * n + j];
+				}
+				one.add(wRe * sRe[j] - wIm * sIm[j], wRe * sIm[j] + wIm * sRe[j], modes.re[j], modes.im[j]);
+			}
+			drives[group.members[r]] = one.build();
+		}
+	}
+	return drives;
 }
 
 /** A group's members and their drives after a time from a state's start, written into `x` and `drive` at their places. */

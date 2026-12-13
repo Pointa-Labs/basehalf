@@ -9,12 +9,13 @@ import { BASEHALF_BOARD_BRIDGE, BASEHALF_BOARD_MOSFET, BASEHALF_BOARD_SERVO_TURN
 import { BASEHALF_BOARD_CHIP_SUPPLY, BaseHalfBoardChipKind, BaseHalfBoardModel, BaseHalfBoardPartFigures, BaseHalfBoardPinState, IBaseHalfBoardCircuit, IBaseHalfBoardCircuitPart, IBaseHalfBoardCircuitState, IBaseHalfBoardElectrical, baseHalfBoardBridgeChannels, baseHalfBoardContact, baseHalfBoardLoneNode, baseHalfBoardSupplyPins, baseHalfBoardSupplyVolts } from './basehalfBoardCircuit.js';
 import { BASEHALF_BOARD_GROUND, BaseHalfBoardDcElement, BaseHalfBoardDcMode, BaseHalfBoardDcPlans, IBaseHalfBoardDcSolution, IBaseHalfBoardDcVolts, baseHalfBoardDcContradicted, baseHalfBoardDcLines, solveBaseHalfBoardDc, baseHalfBoardDcOver } from './basehalfBoardDc.js';
 import { BASEHALF_BOARD_DIODE, baseHalfBoardDiodeCurve, baseHalfBoardSaturationCurve } from './basehalfBoardDiode.js';
-import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateBound, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateMean, baseHalfBoardStateShortest, baseHalfBoardStateMemberWeights, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
+import { IBaseHalfBoardCapacitor, IBaseHalfBoardCapacitorUnit, IBaseHalfBoardStateWays, IBaseHalfBoardStateWinding, baseHalfBoardCapacitorUnits, baseHalfBoardStateAfter, baseHalfBoardStateDriveExponentials, baseHalfBoardStateBound, baseHalfBoardStateCrossing, baseHalfBoardStateEnter, baseHalfBoardStateImpedance, baseHalfBoardStateIntegral, baseHalfBoardStateMean, baseHalfBoardStateShortest, baseHalfBoardStateMemberWeights, baseHalfBoardStateRest, baseHalfBoardStateSquare, baseHalfBoardStateWays } from './basehalfBoardCapacitors.js';
 import { BASEHALF_BOARD_CHIP_RUN_VOLTS } from './basehalfBoardPower.js';
 import { IBaseHalfBoardFreewheel, IBaseHalfBoardFreewheelCarrier, IBaseHalfBoardFreewheelWay, baseHalfBoardFreewheelAfter, baseHalfBoardFreewheelVolts, baseHalfBoardFreewheelWay } from './basehalfBoardWinding.js';
 import { baseHalfBoardHeaterFigures, baseHalfBoardThermistorOhms } from './basehalfBoardHeat.js';
 import { BaseHalfBoardMosfetHeat, IBaseHalfBoardMosfetFigures, IBaseHalfBoardMosfetMoment } from './basehalfBoardMosfetHeat.js';
 import { BaseHalfBoardJunctions, IBaseHalfBoardJunctionFigures } from './basehalfBoardJunction.js';
+import { BaseHalfBoardExponentialsBuilder, IBaseHalfBoardExponentials, baseHalfBoardConstant, baseHalfBoardExponentialsProduct } from './basehalfBoardExponentials.js';
 import { BaseHalfBoardSurges, IBaseHalfBoardSurgePulse, IBaseHalfBoardSurgeRating, baseHalfBoardHalfSineSquare, baseHalfBoardIntegral } from './basehalfBoardSurge.js';
 import { BaseHalfBoardCopperHold, IBaseHalfBoardCopperAt, baseHalfBoardCopperCarriesMore } from './basehalfBoardCopperCurrent.js';
 import { BASEHALF_BOARD_AMBIENT, BASEHALF_BOARD_BUTTON_OHMS, BASEHALF_BOARD_CHIP_FIGURES, BASEHALF_BOARD_CHIP_VOLTS_UNKNOWN, BASEHALF_BOARD_LIGHT_AT, BASEHALF_BOARD_LIGHT_LIT, BASEHALF_BOARD_PACKAGE_NETWORK_THERMAL, BASEHALF_BOARD_PACKAGE_THERMAL, BASEHALF_BOARD_RESISTOR_AIR, BASEHALF_BOARD_RESISTOR_FILM, BASEHALF_BOARD_RESISTOR_NETWORKS, BASEHALF_BOARD_RESISTOR_WATTS, BASEHALF_BOARD_SMALL_PART_AMPS, BASEHALF_BOARD_SMALL_PART_OUTPUT_OHMS, IBaseHalfBoardChipFigures, baseHalfBoardAtSupply, baseHalfBoardGroupPins, baseHalfBoardGroupWords, baseHalfBoardLeastSupply, baseHalfBoardLightCurve, baseHalfBoardLightVolts, baseHalfBoardMostClock, baseHalfBoardOwnOhms, baseHalfBoardRegulatorWatts } from './basehalfBoardRatings.js';
@@ -496,6 +497,12 @@ function megahertz(hertz: number): string {
 	return `${Number((hertz / 1e6).toPrecision(6))} MHz`;
 }
 
+/** Each member's drive in a state as a sum of exponentials, and each part's heat by them, kept as they are worked out (D256). */
+interface IDrives {
+	readonly drives: readonly (IBaseHalfBoardExponentials | undefined)[];
+	readonly watts: Map<string, IBaseHalfBoardExponentials | null>;
+}
+
 /** A list of names in words: "R3", "R3 and R5", "R3, R5, and R6". */
 function listed(names: readonly string[]): string {
 	return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`;
@@ -672,6 +679,10 @@ export class BaseHalfBoardCurrents {
 	private readonly junctions: BaseHalfBoardJunctions;
 	/** The chip resistors whose film follows their heat over time by their size's curve of a single pulse (D242). */
 	private readonly films: BaseHalfBoardJunctions;
+	/** Whether a member's drive moves each resistor, by the ways of a state, which are worked out once for each plan (D256). */
+	private readonly resistorsMoved = new WeakMap<IBaseHalfBoardStateWays, Map<string, boolean>>();
+	/** The drives of the state the run is in as sums of exponentials, for the state and where it began (D256). */
+	private drivesKept: { readonly state: IState; readonly at: number; readonly from: Float64Array; readonly kept: IDrives | undefined } | undefined;
 	/** Where each resistor and regulator is among a state's elements. */
 	private readonly indices = new WeakMap<IState, Map<string, number>>();
 
@@ -2235,12 +2246,20 @@ export class BaseHalfBoardCurrents {
 				continue;
 			}
 			let passed: number | undefined, watts = 0;
-			for (const [begin, end] of this.heatPieces(state, from, at, this.junctions.shortest(part))) {
-				const piece = this.regulatorHeat(state, part, begin, end) / (end - begin);
-				const now = this.junctions.follow(part, piece, end);
-				if (now !== undefined && passed === undefined) {
-					passed = now;
-					watts = piece;
+			// By the closed form of its heat where the state's drives have one (D256), else in pieces each held at its mean (D241).
+			const exactly = state?.dynamics && from >= this.statesAt ? this.regulatorWatts(state, part) : undefined;
+			if (exactly) {
+				const followed = this.junctions.followExactly(part, exactly, this.statesAt, at);
+				passed = followed?.passed;
+				watts = followed?.watts ?? 0;
+			} else {
+				for (const [begin, end] of this.heatPieces(state, from, at, this.junctions.shortest(part))) {
+					const piece = this.regulatorHeat(state, part, begin, end) / (end - begin);
+					const now = this.junctions.follow(part, piece, end);
+					if (now !== undefined && passed === undefined) {
+						passed = now;
+						watts = piece;
+					}
 				}
 			}
 			if (passed === undefined) {
@@ -2294,12 +2313,20 @@ export class BaseHalfBoardCurrents {
 				continue;
 			}
 			let passed: number | undefined, watts = 0;
-			for (const [begin, end] of this.heatPieces(state, from, at, this.films.shortest(part))) {
-				const piece = this.resistorHeat(state, part, begin, end) / (end - begin);
-				const now = this.films.follow(part, piece, end);
-				if (now !== undefined && passed === undefined) {
-					passed = now;
-					watts = piece;
+			// By the closed form of its heat where the state's drives have one (D256), else in pieces each held at its mean (D242).
+			const exactly = state?.dynamics && from >= this.statesAt ? this.resistorWatts(state, part) : undefined;
+			if (exactly) {
+				const followed = this.films.followExactly(part, exactly, this.statesAt, at);
+				passed = followed?.passed;
+				watts = followed?.watts ?? 0;
+			} else {
+				for (const [begin, end] of this.heatPieces(state, from, at, this.films.shortest(part))) {
+					const piece = this.resistorHeat(state, part, begin, end) / (end - begin);
+					const now = this.films.follow(part, piece, end);
+					if (now !== undefined && passed === undefined) {
+						passed = now;
+						watts = piece;
+					}
 				}
 			}
 			const figures = this.electrical.parts.get(part);
@@ -2335,6 +2362,198 @@ export class BaseHalfBoardCurrents {
 			this.indices.set(state, indices);
 		}
 		return indices.get(`${role}|${part}`) ?? -1;
+	}
+
+	/**
+	 * The heat a resistor turns its current into at each time since the state
+	 * the run is in began, as a sum of exponentials (D256): the square of the
+	 * voltage across it over its resistance, each node's voltage its rest and
+	 * its answer to each member's drive. Kept for the state and where it
+	 * began; nothing where a group of its members has no modes.
+	 */
+	private resistorWatts(state: IState, part: string): IBaseHalfBoardExponentials | undefined {
+		// A resistor that no member's drive moves holds its heat through the state, which needs none of the drives (D256).
+		if (!this.movedBy(state, part)) {
+			return this.restWatts(state, part);
+		}
+		const drives = this.drivesOf(state);
+		if (!drives) {
+			return undefined;
+		}
+		let watts = drives.watts.get(part);
+		if (watts === undefined) {
+			watts = this.squaredOverOhms(state, part, drives.drives);
+			drives.watts.set(part, watts);
+		}
+		return watts ?? undefined;
+	}
+
+	/**
+	 * The heat a regulator turns its drop and its own current into at each
+	 * time since the state the run is in began, as a sum of exponentials
+	 * (D256): (Vin - Vout) I + (Vin - ground) times its quiescent current, each
+	 * voltage and its current its rest and its answer to each member's drive.
+	 * Kept for the state and where it began; nothing where a group of its
+	 * members has no modes.
+	 */
+	private regulatorWatts(state: IState, part: string): IBaseHalfBoardExponentials | undefined {
+		const drives = this.drivesOf(state);
+		if (!drives) {
+			return undefined;
+		}
+		const key = `regulator|${part}`;
+		let watts = drives.watts.get(key);
+		if (watts === undefined) {
+			watts = this.regulatorWattsOf(state, part, drives.drives);
+			drives.watts.set(key, watts);
+		}
+		return watts ?? undefined;
+	}
+
+	private regulatorWattsOf(state: IState, part: string, drives: readonly (IBaseHalfBoardExponentials | undefined)[]): IBaseHalfBoardExponentials {
+		if (!state.supplies || !state.placed || !state.amps || !state.modes) {
+			return baseHalfBoardConstant(0);
+		}
+		const index = this.placedIndex(state, 'regulator', part);
+		const element = index >= 0 ? state.placed[index].element : undefined;
+		if (!element || element.is !== 'regulator' || state.modes[index] === 'off') {
+			return baseHalfBoardConstant(0);
+		}
+		const ways = state.dynamics!.ways;
+		// A node's voltage as `voltOf` gives it: nothing where it has no rest, else its rest and what moves it.
+		const volt = (node: string, into: BaseHalfBoardExponentialsBuilder, sign: number) => {
+			const rest = state.volts.get(node);
+			if (rest === undefined) {
+				return;
+			}
+			into.addConstant(sign * rest);
+			const place = ways.nodes.get(node);
+			if (place === undefined) {
+				return;
+			}
+			for (let member = 0; member < drives.length; member++) {
+				const volts = ways.volts[member];
+				const drive = drives[member];
+				if (volts && drive) {
+					into.addScaled(drive, sign * volts[place]);
+				}
+			}
+		};
+		const drop = new BaseHalfBoardExponentialsBuilder();
+		volt(element.vin, drop, 1);
+		volt(element.vout, drop, -1);
+		// Its current at rest and its answer to each member's drive, as `currentsAt` gives it.
+		const amps = new BaseHalfBoardExponentialsBuilder(state.amps[index]);
+		for (let member = 0; member < drives.length; member++) {
+			const answer = ways.amps[member];
+			const drive = drives[member];
+			if (answer && drive && answer[index] !== 0) {
+				amps.addScaled(drive, answer[index]);
+			}
+		}
+		const own = new BaseHalfBoardExponentialsBuilder();
+		volt(element.vin, own, element.quiescent);
+		volt(element.gnd, own, -element.quiescent);
+		const watts = new BaseHalfBoardExponentialsBuilder();
+		watts.addScaled(baseHalfBoardExponentialsProduct(drop.build(), amps.build()), 1);
+		watts.addScaled(own.build(), 1);
+		return watts.build();
+	}
+
+	/** Whether any member's drive moves the voltage across a resistor in the ways of a state, kept for the ways. */
+	private movedBy(state: IState, part: string): boolean {
+		const ways = state.dynamics!.ways;
+		let moved = this.resistorsMoved.get(ways);
+		if (!moved) {
+			moved = new Map();
+			this.resistorsMoved.set(ways, moved);
+		}
+		let is = moved.get(part);
+		if (is === undefined) {
+			is = false;
+			const index = state.placed ? this.placedIndex(state, 'resistor', part) : -1;
+			const element = index >= 0 ? state.placed![index].element : undefined;
+			if (element?.is === 'resistor') {
+				const a = ways.nodes.get(element.a), b = ways.nodes.get(element.b);
+				for (const volts of ways.volts) {
+					if (volts && ((a !== undefined && volts[a] !== 0) || (b !== undefined && volts[b] !== 0))) {
+						is = true;
+						break;
+					}
+				}
+			}
+			moved.set(part, is);
+		}
+		return is;
+	}
+
+	/** A resistor's heat in a state whose drives do not move it: the square of the voltage across it at rest over its resistance. */
+	private restWatts(state: IState, part: string): IBaseHalfBoardExponentials {
+		if (!state.supplies || !state.placed || !state.amps) {
+			return baseHalfBoardConstant(0);
+		}
+		const index = this.placedIndex(state, 'resistor', part);
+		const element = index >= 0 ? state.placed[index].element : undefined;
+		if (!element || element.is !== 'resistor' || !(element.ohms > 0)) {
+			return baseHalfBoardConstant(0);
+		}
+		const across = (state.volts.get(element.a) ?? 0) - (state.volts.get(element.b) ?? 0);
+		return baseHalfBoardConstant(across * across / element.ohms);
+	}
+
+	private squaredOverOhms(state: IState, part: string, drives: readonly (IBaseHalfBoardExponentials | undefined)[]): IBaseHalfBoardExponentials | null {
+		if (!state.supplies || !state.placed || !state.amps) {
+			return baseHalfBoardConstant(0);
+		}
+		const index = this.placedIndex(state, 'resistor', part);
+		const element = index >= 0 ? state.placed[index].element : undefined;
+		if (!element || element.is !== 'resistor' || !(element.ohms > 0)) {
+			return baseHalfBoardConstant(0);
+		}
+		const ways = state.dynamics!.ways;
+		// The voltage across it, as `voltOf` gives each end: nothing where its node has no rest, else its rest and what moves it.
+		const across = new BaseHalfBoardExponentialsBuilder();
+		const end = (node: string, sign: number) => {
+			const rest = state.volts.get(node);
+			if (rest === undefined) {
+				return;
+			}
+			across.addConstant(sign * rest);
+			const place = ways.nodes.get(node);
+			if (place === undefined) {
+				return;
+			}
+			for (let member = 0; member < drives.length; member++) {
+				const volts = ways.volts[member];
+				const drive = drives[member];
+				if (volts && drive) {
+					across.addScaled(drive, sign * volts[place]);
+				}
+			}
+		};
+		end(element.a, 1);
+		end(element.b, -1);
+		const volts = across.build();
+		if (volts.re.length === 0) {
+			return baseHalfBoardConstant(volts.constant * volts.constant / element.ohms);
+		}
+		const square = baseHalfBoardExponentialsProduct(volts, volts);
+		const watts = new BaseHalfBoardExponentialsBuilder();
+		watts.addScaled(square, 1 / element.ohms);
+		return watts.build();
+	}
+
+	/** Each member's drive in the state the run is in as sums of exponentials, kept while the state and where it began stay. */
+	private drivesOf(state: IState): IDrives | undefined {
+		const known = this.drivesKept;
+		if (known && known.state === state && known.at === this.statesAt && known.from.length === this.stateFrom.length && known.from.every((value, index) => Object.is(value, this.stateFrom[index]))) {
+			return known.kept;
+		}
+		const dynamics = state.dynamics!;
+		const drives = baseHalfBoardStateDriveExponentials(dynamics.ways, dynamics.rest, this.stateFrom);
+		const kept = drives ? { drives, watts: new Map<string, IBaseHalfBoardExponentials | null>() } : undefined;
+		this.drivesKept = { state, at: this.statesAt, from: this.stateFrom.slice(), kept };
+		return kept;
 	}
 
 	/** The heat a resistor turns its current into between two times of the state the run is in, in joules, by the state's closed form (D242). */

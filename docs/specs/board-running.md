@@ -140,7 +140,9 @@ Decisions: [D163](../decisions.md#d163--a-board-runs-its-microcontrollers-firmwa
 [D245](../decisions.md#d245--a-chips-brown-out-detector-holds-it-in-reset-at-the-level-its-fuses-set-and-a-chip-starts-after-its-start-up-time-new-2026-12-13),
 [D246](../decisions.md#d246--an-adc-reads-what-its-sample-and-hold-took-new-2026-12-13),
 [D247](../decisions.md#d247--the-report-gives-the-voltage-of-each-net-a-parts-pin-is-on-new-2026-12-13),
-[D248](../decisions.md#d248--a-parts-mean-current-is-what-it-carried-by-the-states-own-exponential-new-2026-12-13)
+[D248](../decisions.md#d248--a-parts-mean-current-is-what-it-carried-by-the-states-own-exponential-new-2026-12-13),
+[D255](../decisions.md#d255--a-chip-goes-over-the-turns-of-a-loop-that-changes-nothing-at-once-and-ends-where-running-each-of-their-instructions-ends-to-the-bit-new-2026-12-13),
+[D256](../decisions.md#d256--a-parts-quantities-between-two-moments-are-its-laws-functions-of-time-a-films-and-a-regulators-heat-followed-by-its-closed-form-their-hottest-where-the-law-puts-it-new-2026-12-13)
 Related: [boards](boards.md), [the schematic](schematic.md), [worlds](worlds.md),
 [agent skill](agent-skill.md), [dependency policy](../dependency-policy.md),
 [what the package holds](what-the-package-holds.md)
@@ -3387,19 +3389,33 @@ regulator's junction by its package's curve.
   ([a regulator's heat over time](#a-regulators-heat-over-time)): a
   resistor whose own `watts` differs has the difference at the slowest
   term.
-- **Its film** starts at the air of its rating and follows the heat of
-  each span between the run's moments, the integral of its voltage's
-  square over its resistance in the state's closed form, held at its mean.
+- **Its film** starts at the air of its rating and follows its heat as the
+  state's law gives it (D256). In a state whose capacitors and windings
+  move by their modes, the voltage across it is its rest and its answer to
+  each member's drive, a sum of exponentials of the time since the state
+  began; its heat is that sum's square over its resistance, a sum of
+  exponentials too; and each term of its film goes to the heat's answer
+  through the term's time, the closed form of a first-order lag, so where
+  the run follows it changes nothing of where it stands. Where no member's
+  drive moves the voltage across it, its heat holds through the state, and
+  each term goes toward it by its exponential. Where a group of the state's
+  members has no modes, as where a mode repeats, it follows the heat of
+  each span between the run's moments held at its mean, the integral of
+  its voltage's square over its resistance in the state's closed form.
   Its film past what its rating keeps it at is `over rating`, from the time
-  it passed it: "R7 turns 3.3 W into heat, above the 1 W of a resistor in a
-  2512, and passes what that lets it at 0.127863 s: by its size's curve of a
+  it first passed it, and its hottest is where its law puts it, each
+  sought within a span by the bound a regulator's junction is
+  ([a regulator's heat over time](#a-regulators-heat-over-time)), halving
+  the pieces where the film could be past it: "R7 turns 3.3 W into heat,
+  above the 1 W of a resistor in a 2512, and passes what that lets it at
+  0.127863 s: by its size's curve of a
   single pulse, a resistor takes more than its rating only for a time. It
   needs a resistor made for 3.3 W or more, more than the sizes of the
   table take." So a 0603 that turns 2 W into heat for 1 ms, within the
   curve's 2.6 W, is no finding; one that turns 0.532 W into heat for good
   passes at 0.04 s.
 - **Only what the run reached is found**, as for a regulator: its film
-  followed in pieces where the state moves its heat, and where it did not
+  followed as the state moves its heat, and where it did not
   pass in the run but its mean heat over the run is above its rating, the
   report says so beside it: "It turned 0.532 W into heat on average over
   the run, above the 0.1 W of a resistor in a 0603, which it takes for
@@ -3466,22 +3482,36 @@ not the heat of one state against what its package takes for good.
   heat.
 - **Its junction** is the air of the run and the sum of its terms' rises.
   Each term follows the heat as a body follows its power: toward the heat
-  times its resistance, by its time, exactly while the heat holds. The run
-  follows it from each of its moments to the next in pieces, each with its
-  own heat, the integral of the power over the piece in the state the run
-  was in: the span whole where nothing in the state moves the heat; where
-  its capacitors and windings move it, in the state's closed form, pieces
-  no longer than the larger of a sixteenth of the state's shortest time
-  and the network's shortest term, or than a sixteenth of the time since
-  the state began, as what moves the heat dies away by then. So where the
-  junction goes does not hang on where the run's moments fall: a
-  regulator of 12 V to 5 V that charges 4.7 mF through 0.5 Ω, 70 W at
-  first, falling by 2.35 ms, passes 125 °C within 1.2 ms and is at 135 °C
-  at its hottest in a run of 0.1 s whose only moment is its start and in
-  one with a moment each millisecond, as a motor makes; held at its mean
-  over the run's 0.1 s, the start's 0.16 J would have warmed it a few
-  degrees. It starts at the air; a regulator that gives nothing turns
-  nothing into heat, and cools by the same law.
+  times its resistance, by its time, exactly while the heat holds. Where
+  nothing in the state the run is in moves the heat, the run follows it
+  from each of its moments to the next with the heat held. Where the
+  state's capacitors and windings move it, by their modes, its input,
+  output, and ground are each their rest and their answer to each
+  member's drive, and so is its current, each a sum of exponentials of
+  the time since the state began; its heat is a sum of exponentials too,
+  and each term goes to the heat's answer through the term's time, the
+  closed form of a first-order lag (D256). Where a group of the state's
+  members has no modes, the run follows it in pieces, each with its own
+  heat, the integral of the power over the piece in the state's closed
+  form, no longer than the larger of a sixteenth of the state's shortest
+  time and the network's shortest term, or than a sixteenth of the time
+  since the state began. So where the junction goes does not hang on where
+  the run's moments fall: a regulator of 12 V to 5 V that charges 4.7 mF
+  through 0.5 Ω, 70 W at first, falling by 2.35 ms, passes 125 °C within
+  1.2 ms and is at 133 °C at its hottest, at 1.75 ms, in a run of 0.1 s
+  whose only moment is its start and in one with a moment each
+  millisecond, as a motor makes, as a fine stepping of its law puts it
+  (132.80 °C); held at its mean over the run's 0.1 s, the start's 0.16 J
+  would have warmed it a few degrees, and followed in pieces, each held at
+  its mean, it was 135 °C. **Its hottest** is where its law puts it within
+  a span between two moments, not only at the span's ends: a span is
+  halved where a bound of its rise over it could be above the hottest it
+  was, the bound being the end it rises or falls to where its slope keeps
+  one sign throughout. Its slope is the sum of each term's distance from
+  where its heat drives it over its time, and that distance goes toward
+  its time times the heat's slope no faster than its own time takes it.
+  It starts at the air; a regulator that gives nothing turns nothing into
+  heat, and cools by the same law.
 - **Over its rating** is its junction above its `junction`, from the time
   it passes it, found between two of the run's moments by halving the
   span: "U1's junction passes the 125 °C it takes at 63.205824 s: it turns
@@ -5786,6 +5816,30 @@ request gives the report it gave before, byte for byte:
   slower than real time, every edge of it, and the view says how far
   behind it is.
 
+**The time a run keeps** (D256). Between two of a run's moments, each
+part's quantities are its law's functions of the time since the state the
+run is in began, which asking at more moments does not change, and each
+part says the next moment it changes by itself: a capacitor's crossing
+(D204), a register part's next change (D213), a timer's count (D192), the
+end of a loop gone over (D255), an RP2040's wait for an interrupt (D208).
+What only follows a part does the same: a resistor's film and a
+regulator's junction follow the closed form of their heat, and their
+hottest and where they first pass their most are where that law puts them
+between two moments
+([a regulator's heat over time](#a-regulators-heat-over-time)), not a rule
+of points that asks the state at each. A world steps its physics at each
+millisecond, whose laws are set by that step, at every step: its solver
+leaves no body at rest to the bit, the speed of a slide held still by its
+screw changing by some 10^-18 m/s at each step where its place does not,
+so no step of a world is the one before it.
+A run is deterministic: a request gives the same report, byte for byte,
+however it is advanced and at each run of a build. Where a closed form
+works out what a rule of pieces did, it is held to the law worked out
+finer, and differs from what the rule gave by the rule's error: the
+hottest of a regulator that charges a capacitor at its start, 133 °C,
+where a fine stepping of its law puts it, against the 135 °C of its pieces
+each held at its mean.
+
 Measured on 2026-11-30 on one machine while other worktrees' agents kept it
 busy (a load of 11 to 30), in Node, against the same runs on this round's
 base, the median of three:
@@ -5842,6 +5896,27 @@ A printer's firmware that waits reads its thermistors through the ADC,
 which a loop gone over cannot, and the conveyor's ramp keeps its chip at its
 wave. In a profile of the printer printing, the chip is a fifth of the run
 now, and the world's physics, its geometry, and the circuit the rest.
+
+Measured on 2026-12-13 on the same machine with a load of 20 to 28 from
+other programs, and once more at 4, in Node through the commands, against the same runs with
+films and regulators followed in pieces each held at its mean heat,
+alternating, each twice or three times; each run's report the same, byte
+for byte (D256):
+
+| What runs | The run's time | Followed in pieces | By the closed form of the heat | Times as fast as real time now |
+| --- | --- | --- | --- | --- |
+| The trial's conveyor in its world, as criterion 180 asks | 7 s | 8.7 s | 6.7 s | 1.04 |
+| The trial's conveyor board through the command, its key on and START pressed at 0.5 s: the belt ramps by its wave of 20 kHz and runs | 3 s | 5.06 s | 3.55 s | 0.85 |
+| A trial's printer printing in its world, as criterion 180 asks | 20 s | 15.0 s | 15.0 s | 1.33 |
+
+Of the conveyor's world before, a quarter of the machine's time was its
+films' heat worked out by Simpson's rule at each edge of the wave; after,
+the chip is a third of the run, the geometry of the world a fifth, and the
+circuit a quarter. The same runs took the same time again at a load of
+4: a run takes one core. Criterion 79's 1.5 times real time does not hold:
+the conveyor's board of 3 s took 1.78 s on 2026-11-30 and its world of
+7 s 3.14 s, and 5.06 s and 8.7 s before this measure; which of the
+decisions between added what has not been measured.
 
 ### An RP2040
 
@@ -7237,8 +7312,10 @@ A row not yet kept is the next round's work, before any new part model
      turns 0.38 W into heat for 0.1 s is at 48.8 °C and no finding, and
      with 60 °C around it at 83.8 °C and no finding, its mean heat said
      beside it. A regulator that charges 4.7 mF through 0.5 Ω is
-     `over rating` and at 135 °C at its hottest both in a run whose only
-     moment is its start and in one with a moment each millisecond.
+     `over rating` and at 133 °C at its hottest both in a run whose only
+     moment is its start and in one with a moment each millisecond, as a
+     fine stepping of its law puts it, 132.80 °C at 1.75 ms (D256; 135 °C
+     followed in pieces each held at its mean).
 165. (D242) A 0603 of 0.1 W that turns 0.532 W into heat for good is
      `over rating` when its film passes what its rating keeps it at,
      0.039888 s (0.0399 by hand), run for 0.02 s is no finding with its

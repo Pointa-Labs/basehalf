@@ -15610,3 +15610,81 @@ board alone, 2 s, 4.21 against 4.10; the printer printing, 20 s, 17.75 against 1
 6.65, 85.5% of its cycles gone over. In a profile of that z axis after, the physics of its slide at rest is more than
 half of the run and the chip a sixth; of the printer printing, the chip a fifth, the geometry a third, the physics and
 the circuit a sixth each. The physics of bodies at rest is the next of a long run's costs.
+
+## D256 — A part's quantities between two moments are its law's functions of time: a film's and a regulator's heat followed by its closed form, their hottest where the law puts it (NEW, 2026-12-13)
+
+**Asked.** "我们能不能做一次架构的优化，来解决性能和时间问题？因为这个数字孪生的时间最好和现实世界能做到无限接近或者1:1。"
+Then "我们是否有一种更本质的解法呢？我担心一直打补丁", "全面地了解，以检查一下我们这个本质的解法是否正确", and
+"解决本质问题，允许你进行大规模重构". Asked whether a new algorithm must give the old one's numbers to the bit: "我不知道啊，我只是觉得我们要造一个数字孪生".
+
+**Found.**
+- The proposal checked was a run of events alone: each part gives its quantities between moments in closed form and
+  says its next moment, and nothing steps on a grid. The engine is so already where it can be: a capacitor's crossing
+  (D204), a register part's next change (D213), a timer's count (D192), an RP2040's wait (D208), a loop gone over
+  (D255). The physics is not: a solver's laws are set by its step, it has no closed form, and a body's rest is no law's
+  answer but where its arithmetic leaves it. Its only exact rest is a step that gives the step before to the bit.
+- What changes in each millisecond of a run, counted: the conveyor's world of 7 s changes some pin 5,704 times a second
+  and solves its circuit 7,521 times, a trial's printer printing 2,937 and 1,761; no millisecond of either is quiet. A
+  printer waiting changes no pin and its world still steps each millisecond, its bodies moving by less than 10^-12 m.
+  Where a run is busy, every millisecond has its events, and a run of events alone saves nothing there: what each event
+  costs is what keeps a run from real time.
+- A world that stands still was tried: the solver skipping each step whose state, as its snapshot has it, and whose
+  inputs were the step before's to the bit. No step of the z axis of m05 (D255) waiting, its slide at rest, was: its
+  slide's place held to the bit and its speed changed by 1.8 × 10^-18 m/s at every step, and its motor's target changed
+  at each of its first 500 steps. A threshold that took such a body for still would be a figure of the engine's,
+  not of the law, and was not made. The skip was taken out.
+- Where the conveyor's world of 7 s spent the machine's 9.0 s: the chip 28%, the circuit 42%, the world's geometry 14%,
+  the physics 5%. A quarter of the run was the films of its resistors: their heat at each edge of the wave worked out
+  by Simpson's rule on the state's closed form, which asks the state at each of its points, to hold each span's heat at
+  its mean.
+- On the way, two errors of the rule of pieces: a junction's hottest and its first time past its most were looked for
+  only at the ends of a span, and a span's heat held at its mean puts a junction off where the heat moves fast. A
+  regulator that charges 4.7 mF through 0.5 Ω at its start was at 135 °C at its hottest by its pieces; a fine stepping
+  of its law, 400,000 steps of Runge and Kutta's fourth order on its heat as a function of time, puts it at 132.80 °C at
+  1.748 ms.
+
+**Decision.**
+- The time of a run, in board-running.md, "How a run keeps up": between two moments each part's quantities are its
+  law's functions of the time since the state began, which asking more often does not change; each part says its next
+  moment; the world steps its physics each millisecond as before; a run gives the same report, byte for byte, however
+  it is advanced; and where a closed form works out what a rule of pieces did, it is held to the law worked out finer,
+  not to the rule.
+- A state's quantities as sums of exponentials of the time since it began, f(t) = c + Re Σ cᵢ e^(rᵢ t)
+  (`basehalfBoardExponentials.ts`): their values, products, integrals, answers through a first-order lag, and bounds of
+  their size and slope over a span, each in closed form. The drive of each of a state's members is one, by its group's
+  modes (D206), and nothing where a group has none.
+- A resistor's heat is the square of the voltage across it, each node its rest and its answer to each member's drive,
+  over its resistance; a regulator's, (Vin − Vout) × I + (Vin − ground) × its quiescent current, each its rest and its
+  answer. Each term of its network (D241, D242) goes to the heat's answer through the term's time by the lag's closed
+  form, so where the run follows it changes nothing of where it stands; its heat over the run is the integral. A
+  resistor whose voltage no member's drive moves has its heat held through the state. Where a group has no modes, as
+  where a mode repeats, both are followed in pieces as before.
+- Its first time past its most and its hottest are sought within a span where a bound of its rise could reach them:
+  its slope is the sum of each term's distance from where its heat drives it, R P − r, over its time, and that
+  distance goes toward its time times R P' no faster than its own time takes it; where the slope keeps one sign over a
+  piece, the bound is the end it rises or falls to; else no more than its ends and its most slope let it be between
+  them, nor more than each term reaches toward the most heat of the piece. Pieces are halved to 2^-50 of the span, at
+  most 4,096 of them. A heat held over a span keeps its arithmetic where all terms go the same way, whose sum then
+  does; where some rise and some fall, the same search runs.
+- The lag's closed form of each term is taken from the span's end where the real part of r + 1/τ is 0 or more, and
+  from its start where it is below: a film's term of 0.1 µs over a span of a millisecond made e^(10^4) in the one form,
+  and 0 × ∞ is no number.
+
+**Not done here.** A diode's surge (D240), whose heat is its forward current's square where the current is forward, is
+no sum of exponentials, and is worked out in pieces; so is any part where a group of its state has no modes. The chip's
+instructions are now the run's largest cost, then the world's geometry and the circuit's solve at each edge. Criterion
+79 does not hold, at a load of 4 or of 28 alike: the conveyor's board of 3 s takes 3.6 s and its world of 7 s 6.7 s,
+where they took 1.78 s and 3.14 s on 2026-11-30 (D192) and 5.06 s and 8.7 s before this decision; which decision
+between added what was not measured.
+
+**Checked.**
+- The closed forms against small steps: products against values; integrals and lags against Simpson's rule on a million
+  pieces, to 10^-11 and 10^-10, for times of 0.1 µs to 3 s; a junction followed once and in 200 pieces to 10^-9 °C; its
+  first time past its most against steps of 0.1 µs, to 0.2 µs; its hottest within a span, followed once and in 20
+  spans, to 10^-6 °C and 10 µs; and a film's network of times from 0.1 µs to 10 s followed over spans of 1 ms, against
+  exact steps of 1 µs, to 10^-6 °C.
+- The regulator above in the test of D241: 133 °C in a run whose only moment is its start and in one with a moment each
+  millisecond.
+- The Node suite of boards and worlds, 509 tests, with what each command gave logged: its 644 outputs the same, byte for
+  byte but the names of temporary folders, as before this decision.
+- The speed, in the table of board-running.md, "How a run keeps up".
